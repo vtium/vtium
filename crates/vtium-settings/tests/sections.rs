@@ -4,7 +4,7 @@
 //! puts it; a section is removed or renamed with what names it.
 
 use vtium_settings::{
-    FILE_MAX, Kind, Of, Problem, SectionEdit, Syntax, add_rule, add_section, move_rule,
+    FILE_MAX, Kind, LINE_MAX, Of, Problem, SectionEdit, Syntax, add_rule, add_section, move_rule,
     parse_sections, placement, reading, remove_rule, remove_section, rename_section, rule_lines,
     set_key, set_rule,
 };
@@ -421,6 +421,34 @@ fn a_section_is_added_where_its_kind_goes() {
         out,
         "font-size=12\nbell\nversion = 1\n[rules]\ninput * -> roaming\n"
     );
+}
+
+#[test]
+fn the_first_section_needs_a_version_line_the_reader_can_read() {
+    for before in [
+        "version=a\x01\0m\n",
+        "version = 1 # \u{85}\n",
+        "version\r=1\n",
+    ] {
+        let after = add_section(before, Of::Head("a")).expect("the head");
+        assert!(reading(after.as_bytes()).errors.is_empty());
+        assert_eq!(after, format!("{before}version = 1\n\n[display-group a]\n"));
+    }
+}
+
+#[test]
+fn the_version_line_limit_counts_the_comment_but_excludes_the_line_ending() {
+    let start = "version\t= 1 # ";
+    let limit = format!("{start}{}", "x".repeat(LINE_MAX - start.len()));
+    for (extra, version) in [("", ""), ("x", "version = 1\r\n")] {
+        let before = format!("\u{feff}{limit}{extra}\r\n");
+        let after = add_rule(&before, "input * -> roaming", None).expect("the rule");
+        assert!(reading(after.as_bytes()).errors.is_empty());
+        assert_eq!(
+            after,
+            format!("{before}{version}[rules]\r\ninput * -> roaming\r\n")
+        );
+    }
 }
 
 // A bare `version` line is the flow's `version` line with no value, to

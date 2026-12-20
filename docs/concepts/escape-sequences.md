@@ -1,12 +1,18 @@
 # Escape sequences
 
-A program in a terminal writes text, and the terminal shows it. The same stream of bytes also carries instructions: move the cursor, color the next word red, clear the screen, report the screen's size. These instructions are escape sequences and control characters. This page explains how they are put together, so that you can read the [reference page for each sequence](../sequences/index.md) that vtium interprets.
+Try this command in your shell.
+
+```sh
+printf '\033[31mred\033[0m normal\n'
+```
+
+Only the word `red` changes color. The shell sends the letters and the formatting instructions in the same stream of bytes. Here `\033` stands for the escape character. The first sequence selects red text and the second resets the formatting. The [sequence reference](../sequences/index.md) uses `ESC` for the same escape character.
 
 ## The screen, the cursor and the pen
 
-vtium shows a grid of character cells, such as 80 columns and 25 rows. Each cell holds one character, or half of a wide one such as a Chinese character or an emoji. The cursor marks the cell where the next character goes. When a program writes a letter, vtium puts it in the cursor's cell and moves the cursor one cell to the right. At the end of a row, the text wraps to the next row, and at the bottom of the screen the rows scroll up.
+The screen is a grid of character cells. A typical letter occupies one cell. A wide character, such as a Chinese ideograph, can span two. The cursor marks where the next character goes. With automatic wrapping enabled, text continues on the next row when it reaches the right edge.
 
-Each cell also keeps how its character looks: its foreground and background colors, and attributes such as bold, underline and italic. vtium holds the current look in what this documentation calls the pen. A sequence that sets bold changes the pen, and every character written after it takes the pen's look until another sequence changes it.
+Each cell stores its foreground, background, and attributes such as bold, underline, and italic. The current settings are called the **pen**. Changing the pen affects the text that follows. It leaves text already on screen alone.
 
 Colors come in three kinds. The 16 palette colors are the classic ones: black, red, green, yellow, blue, magenta, cyan and white, each in a normal and a bright form. The 256-color palette adds a 6×6×6 cube of colors and 24 grays. A direct color names its red, green and blue values, from 0 to 255 each. The palette colors can be changed, so a theme can make "red" a softer red.
 

@@ -845,6 +845,7 @@ impl Helper {
             return Err(NoCell {
                 why: words::FONT_HELPER_STARTING_AGAIN.to_owned(),
                 late: true,
+                missing_text: false,
                 from_frit: false,
             });
         }
@@ -940,6 +941,7 @@ impl Helper {
                     Err(NoCell {
                         why: words::FONT_HELPER_ENDED_STARTS.to_owned(),
                         late: true,
+                        missing_text: false,
                         from_frit: false,
                     })
                 }
@@ -960,6 +962,7 @@ impl Helper {
                     Err(NoCell {
                         why: words::helper_gave_answer_ms(wait.as_millis()),
                         late: true,
+                        missing_text: false,
                         from_frit: false,
                     })
                 }

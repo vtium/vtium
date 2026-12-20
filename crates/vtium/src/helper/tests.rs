@@ -3869,6 +3869,7 @@ fn a_query_asked_again_keeps_its_own_answer_and_the_earlier_one_late() {
     let first = NoCell {
         why: "the first query's answer".to_owned(),
         late: false,
+        missing_text: false,
         from_frit: true,
     };
     assert_eq!(s.helper.late_cells(), [(16, Err(first))]);
@@ -4336,6 +4337,7 @@ fn a_frits_own_cell_is_asked_and_waited_for_a_bounded_time() {
             Err(NoCell {
                 why,
                 late: false,
+                missing_text: false,
                 from_frit: true
             })
         )]

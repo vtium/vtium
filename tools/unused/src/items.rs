@@ -62,6 +62,8 @@ pub struct Def {
     /// For a method, or a constant of an inherent impl block, the type
     /// the block is for.
     pub owner: Option<String>,
+    /// Whether the first parameter is `self`, so a dot call can reach it.
+    pub has_receiver: bool,
     /// Whether it is bare `pub`. `pub(crate)` and the like leave an item
     /// to rustc's own dead-code lint.
     pub public: bool,
@@ -95,6 +97,8 @@ pub enum Context {
     Bare,
     /// After a `.`, as a method call or a field.
     Dot,
+    /// After `self.` or `Self::` in an inherent impl, with its type.
+    OnSelf { owner: String, dot: bool },
     /// After `Q::`, with Q the identifier before the `::`, or empty when
     /// something else comes before it, as in `<T as Trait>::name`.
     Path(String),
@@ -390,6 +394,8 @@ impl<'a> Parser<'a> {
                         kind,
                         line: self.line(i),
                         owner: owner.map(str::to_owned),
+                        has_receiver: kind == ItemKind::Method
+                            && self.has_receiver(name_at + 1, end),
                         public,
                         test: doc_only || self.is_test(i),
                         exported,
@@ -426,6 +432,35 @@ impl<'a> Parser<'a> {
                 _ => i = i.max(start) + 1,
             }
         }
+    }
+
+    /// Skip generic bounds such as `F: Fn()` before reading the first parameter.
+    fn has_receiver(&self, mut i: usize, end: usize) -> bool {
+        let mut angle = 0;
+        while i < end {
+            match self.text(i) {
+                "(" if angle == 0 => break,
+                "<" => angle += 1,
+                ">" if !self.is_punct(i - 1, "-") => angle -= 1,
+                _ if self.is_open(i) => i = self.close_of(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        i += 1;
+        while self.is_punct(i, "#") && self.is_punct(i + 1, "[") {
+            i = self.close_of(i + 1) + 1;
+        }
+        if self.is_punct(i, "&") {
+            i += 1;
+            if self.kind(i) == Some(Kind::Lifetime) {
+                i += 1;
+            }
+        }
+        if self.is_ident(i, "mut") {
+            i += 1;
+        }
+        self.is_ident(i, "self") && self.kind(i + 1) != Some(Kind::PathSep)
     }
 
     /// Reads the header of the impl block whose `impl` is at `i`: the
@@ -575,6 +610,14 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The item spans are disjoint and in source order. Trait impls
+    /// contribute no items, so their calls keep the ordinary rules.
+    fn owner_at(&self, at: usize) -> Option<&str> {
+        let defs = &self.out.defs;
+        let i = defs.partition_point(|d| d.span.1 <= at);
+        defs.get(i).filter(|d| d.span.0 <= at)?.owner.as_deref()
+    }
+
     /// Records each name the code mentions, outside `use` declarations and
     /// the names of the file's own items.
     fn mentions(&mut self, strings_mention: bool) {
@@ -603,9 +646,19 @@ impl<'a> Parser<'a> {
                     // `.name` is a method or a field, and `..name` a range.
                     let dot =
                         i > 0 && self.is_punct(i - 1, ".") && !(i > 1 && self.is_punct(i - 2, "."));
-                    let context = if dot {
+                    let path = i > 0 && self.kind(i - 1) == Some(Kind::PathSep);
+                    let on_self = i > 1
+                        && ((dot && self.is_ident(i - 2, "self"))
+                            || (path && self.is_ident(i - 2, "Self")));
+                    let context = if on_self && let Some(owner) = self.owner_at(self.code[i].start)
+                    {
+                        Context::OnSelf {
+                            owner: owner.to_owned(),
+                            dot,
+                        }
+                    } else if dot {
                         Context::Dot
-                    } else if i > 0 && self.kind(i - 1) == Some(Kind::PathSep) {
+                    } else if path {
                         let q = if i > 1 && self.kind(i - 2) == Some(Kind::Ident) {
                             self.text(i - 2).to_owned()
                         } else {

@@ -293,6 +293,22 @@ pub enum Level {
     Head,
 }
 
+impl Level {
+    /// Whether this part of vtium.conf accepts `key`. The section parser
+    /// handles some keys separately from the table of defaults.
+    ///
+    /// References:
+    /// - ADR-1403 D5: keys specific to a look or display group.
+    pub fn takes(self, key: &str) -> bool {
+        let own = match self {
+            Level::Head => crate::parse::CONF_HEAD_KEYS.contains(&key),
+            Level::Look => key == crate::parse::VTLOOK,
+            Level::Top => false,
+        };
+        own || at(self).any(|k| k.name == key)
+    }
+}
+
 /// A set of [`Level`]s: where in vtium.conf a key may be set. One byte,
 /// so the key table stays small enough to be a constant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

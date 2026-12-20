@@ -1,34 +1,38 @@
 # systemd, logind and PID 1
 
-vtium does not need systemd. Its unit can start it, an init script can start it, or you can start it by hand. This page lists every place where vtium touches systemd, logind, or the conventions of a systemd PID 1. For each place, it also says what vtium does on a host without them. A touchpoint not listed here is a defect in this page.
+vtium runs with systemd 254 or later, with another init system, or directly from a shell. For installation, see [Assign a VT](#giving-vts-to-vtium) or [Run without systemd](#giving-vtium-a-vt-without-systemd). For a running system, see [Reload configuration](#reloading-vtiumconf), [Restart and session recovery](#sessions-that-survive-a-vtium-restart), and [Disable vtium for one boot](#turning-vtium-off-for-one-boot).
 
-This page uses a few terms:
+| Environment | How vtium starts | Login manager |
+|---|---|---|
+| With systemd | `vtium@.service` on each enabled VT | systemd-logind |
+| Without systemd | An init script, an inittab entry, or a supervisor | None required |
+| Under elogind | As above | elogind provides `org.freedesktop.login1` on the system bus |
 
-- "Without systemd" means a host whose PID 1 is another init, such as sysvinit, OpenRC, runit, s6, or busybox, and that runs no logind.
-- "Under elogind" means such a host that runs elogind, the standalone logind. elogind owns `org.freedesktop.login1` on the system bus. It ships libelogind in place of libsystemd. vtium's `logind` feature links whichever of the two libraries pkg-config finds, and it tries libsystemd first.
-- vtium.conf's policy is `open` or `closed`, and a file without one is open. Under the closed policy, vtium ignores any keyboard that no rule names. See [the two policies](concepts/heads.md#two-policies-open-and-closed) for details.
+The `logind` build feature links against libsystemd or libelogind, whichever pkg-config finds first. It checks for libsystemd first. The VM tests cover hosts without systemd through `make tier3-nosystemd`.
 
-Where systemd runs vtium through its units, vtium supports systemd 254 and newer. vtium also runs with no systemd at all. The **Without systemd** part of each touchpoint below describes how. Tier 3's variants without systemd test it (`make tier3-nosystemd`).
+The fallback login prompt depends on the [device policy](concepts/heads.md#two-policies-open-and-closed). The default policy is open. Under the closed policy, vtium ignores unmatched keyboards and suppresses the fallback login prompt.
 
-vtium does not support systemd 239 to 253. On those versions, the unit's `OnFailure=` starts the getty fallback only once vtium's unit stops restarting. Take an open policy in vtium.conf, and a failure that repeats more slowly than 5 starts in 10 s. That failure never trips the start limit, so it never brings a getty. For example, on a machine with no display, vtium waits `display-wait`, exits with status 1, and is restarted. This repeats over and over, and no login prompt ever comes. Tier 3 refuses a guest whose systemd is older than 254.
+**Why systemd 254?** On versions 239 through 253, `OnFailure=` runs only after the unit stops restarting. A recurring failure can stay below the rate limit of five starts in ten seconds. For example, if no display appears before `display-wait` expires, the unit can restart indefinitely without restoring a login prompt. Tier 3 rejects guests with systemd older than 254.
 
 ## Touchpoints
 
-Each section below is one touchpoint. It says where the touchpoint lives in vtium's source and units. It says what vtium does with systemd, without systemd, and under elogind. Last, it names the build feature that the touchpoint needs, or none.
+Each entry identifies the relevant source files, service units, and build features. The same service behavior can have different implementations on hosts with and without systemd.
 
 ### The VT unit
 
 **Where:** `tools/vt/units.sh` generates the VT unit, `vtium@.service`, from `crates/vtium/install/vtium@.service`. The package, `make install` and `make install-tree` install it with its getty fallback, `vtium-getty@.service`.
 
-**With systemd:** The package's install gives vtium every free VT, as [Giving VTs to vtium](#giving-vts-to-vtium) describes. systemd starts vtium at boot on each free VT from 1 to 6, in place of its getty, through `getty.target.wants/vtium@ttyN.service`. So vtium holds each of those VTs open from boot. A display manager that picks the first free VT passes them by. With a display manager enabled, VT 1 stays the display manager's. On a free VT from 2 to 6 where vtium has stopped, logind starts `autovt@ttyN` when you switch to it. There `autovt@ttyN` is vtium, in place of getty.
+**With systemd.** The [Arch package](#giving-vts-to-vtium) enables vtium on each free VT from 1 to 6 through `getty.target.wants/vtium@ttyN.service`. On systems with a display manager, VT 1 remains available to that manager. If vtium has stopped on an otherwise free VT from 2 to 6, switching to it starts vtium through logind's `autovt@ttyN`.
 
-The unit has `Type=notify-reload` and `Before=display-manager.service`. vtium sends `READY=1` on the unit's notification socket once it holds its VT open. It does this before it opens a display card. So systemd starts the display manager only once every claimed VT is held open.
+The unit uses `Type=notify-reload` and `Before=display-manager.service`. Each instance sends `READY=1` after opening its VT and before opening the graphics card. By the time the display manager starts, it can see which VTs are already in use.
 
-The unit runs with getty's ordering and TTY settings: `TTYReset`, `TTYVHangup` and `TTYVTDisallocate`. It has `Conflicts=getty@%i` with `After=getty@%i`, because `Conflicts=` alone orders nothing (systemd.unit(5)). A getty's stop on the VT hangs up the VT and resets it (`TTYVHangup=`, `TTYVTDisallocate=`). With `After=`, that stop finishes before vtium starts there, instead of running beside vtium's start. The unit has no sandboxing directive, because the login session that vtium starts would inherit every restriction that the unit set.
+The unit inherits the usual getty terminal settings, including `TTYReset`, `TTYVHangup`, and `TTYVTDisallocate`. Stopping getty resets the VT and hangs it up. The combination of `Conflicts=getty@%i` and `After=getty@%i` ensures that getty finishes stopping before vtium starts. See systemd.unit(5).
 
-**Without systemd:** The unit is unused. An inittab line, an init script, or a supervisor runs `vtium --vt=ttyN --no-switchvt` where it ran a getty. The init does the TTY reset and hangup. vtium then starts at the boot, and waits for its VT to be shown. Tier 3's `sysvinit-640x480` tests this.
+Sandbox directives on the service would restrict every login session it starts. vtium instead isolates work such as font and image decoding in [sandboxed helpers](home/security-and-system.md#helpers-in-a-sandbox).
 
-Two such lines start two vtiums at once, and each draws its own login. DRM master is the right to set what a display card shows. A vtium that opens the display card on a VT that is not shown lets go of the card's DRM master at once. So the vtium on the VT that is shown draws. Tier 3's `sysvinit-two-vts` tests this. See [the DRM master issue](https://github.com/vtium/vtium/issues/139).
+**Without systemd.** Start `vtium --vt=ttyN --no-switchvt` in place of getty. The init system resets the terminal and handles hangups. vtium waits for its VT to become visible. The VM test `sysvinit-640x480` covers this setup.
+
+You can run one instance per VT. Only the visible instance retains [DRM master](https://github.com/vtium/vtium/issues/139), the right to change display modes. The `sysvinit-two-vts` test checks that the second instance releases this right when its VT is hidden.
 
 **Under elogind:** As without systemd.
 
@@ -176,7 +180,7 @@ Masking vtium's unit does not turn vtium off on every VT. logind starts vtium on
 
 fbcon draws nothing on vtium's VT, so vtium shows the kernel's messages itself. It opens `/dev/kmsg` at its end, so it reads only the messages that arrive after it starts. It shows each message from the kernel itself whose level is warning or more severe, if the kernel's console log level lets that message through. vtium reads that level from the first field of `/proc/sys/kernel/printk`, for each batch of messages. So `quiet` or `loglevel=3` on the kernel command line shows fewer. When vtium cannot read the file, it uses the kernel's default, 7.
 
-vtium draws the messages over the console of the head that holds the boot display, while its VT is shown. A head is a terminal for one or more displays. vtium cuts a message longer than 240 characters short, with an ellipsis. It never writes the messages into a session's screen or its pty. A message that arrives while vtium's VT is not shown is never shown later.
+While its VT is visible, vtium overlays messages on the display group containing the boot display. It truncates messages longer than 240 characters with an ellipsis. Messages stay outside the session's screen and pseudoterminal (PTY). Messages received on a hidden VT are never replayed.
 
 vtium.conf's key `kernel-messages` decides who shows the messages while Plymouth, the boot splash program, runs. vtium counts Plymouth as running while `/run/plymouth/pid` names a running process called `plymouthd`. With `after-plymouth`, the default, vtium leaves the messages to Plymouth while Plymouth runs. It shows them itself once Plymouth has quit. vtium never shows a message later that arrived while Plymouth ran. With `always`, vtium shows the messages whether Plymouth runs or not. Where vtium cannot open `/dev/kmsg`, it logs why, and shows no kernel message.
 
@@ -260,15 +264,17 @@ Tier 3's `sysvinit-no-udev` proves that vtium draws and reads its keyboard with 
 
 **Where:** `crates/vtium/src/survive.rs` with `survive/notify.rs` and `survive/hold.rs`, and `crates/vtium/src/app/survive.rs`. The unit's `NotifyAccess=main`, `FileDescriptorStoreMax=50` and `KillMode=process`.
 
-**With systemd:** vtium gives the unit's file-descriptor store a copy of each session's pty master, through `NOTIFY_SOCKET`. It sends `FDSTORE=1` with `FDNAME=pty.<console>.<head>` and `FDPOLL=0`. It drops the copy with `FDSTOREREMOVE=1` when the session ends or its console closes. vtium writes the datagrams itself, and links no libsystemd.
+**With systemd.** vtium sends a copy of each session's pseudoterminal (PTY) master to the unit's file descriptor store through `NOTIFY_SOCKET`. It sends `FDSTORE=1` with `FDNAME=pty.<console>.<head>` and `FDPOLL=0`. Here `<head>` is the display group name. When a session ends or its console closes, `FDSTOREREMOVE=1` removes the copy. vtium sends these datagrams directly.
 
-When the unit starts vtium again, after `systemctl restart` or a crash, systemd passes the masters back from descriptor 3 up (`LISTEN_FDS`, `LISTEN_FDNAMES`). Each console takes its session back once its head starts. The head opens exactly the consoles that were kept. vtium sets the pty to the console's size. Where the pty already has that size, vtium sets it one row shorter first and the console's size 250 ms later. The program then sees two changes of size and redraws. A shell such as zsh or bash ignores a SIGWINCH that brings no new size. The screen's contents, the scrollback and the terminal's modes are gone.
+On restart, systemd returns the saved descriptors starting at 3, with `LISTEN_FDS` and `LISTEN_FDNAMES`. Each display group restores the consoles that still have sessions. The processes survive, but a full restart loses the old screen contents, scrollback, and terminal modes.
+
+vtium resizes each PTY to its console grid. If the dimensions already match, vtium temporarily shortens the grid by one row and restores the correct height 250 ms later. This prompts shells such as Bash and Zsh to redraw even if they ignore `SIGWINCH` when the size hasn't changed.
 
 A logged-in session lives in its logind scope, which systemd leaves alone. `KillMode=process` keeps two more things alive through the restart: a login prompt, and a program that the `login` key runs without a PAM session. When the unit stops for good, systemd closes the masters, and the kernel hangs those sessions up. When the store refuses vtium's messages, vtium gives the store up with one warning. The sessions then end if vtium restarts.
 
-Under an open policy, a failure starts the getty fallback, whose start stops the unit. So a crash hangs the sessions up there. A restart keeps the sessions under either policy. A crash keeps them under a closed policy. None of systemd's variables reach a session.
+An explicit restart preserves sessions under either policy. After a crash, the open policy normally starts getty, which stops the unit and ends its sessions. The closed policy suppresses getty and permits recovery. The file descriptor store's environment variables stay out of login sessions.
 
-A vtium built with `split` keeps the masters in the store the same way, from its root process, so its sessions survive a restart too. When the drawing process exits, the root process keeps each session the store holds and hangs up the rest.
+With `split`, the root process manages the descriptor store. When the renderer exits, that process keeps sessions in the store and hangs up the rest. The packaged builds also enable `session-processes`. Each session process reads its own PTY and sends screen updates to the renderer. On restart, a new session process reconnects to the saved PTY.
 
 **Without systemd:** vtium runs as root on a VT. It starts its holder, `vtium hold`, before it blocks any signal. The holder leads a session of its own. It listens on `/run/vtium/ttyN/hold`, which only root may open. It keeps a copy of each master that vtium sends it, until vtium says the session ended. The vtium that starts next on that VT takes copies of them back, as above.
 
@@ -419,25 +425,31 @@ On this unit vtium runs as one process, as root, even in a build with `split`, b
 
 ### Reloading vtium.conf
 
-vtium reads vtium.conf and the batch again when its main process receives SIGHUP, or when someone asks over its control socket. It applies what it can while every session runs on, and its screens and scrollback stay. It logs each changed setting that waits for a console's next session or for a restart. A file that cannot apply, such as one with an error, changes nothing, and the log says why. See [the reload issue](https://github.com/vtium/vtium/issues/86).
+Run `vtium reload --vt N` to apply changes without ending sessions. A reload rereads `vtium.conf` and the active resource lists. It preserves screen contents and scrollback. If the new file is invalid, vtium keeps the running configuration and reports why. See [Configuration reloads](https://github.com/vtium/vtium/issues/86).
 
-A change to the heads, the rules or a display key starts the heads again in place. vtium places every display and input again by the rules. It sets the displays' modes again on the DRM master it already holds, so the root process grants nothing new. Each console keeps its session, screen and scrollback in the head of the same name. A head that the file removes while it holds sessions keeps running as it was until its last session ends. While another VT is shown, the heads wait and start again when vtium's VT is shown.
+When display groups, rules, or display settings change, vtium reassigns devices and updates modes using the graphics cards it already controls. Groups with unchanged names keep their consoles. A removed group stays available until its last session ends. If another VT is visible, vtium waits to reconfigure the displays until you switch back.
 
 **Where:** `crates/vtium/src/control.rs` for the control socket and `vtium reload`. `crates/vtium/src/app/reload.rs` for vtium in one process. Under the privilege split, `crates/vtium/src/broker/reload.rs` for the root process, and `reload_from_root` in `crates/vtium/src/app/broker.rs` for the drawing process.
 
-**The control socket:** vtium listens on `/run/vtium/ttyN/control` when it runs as root on a VT. It takes the request `reload` from root, from the user it runs as, and from a user logged in on one of its consoles. It checks who connected with `SO_PEERCRED`, and refuses everyone else with `error not-allowed`. It answers once the reload has applied. The answer `ok` lists each changed setting that waits, as in `ok next-session=login restart=display-wait`. It ends with `sessions-end=head:NAME` for each head kept for its sessions. A file that does not apply gets `error not-applied` and a reason: `invalid`, `untrusted`, `missing` or `closed-policy`. A socket that a crashed vtium left is replaced at the next start.
+**Control socket.** When running as root on a VT, vtium listens on `/run/vtium/ttyN/control`. It verifies the caller with `SO_PEERCRED`. Root, the account running vtium, and users logged in on that instance's consoles may request a reload. Other callers receive `error not-allowed`.
 
-`vtium reload --vt N` sends that request to the vtium on VT N and prints the answer in sentences. It exits 0 when the file applied, and 1 otherwise. It never sends a signal. Where VT N has no control socket, it says that the vtium there cannot reload and must restart.
+The reply lists settings that take effect later, for example `ok next-session=login restart=display-wait`. Each removed group with active sessions adds `sessions-end=head:NAME`. A rejected file produces `error not-applied` with a reason such as `invalid`, `untrusted`, `missing`, or `closed-policy`. An active trial blocks reloads with `error trial-running`. On startup, vtium replaces any stale socket left by a crash.
 
-**With systemd:** the unit is `Type=notify-reload` with `ReloadSignal=SIGHUP`. `systemctl reload vtium@ttyN` sends SIGHUP to vtium's main process and waits until vtium says the reload ended. When a reload begins, whatever started it, vtium sends `RELOADING=1` with `MONOTONIC_USEC=` on the unit's notification socket. When it ends, applied or not, vtium sends `READY=1`. So `systemctl status` shows the unit reloading meanwhile. A SIGHUP that comes while a reload runs gets a reload of its own once that one ends, with a `RELOADING=1` of its own, which systemd waits for. `systemctl reload` succeeds for a file that vtium refuses, which only the journal shows, while `vtium reload --vt N` asks the same vtium over its control socket, prints the answer and exits 1 then.
+The CLI sends a socket request and prints the reply in plain language. Its exit status is 0 for an applied configuration and 1 otherwise. If there is no control socket, the CLI reports that a restart is required.
+
+**With systemd.** The unit uses `Type=notify-reload` with `ReloadSignal=SIGHUP`. Running `systemctl reload vtium@ttyN` sends SIGHUP to the main process. Each reload sends `RELOADING=1` with `MONOTONIC_USEC=` when it begins and `READY=1` when it ends. Another SIGHUP during a reload queues a second reload.
+
+**A successful `systemctl reload` means the reload finished.** vtium can reject a file and still send `READY=1`. Check the journal or use `vtium reload --vt N` to verify that the changes took effect.
 
 systemd starts no process for the reload, so the unit's `TTYReset=`, `TTYVHangup=` and `TTYVTDisallocate=` never act on VT N during one. systemd applies those settings to every process the unit starts, not only to vtium. An `ExecReload=` command would therefore reset VT N to text mode and hang it up before the command ran. vtium would then exit, as after any hangup of its VT. The unit therefore has no `ExecReload=`, and `tools/vt/units.sh` refuses to make a unit with both. A vtium built before reloading existed ends on SIGHUP, with its sessions, so `systemctl reload` ends such a vtium.
 
 systemd before 253 does not know `Type=notify-reload`. It logs the line, ignores it and runs the unit as `Type=simple`: the start waits for no `READY=1`, and systemd refuses `systemctl reload`. vtium still reloads on `vtium reload --vt N` and on `systemctl kill --kill-whom=main -s SIGHUP vtium@ttyN`. Without `--kill-whom=main`, the login session's programs get SIGHUP too, and end.
 
-Under the privilege split, the root process is the unit's main process, so it takes SIGHUP and listens on the control socket. It reads vtium.conf once, with the same ownership check as at start, and decides whether the file applies. It then writes or removes the closed policy's marker, as [A failure falls back to getty](#a-failure-falls-back-to-getty) describes. A closed file reloaded under an open policy therefore writes the marker. The root process passes the file's bytes to the drawing process in a sealed memory file, so both processes apply the same file. The drawing process applies the rest and answers with the settings that wait. That answer carries settings alone, so a head kept for its sessions shows in the drawing process's log and not in the answer. The root process logs that answer, passes it on to each request, then sends `READY=1`. The drawing process ignores SIGHUP itself.
+With privilege separation, the root process handles SIGHUP and control socket requests. It reads the file once, verifies ownership, and decides whether to apply it. It updates the [closed policy marker](#a-failure-falls-back-to-getty) before sending the same bytes to the renderer in a sealed memory file.
 
-**Without systemd:** `vtium reload --vt N`, or `kill -HUP` on vtium's process, reloads it. No notification socket is set, so vtium tells nothing. A vtium run by hand as an ordinary user has no control socket, so only SIGHUP reloads it.
+The renderer applies its settings and reports pending changes, including any display groups retained for live sessions. The root process logs the result, replies to the caller, and sends `READY=1`. The renderer itself ignores SIGHUP.
+
+**Without systemd.** Run `vtium reload --vt N` or send SIGHUP to the main process. A manually started instance running as an ordinary user has no control socket, so only SIGHUP works.
 
 **Under elogind:** As without systemd.
 

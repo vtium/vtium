@@ -52,6 +52,7 @@ mod parser;
 pub(crate) use lines::{
     CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, POLICY, RESERVED, Takes, VTLOOK, blanks,
     content, content_range, good_name, key_value, range, rule_line, rules_heading, takes,
+    version_value,
 };
 pub use lines::{escape_label, table_value};
 
@@ -191,6 +192,19 @@ fn read(bytes: &[u8]) -> Reading {
     let mut p = Parser::default();
     feed(&mut p, bytes, true);
     p.finish()
+}
+
+/// Read a top-level line before deciding whether it supplies the flow's
+/// version. The size and control character checks include any comment.
+pub(crate) fn top_content(raw: &[u8]) -> Result<String, PolicyFault> {
+    if raw.len() > crate::LINE_MAX {
+        return Err(PolicyFault::LineTooLong);
+    }
+    let text = std::str::from_utf8(raw).map_err(|_| PolicyFault::NotUtf8)?;
+    if let Some(c) = text.chars().find(|&c| c.is_control() && c != '\t') {
+        return Err(PolicyFault::ControlCharacter(c));
+    }
+    Ok(content(text))
 }
 
 /// Reads `bytes` into `p`: the lines above the first section, then, when

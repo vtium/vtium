@@ -2,9 +2,9 @@
 
 # Escape sequences
 
-A program controls vtium by writing escape sequences and control characters among its text. [Escape sequences](../concepts/escape-sequences.md) explains how they are put together, for a reader who has never met them. The modes that a program sets and resets with SM and RM are on a page of their own, [Modes](../modes.md).
+Programs mix escape sequences and control characters with ordinary text to move the cursor, change colors, and update the screen. See [How escape sequences work](../concepts/escape-sequences.md) for an introduction and [Modes](../modes.md) for the settings controlled by SM and RM.
 
-Each line below gives a sequence's form, what it does, and whether vtium supports it. Its link leads to the page of the row in ADR-1000's features table that holds the sequence. A row whose sequences fall in two groups appears in each.
+Find a sequence by its spelling or purpose. Follow its reference link for details, including which parts vtium implements. Some sequences appear under more than one heading.
 
 The forms use the notation of [xterm's control sequences](https://invisible-island.net/xterm/ctlseqs/ctlseqs.html). `Ps` stands for one number, `Pm` for a list of numbers separated by `;`, and `Pt` for text.
 

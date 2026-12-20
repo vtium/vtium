@@ -73,6 +73,11 @@ fn a_policy_line_with_a_byte_that_is_not_utf8_makes_the_file_closed_and_broken()
 // covers: platform.heads.policy
 #[test]
 fn a_policy_line_with_a_control_character_makes_the_file_closed_and_broken() {
+    for text in ["policy = open\r", "policy = open\r\r\n"] {
+        closed_and_broken(text.as_bytes(), 1, |f| {
+            *f == PolicyFault::ControlCharacter('\r')
+        });
+    }
     for control in ['\u{1b}', '\u{7f}', '\u{85}', '\r'] {
         let text = format!("version = 1\npolicy = open{control} \n{BODY}");
         closed_and_broken(text.as_bytes(), 2, |f| {

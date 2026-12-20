@@ -80,6 +80,8 @@ pub(super) const FRAME_COVERAGE: u32 = 15;
 pub(super) const FRAME_READING: u32 = 20;
 /// The helper has read the frit's sources.
 pub(super) const FRAME_READ: u32 = 21;
+/// A cell query for a set whose text font is unavailable.
+pub(super) const FRAME_NO_TEXT_FONT: u32 = 22;
 /// What glyphs a request is about besides their cell: their variant, a
 /// style and a script, and their double size, `None` for the normal size.
 pub(super) type Kind = (Variant, Option<Doubled>);
@@ -263,6 +265,8 @@ pub struct NoCell {
     /// strikes. False when the helper could not answer: it failed, ended,
     /// is not running, sent a malformed answer, or answered too late.
     pub from_frit: bool,
+    /// The helper reports that the set cannot supply its text font.
+    pub missing_text: bool,
 }
 
 impl NoCell {
@@ -271,15 +275,17 @@ impl NoCell {
         NoCell {
             why,
             late: false,
+            missing_text: false,
             from_frit: false,
         }
     }
 
     /// The helper answered that there is no cell, for `why`.
-    fn answered(why: String) -> NoCell {
+    fn answered(why: String, missing_text: bool) -> NoCell {
         NoCell {
             why,
             late: false,
+            missing_text,
             from_frit: true,
         }
     }
@@ -299,7 +305,7 @@ pub(super) fn cell_answer(answer: Event, height: u32) -> Result<Result<OwnCell, 
         Event::OwnCell(cell) => Ok(Ok(OwnCell::Bitmap(cell))),
         Event::OutlineCell(cell) if cell.height == height => Ok(Ok(OwnCell::Outline(cell))),
         Event::OutlineCell(cell) => Err(words::outline_cell_pixels_high(cell.height, height)),
-        Event::NoOwnCell(why) => Ok(Err(NoCell::answered(why.trim().to_owned()))),
+        Event::NoOwnCell(no) => Ok(Err(no)),
         _ => Err(words::FRAME_ANSWERS_CELL_QUERY.to_owned()),
     }
 }
@@ -329,7 +335,7 @@ pub(crate) enum Event {
     /// An outline frit's cell at the height asked, a cell query's answer.
     OutlineCell(Cell),
     /// The frit has no own cell: why.
-    NoOwnCell(String),
+    NoOwnCell(NoCell),
     /// A warning the frit's text gave as the helper read it.
     Warning(String),
     /// The parts of the helper's sandbox in force, as [`FRAME_SANDBOX`]'s
@@ -473,7 +479,8 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
         FRAME_COVERAGE | FRAME_SOURCES => FRAME_BYTES_MAX,
         FRAME_POINTER => crate::pointer_file::PICTURE_BYTES_MAX,
         FRAME_NO_POINTER => REASON_BYTES_MAX.saturating_add(8),
-        FRAME_FAILED | FRAME_NO_OWN_CELL | FRAME_WARNING | FRAME_DRAWS_NOTHING => REASON_BYTES_MAX,
+        FRAME_FAILED | FRAME_NO_OWN_CELL | FRAME_NO_TEXT_FONT | FRAME_WARNING
+        | FRAME_DRAWS_NOTHING => REASON_BYTES_MAX,
         other => return Some(Event::Malformed(words::frame_unknown_kind(other))),
     };
     if len > max {
@@ -559,7 +566,10 @@ pub(crate) fn frame(r: &mut impl Read) -> Option<Event> {
             }
             _ => Event::Malformed(words::OWN_CELL_WITHOUT_SIZE.to_owned()),
         },
-        FRAME_NO_OWN_CELL => Event::NoOwnCell(String::from_utf8_lossy(&payload).into_owned()),
+        FRAME_NO_OWN_CELL | FRAME_NO_TEXT_FONT => Event::NoOwnCell(NoCell::answered(
+            String::from_utf8_lossy(&payload).trim().to_owned(),
+            kind == FRAME_NO_TEXT_FONT,
+        )),
         FRAME_WARNING => Event::Warning(String::from_utf8_lossy(&payload).into_owned()),
         FRAME_SANDBOX => match word(&payload, 0) {
             Some(parts) => Event::Sandbox(parts),

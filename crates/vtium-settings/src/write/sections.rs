@@ -25,8 +25,8 @@ use crate::identity::Kind;
 use crate::keys::{self, Level};
 use crate::matching::Match;
 use crate::parse::{
-    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, VTLOOK, content, content_range,
-    good_name, key_value, rule_line, rules_heading,
+    DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, content, content_range, good_name, key_value,
+    rule_line, rules_heading,
 };
 
 /// The kind word of a look's heading, `[look NAME]`.
@@ -286,28 +286,6 @@ pub fn rule_lines(text: &str) -> Vec<usize> {
     Lines::of(text).rules()
 }
 
-/// The refusal of the key `key`, which a section of kind `of` does not
-/// take.
-fn bad_key(of: Of<'_>, key: &str) -> SectionEdit {
-    let section = match of {
-        Of::Head(_) => Level::Head,
-        Of::Look(_) => Level::Look,
-    };
-    SectionEdit::BadKey {
-        key: key.to_owned(),
-        section,
-    }
-}
-
-/// Whether a section of kind `of` takes the key `key` (ADR-1403 D5).
-fn takes(of: Of<'_>, key: &str) -> bool {
-    let (own, level): (&[&str], Level) = match of {
-        Of::Head(_) => (&CONF_HEAD_KEYS, Level::Head),
-        Of::Look(_) => (&[VTLOOK], Level::Look),
-    };
-    own.contains(&key) || keys::at(level).any(|k| k.name == key)
-}
-
 /// Sets the key `key` of the section `of` to `value`, or with `None`
 /// unsets it, and returns the whole file with only that line changed.
 ///
@@ -322,8 +300,16 @@ pub fn set_key(
     key: &str,
     value: Option<&str>,
 ) -> Result<String, SectionEdit> {
-    if !takes(of, key) {
-        return Err(bad_key(of, key));
+    let section = match of {
+        Of::Head(_) => Level::Head,
+        Of::Look(_) => Level::Look,
+    };
+    let bad_key = || SectionEdit::BadKey {
+        key: key.to_owned(),
+        section,
+    };
+    if !section.takes(key) {
+        return Err(bad_key());
     }
     if let Some(value) = value {
         let line = format!("{key} = {value}");
@@ -352,7 +338,7 @@ pub fn set_key(
             let inner = body.get(range.clone()).unwrap_or_default();
             // the value runs from after `=` and its blanks to the content's end
             let Some(eq) = inner.find('=') else {
-                return Err(bad_key(of, key));
+                return Err(bad_key());
             };
             let after = inner.get(eq.saturating_add(1)..).unwrap_or_default();
             let lead = after
@@ -441,9 +427,10 @@ pub fn respell(text: &str) -> String {
 /// `version` line, as a file with no section may have, which it needs once
 /// it has a section (ADR-1403 D3).
 fn give_flow(lines: &mut Lines, text: &str) {
-    let versioned = split(text.as_bytes())
-        .top_lines()
-        .any(|(_, l)| crate::conf::key_line(l).is_some_and(|k| k.key == VERSION_KEY.as_bytes()));
+    let versioned = split(text.as_bytes()).top_lines().any(|(_, raw)| {
+        crate::parse::top_content(raw.strip_suffix(b"\r").unwrap_or(raw))
+            .is_ok_and(|line| crate::parse::version_value(&line).is_some())
+    });
     if !versioned {
         let top_end = lines.heading(|_| true).unwrap_or_else(|| lines.end());
         lines.insert(top_end, &format!("{VERSION_KEY} = 1"));

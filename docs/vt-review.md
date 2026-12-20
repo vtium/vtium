@@ -385,6 +385,14 @@ The acceptance pass (ADR-1501) asks one question for each test on vtium's test c
 
 The card's questions come first, one for each test, in the card's order. `make vt-accept` builds the `specimens` binary (`make specimens-release`), unless `VTIUM_SPECIMENS_BIN` names one. `run-vt.sh` copies it into `/run/vtium-vt/` beside the glyph helper, and names the copy to accept.sh in `ACCEPT_SPECIMENS`. The binary names the card's tests and draws the card's screens for the terminal's grid, less the rows that the title card and the footer take. Each question shows the card's screen that holds its test. The footer names the test by its title, in the card's yellow, and gives what the test looks like right and wrong. Questions on one screen share it, so a wide VT draws a screen once for several questions. When the footer leaves the card no room for its tallest test, as on 80×25, a key leads from the card's screen to the question. Isolated test cases follow the card's blocks, each on a screen of its own, because each one changes a whole row or the whole screen. Two of them judge wide characters at the grid's right edge. The others show the ink scheme, double-size lines, a scroll region, right-to-left text, reverse video for the screen, and a palette change. Before the right-to-left screen, accept.sh asks the terminal with DECRQM whether the build has bidirectional text.
 
+Run `make vt-accept PAGES='64 74 76'` to review the three Looks pages. At each prompt, press a key to watch vtium-config or press `m` to follow the steps yourself. Choose `m` if the machine disables live macros. The player needs live mode to draw pictures and try a size. It uses a private draft and its own list of active fonts. It never saves or installs anything.
+
+- **64-look-pointer** highlights vtium's own pictures. Check that all five pointers look sharp and fit in the frame.
+- **74-looks-sizes** tries the 20 pt look `big`. The player waits for the trial to end. The original size returns when the ten-second countdown expires. Press Esc to end the trial sooner. Pressing `k` keeps the look and fails the player's rollback check. Watch for clipped or overlapping characters at either size.
+- **76-looks-font-set** creates a font set named `mine` with DejaVu Sans Mono for Regular. Check the text, boxes, bold and italic in the preview. Then the player discards the draft.
+
+The player pauses for five seconds on the pointer and font set previews. The walk checks the heading of each preview and, for the size trial, the request and the console's confirmation of rollback. A failed check counts as a regression. When the page asks what you saw, answer with the usual keys.
+
 Each answer rewrites the pass's record. The record is a markdown file named after the pass, in `~/.local/state/vtium/acceptance/` (`$XDG_STATE_HOME/vtium/acceptance`, or `ACCEPT_DIR`). It holds:
 
 - the build's label, VT, binary, features and render path;
@@ -483,7 +491,9 @@ vtium sets the keyboard layout when it starts, so the scripts cannot switch it. 
 
 ## Testing the tools
 
-`make test-tools`, part of CI, runs the tests of the tools under `tools/` and shellcheck over their shell scripts. The Makefile's `test-tools` target lists every suite. Two of them test the review tools: `tools/vt/tests/test_vt.py` and `tools/vt/tests/test_accept.py`. `test_accept.py` drives the acceptance pass through stand-in pages and the real card on a pseudo-terminal. It checks the pass record, the resume and the comparison, including a comparison of the newest committed pass with a pass of the card's questions. It checks each real page's guidance and size, and what the image pages send to a terminal with and without images.
+`make test-default` and `make test-all-features` run the workspace's Rust tests, including the tools in the workspace. `make test-tools` checks the VT and VM harnesses, standalone tools, and specific feature combinations. It also runs ShellCheck on the shell scripts.
+
+Two suites exercise the VT review, `tools/vt/tests/test_vt.py` and `tools/vt/tests/test_accept.py`. `test_accept.py` drives the acceptance pass through stand-in pages and the real card on a pseudo-terminal. It checks the pass record, the resume and the comparison, including a comparison of the newest committed pass with a pass of the card's questions. It checks each real page's guidance and size, and what the image pages send to a terminal with and without images.
 
 `tools/vt/tests/test_locale.py` sources each locale mode script on a pseudo-terminal that answers as vtium does, the trial of a look included. It uses sh, bash and zsh, and dash and busybox's ash where the machine has them. The scripts run the real vtium-config, which checks each font set's name against the catalog in `crates/vtium-config/frits`. The test checks each script's output, and that the script changes only `LANG` and the console's look. It also checks that a script changes nothing when the console does not keep the look, when the terminal is not vtium, and when vtium-config is missing. A second run of a script must use the look that the first run added.
 

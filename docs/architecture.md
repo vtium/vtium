@@ -28,14 +28,18 @@ vtium (binary)
 │   └── vtium-font   glyphs: the built-in font, the glyph chunk format, sprites
 └── vtium-image      (feature `images`): the image helper's requests and replies, the `auto` budget, animation
 
-vtium-config (binary)   the configuration tool and the glyph helper: the drafts, the Flow view, and `serve`, which runs the font helper
-├── vtium-font-helper   the font helper: the frits, every font decoder, the outline rasterizer and shaping, the pointer pictures
+vtium-config (binary)   the editor and CLI for configuration drafts, previews, and installation
+├── vtium-font-helper   font decoders, rasterization, shaping, and pointer previews
 │   ├── vtium-font
 │   ├── vtium-platform
 │   ├── vtium-render     the pointer's bounds (constants only)
 │   ├── vtium-sandbox    the kernel probes and the landlock domain the helpers share (rustix and landlock only)
 │   ├── vtium-settings
 │   └── vtium-term       the terminal's cluster width rule
+├── vtium-config-terminal  terminal input, output, and session setup
+├── vtium-config-tui       menus, editing, previews, and the save flow
+├── vtium-config-tab-*     Fonts, Effects, Looks, Flow, Settings, and Help
+├── vtium-config-macro     reads and writes editor macros
 ├── vtium-config-widgets   the TUI's toolkit: its Backend, its rows of styled text, its colors, the shared list and the decoder of keys and replies
 │   ├── vtium-font       the superscript and subscript a style carries
 │   └── vtium-term       the terminal's cluster width rule
@@ -66,7 +70,7 @@ vtium-clipboard (binary, `vticlip`)   copies text to the console's clipboard fro
 
 The tree shows the workspace as it is built today. vtium-term takes vtium-image as an optional dependency, behind vtium-term's `images` feature. vtium-image depends on vtium-parse alone. It names a line of the screen by an opaque key, so it never needs vtium-term (ADR-1100 D1, D10). vtium-render, vtium-platform and the binary also take vtium-image, each behind its own `images` feature. vtium-render reads from it the placements of the images a frame draws. The binary uses it to send the image helper its requests and to check the helper's replies. It also uses it to work out the `auto` budget for image storage, and to pick the frame each animated image shows. The minspec build, the default and smallest build, links none of the image code.
 
-vtium-config, the configuration tool, is a binary of its own. A user runs it as `vtium config`. The console binary then replaces itself with vtium-config. That hand-off is the only part of the tool that the console binary holds (ADR-1201 D12). The install tree carries vtium-config beside the console. vtium-config is not part of the console's binary, and the minspec size budget does not count it, because that budget judges the console alone. The console also starts vtium-config as its glyph helper. The glyph helper reads the fonts of a frit (a font set file) and sends their glyphs to the console (ADR-1200). This keeps the font decoders and the rasterizer out of the console.
+`vtium config` replaces the console process with the separate `vtium-config` executable (ADR-1201 D12). Its size falls outside the minspec console budget. The console starts `vtium-font-helper` to read the fonts in a font set and return rendered glyphs (ADR-1200). The editor uses the same helper for previews. The console binary contains neither the font decoders nor the outline rasterizer.
 
 The console's tests take vtium-font-helper and vtium-config-core as dev-dependencies. They run the font helper in a process of their own, and check that the console and vtium-config agree on font files and on the problems that `vtium check-config` reports. vtium-config's TUI stays in vtium-config, so the console's tests build without it.
 
@@ -141,7 +145,7 @@ The crate's `unsafe` sites are these:
 
 The list above leaves out the calls into libsystemd and libseat, the signal calls of `src/vt/kernel.rs`, and the image helper's start, identity and login. The crate's README lists every site. C stays at that boundary. The crate denies `unsafe_code`, so each site carries an `#[expect]` with its reason.
 
-The console starts two kinds of child process: the session on the pty, and the suspend shell that the power keys start. It starts them from its main thread, which runs the event loop. Just before each start, that thread marks every descriptor that the child would inherit as close-on-exec (vtium/vtium#133). The console has other threads too: a render thread for each head, and three threads for each running font helper. A descriptor that another thread opens between the marking and the fork would slip past it. So a new thread that opens descriptors must revisit that call. When a session's child must wait for its systemd scope, the fork itself runs on a short-lived thread named `vtium-spawn`. The main thread starts that thread after the marking.
+For both a login on the pty and a suspend shell launched by a power key, the main thread prepares the child process. Just before each start, that thread marks every descriptor that the child would inherit as close-on-exec (vtium/vtium#133). The console has other threads too: a render thread for each head, and three threads for each running font helper. A descriptor that another thread opens between the marking and the fork would slip past it. So a new thread that opens descriptors must revisit that call. When a session's child must wait for its systemd scope, the fork itself runs on a short-lived thread named `vtium-spawn`. The main thread starts that thread after the marking.
 
 A console built with the cargo feature `split` runs as two processes. [ADR-1400](architecture/platform/ADR-1400-the-privilege-and-sandbox-model.md) D4 decides how vtium splits the console, and [its figure of the split](architecture/platform/figures/ADR-1400-split.svg) shows the design. A small broker keeps root and does only the jobs that need it. It holds the VT and DRM master, opens the input devices, and makes each pty and starts `login` on it. The drawer reads every byte the sessions print, keeps their terminals and draws them. It runs as the account `vtium` with no capabilities, and asks the broker over one socket for each device it needs.
 
@@ -153,7 +157,7 @@ A graphical program, such as a video player or a kiosk application, can take the
 
 ## The minspec build
 
-The default build is minspec, the smallest complete console. It covers drm2d or fbdev, the CPU renderer, bitmap fonts, the parser and screen, the pty, and keyboard input. Images and the GPU path are features added on top. Every build, minspec among them, draws outline fonts through the font helper, vtium-config. `cargo build --profile minspec` builds it optimised for size. `make minspec` links the binary with packed relative relocations (DT_RELR). Such a binary needs glibc 2.36 at run time (vtium/vtium#143), and the link needs binutils 2.38. Tier 3 measures the binary's size and memory on every run. It fails a run whose binary is over the budget of 4,390,912 bytes. See [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md) for details.
+The default build is minspec, the smallest complete console. It covers drm2d or fbdev, the CPU renderer, bitmap fonts, the parser and screen, the pty, and keyboard input. Images and the GPU path are features added on top. Every build, minspec among them, draws outline fonts through `vtium-font-helper`. `cargo build --profile minspec` builds it optimised for size. `make minspec` links the binary with packed relative relocations (DT_RELR). Such a binary needs glibc 2.36 at run time (vtium/vtium#143), and the link needs binutils 2.38. Tier 3 measures the binary's size and memory on every run. It fails a run whose binary is over the budget of 4,521,984 bytes. See [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md) for details.
 
 minspec is judged against a single-board computer that presents a DRM buffer (vtium/vtium#75). Such a machine has:
 

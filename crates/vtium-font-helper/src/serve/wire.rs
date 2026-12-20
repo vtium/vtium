@@ -143,6 +143,10 @@ pub const FRAME_READING: u32 = 20;
 /// comes before the frit's warnings and the answer to the request that
 /// read the frit.
 pub const FRAME_READ: u32 = 21;
+/// The font set cannot supply its text font. The payload gives the reason
+/// in UTF-8. A set that can draw text but cannot give a cell answers with
+/// [`FRAME_NO_OWN_CELL`] instead.
+pub const FRAME_NO_TEXT_FONT: u32 = 22;
 /// The most bytes the paths of an [`ActiveAsk`] hold together. The console
 /// sends every path of the merged batch, batch.conf's and the packages'
 /// lists', so the bound is the merged batch's: a smaller one would refuse

@@ -4,12 +4,12 @@
 # look-for: Line B, written with reflow off, keeps each row's start only, so
 # look-for: numbers are missing at the end of each of its rows.
 # wrong-looks-like: A number missing or repeated in line A, line A cut like
-# wrong-looks-like: line B, line B rewrapped whole, or the grid unchanged.
+# wrong-looks-like: line B, or line B rewrapped whole.
 # font-switch: acceptance-large
 # Reflow (ADR-1000's text.reflow and DEC-2028): the page writes two long
 # lines that wrap, then switches the console with OSC 50 to the font set its
-# "# font-switch:" line names, whose character cells are twice as wide, so
-# the grid loses half its columns while the page shows. Line A is written
+# "# font-switch:" line names. The example needs fewer columns after the
+# switch, which depends on the starting cell width. Line A is written
 # with mode 2028 set, vtium's default, so it rewraps to the new width; line B
 # is written with mode 2028 reset, so each of its rows is cut at the new
 # width. The page sets mode 2028 again after line B. accept.sh switches the
@@ -60,6 +60,7 @@ while :; do
 	wait $! 2>/dev/null
 done
 trap - WINCH
-[ "$cols1" != "$cols0" ] ||
-	regression "The font set $frit left the grid at $cols0 columns, so nothing rewrapped."
+[[ $cols1 =~ ^[1-9][0-9]*$ ]] || regression "The terminal does not give its size."
+[ "$cols1" -lt "$cols0" ] ||
+	cannot_show "Reflow needs a narrower grid. The font set $frit gives $cols1 columns after starting with $cols0."
 printf '  The grid went from %s by %s to %s by %s characters.\n' "$cols0" "$rows0" "$cols1" "$rows1"

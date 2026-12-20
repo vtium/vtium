@@ -57,6 +57,12 @@ In Looks, press `u` to try a look. If you can't read the text, press Esc or wait
 
 If the screen shrinks below 80×25, look for `[u] Put the font back`. Press `u` to restore the font and size you had when you opened the editor or last saved. This leaves the file alone. Press Ctrl+Z to undo the change in your draft too.
 
+If the editor still fits, open **File › History** with Ctrl+R. Select a snapshot, press Enter, then press `v` to review the differences.
+
+![The snapshot menu offers View changes and Use this snapshot.](figures/howto-restore-version.png)
+
+Press `a` to restore that version of `vtium.conf` in your draft. Ctrl+Z undoes the restore. Press Ctrl+S to review the whole draft, including any pending font or color changes. Press Ctrl+S again to install it.
+
 ### When vtium-config does not start
 
 If the last configuration worked, restore snapshot 1. This replaces the configuration in your current draft and installs it. **Pending changes to font sets, color schemes, and resource activation go with it.** To check what would change first, add `--dry-run`.
@@ -88,7 +94,7 @@ The default configuration shows the same terminal on every display. See [The bui
 
 ### Change the file by hand
 
-You can also change the lines yourself. Open the file as root, and change or delete the look's `font-name` and `font-size` lines:
+Open the file as root and edit or remove the look's `font-name` and `font-size` lines. Check the result before reloading.
 
 ```
 $ sudoedit /etc/vtium/vtium.conf
@@ -104,14 +110,14 @@ look = vt-console
 
 If the text is still too large, check for a top-level `font-size` setting and any overrides in the chosen look's section.
 
-To go back to the file the last install replaced, copy it back instead:
+If the backup is the version you want, you can replace the entire file instead.
 
 ```
 $ sudo cp /etc/vtium/vtium.conf.bak /etc/vtium/vtium.conf
 $ vtium check-config
 ```
 
-A hand edit bypasses History. To apply it now, find the unit for your VT with `vtium console status`. Restart only that unit. The example uses VT 3 in direct mode. In seat mode the unit is `vtium-seat@tty3`.
+A hand edit bypasses History. Check the VT number with `vtium console status` and reload the file with `sudo vtium reload --vt 3`, substituting your VT number. If the response calls for a restart, restart only that unit. The example uses VT 3 in direct mode. In seat mode the unit is `vtium-seat@tty3`.
 
 ```
 $ vtium console status

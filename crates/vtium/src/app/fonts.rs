@@ -217,45 +217,53 @@ impl App {
                 true => None,
                 false => chain.chosen(at, head.sized(), head.look_cell()),
             };
-            let height = height_of(
-                head,
-                candidate.as_ref().unwrap_or(head.chosen()),
-                (head.points, head.auto_size),
-                dpi,
-                &self.locale,
-            );
+            let font = candidate.as_ref().unwrap_or(head.chosen());
+            let family = font.names_family();
+            let height = height_of(head, font, (head.points, head.auto_size), dpi, &self.locale);
             let met = match (next, chain.judged(at, height)) {
                 (None, _) | (_, Some(true)) => true,
                 (Some(_), Some(false)) => false,
-                _ if min == vtium_settings::looks::MinCell::Any => true,
+                _ if !family && min == vtium_settings::looks::MinCell::Any => true,
                 (Some(next), None) => {
                     self.put_link(h, at);
                     self.own_cell(h, height);
                     let Some(head) = self.heads.get_mut(h) else {
                         return;
                     };
-                    match head.chosen().known_cell(height) {
-                        // the helper's answer comes later, and lays the
-                        // head out again
-                        None => true,
-                        Some(cell) => {
-                            let met = min.met_by(cell.width, cell.height);
-                            if let Some(chain) = head.chain.as_mut() {
-                                chain.judge(at, height, met);
-                                if !met {
-                                    crate::words::chain_font_under_min_cell(
-                                        &chain.look,
-                                        &name,
-                                        format_args!("{}x{}", cell.width, cell.height),
-                                        min,
-                                        &next,
-                                        crate::log_to::at(log::Level::Info, module_path!()),
-                                    );
-                                }
-                            }
-                            met
+                    // Only a missing text font rules out a family. A cell
+                    // the look or set states can miss the minimum even
+                    // while the helper owes an answer.
+                    let refusal = head
+                        .frit()
+                        .and_then(|key| self.frits.get(key))
+                        .and_then(|f| f.own.get(&height))
+                        .and_then(|answer| answer.as_ref().err());
+                    let missing = family && refusal.is_some_and(|no| no.missing_text);
+                    let cell = head.chosen().known_cell(height);
+                    let met = match cell {
+                        _ if missing => false,
+                        Some(c) if !min.met_by(c.width, c.height) => false,
+                        _ if family && refusal.is_some_and(|no| !no.from_frit) => break,
+                        None => break,
+                        Some(_) => true,
+                    };
+                    if let Some(chain) = head.chain.as_mut() {
+                        chain.judge(at, height, met);
+                        if !met
+                            && !missing
+                            && let Some(cell) = cell
+                        {
+                            crate::words::chain_font_under_min_cell(
+                                &chain.look,
+                                &name,
+                                format_args!("{}x{}", cell.width, cell.height),
+                                min,
+                                &next,
+                                crate::log_to::at(log::Level::Info, module_path!()),
+                            );
                         }
                     }
+                    met
                 }
             };
             if met {
@@ -329,6 +337,7 @@ impl App {
         {
             return;
         }
+        let family = head.chosen().names_family();
         let outline = head.chosen().outline();
         let struck = head.chosen().struck();
         let Some(name) = head.frit().map(str::to_owned) else {
@@ -368,6 +377,11 @@ impl App {
                         "the frit {set} draws in its outline font's {}x{} cell at {height} pixels",
                         cell.width,
                         cell.height
+                    ),
+                    (Err(why), _) if family => words::font_set_cell_unavailable(
+                        set,
+                        why,
+                        crate::log_to::warn(module_path!()),
                     ),
                     (Err(why), false) => words::font_set_own_cell_known(
                         set,

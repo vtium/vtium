@@ -9618,8 +9618,12 @@ class TrialTest(unittest.TestCase):
                                  "while vtium runs.\n"
                                  "[   31.0] vtium[812]: display-group console: console 1 takes back the "
                                  "session\n" % t3_trial.BY_RESTART).encode())
+            if request == "trial-logout 901":
+                return ["logout 901 sent"]
             if request == "ptys":
-                return (["pty 900 pts/0 80x30 bash", "pty 901 pts/1 80x30 login",
+                prompt = 902 if "trial-logout 901" in self.asked else 901
+                rows = 29 if self.asked[-2:-1] == ["trial-logout 901"] else 30
+                return (["pty 900 pts/0 80x30 bash", "pty %d pts/1 80x%d login" % (prompt, rows),
                          "masters %d 2" % self.pid]
                         + ["answer %s %d" % a for a in self.answered.items()])
             if request == "state":
@@ -9717,8 +9721,9 @@ class TrialTest(unittest.TestCase):
                 self.assertEqual(caps, {case: os.path.join(work, case + ".ppm")})
                 kind = t3_trial.TRIALS[case][1]
                 start, end = "trial-start %s %s" % (name, kind), "trial-end " + name
+                before = ["trial-logout 901"] if name == "restart" else []
                 self.assertEqual([r for r in vm.asked if r.startswith("trial-")],
-                                 [start] + middle + [end])
+                                 before + [start] + middle + [end])
                 # the closed policy's marker is read while the trial runs
                 during = vm.asked[vm.asked.index(start) + 1:vm.asked.index(end)]
                 self.assertEqual("state" in during, name == "restart")
@@ -9868,9 +9873,9 @@ class TrialTest(unittest.TestCase):
                 (lambda r, lines: TrialTest.sessions(None, 812, session=False)
                  if r == "sessions" and any("812" in l for l in lines) else lines,
                  "after the restart: vtium on tty2 runs no session process"),
-                (lambda r, lines: [l for l in lines if not l.startswith("pty 901")]
-                 if r == "ptys" else lines,
-                 "after the restart: no one login prompt leads a session"),
+                (lambda r, lines: [l for l in lines if not l.startswith("pty 902")]
+                 if r == "ptys" and any("masters 812" in l for l in lines) else lines,
+                 "after the restart: the login prompt 902 is gone"),
                 (lambda r, lines: [l.replace("masters 812", "masters 798") for l in lines]
                  if r == "ptys" else lines,
                  "after the restart: the new vtium 812 holds no pty master")):

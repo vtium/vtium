@@ -1414,7 +1414,7 @@ class Pages(Case):
         # (ADR-1201 D4, its note of 2026-11-29).
         text = read(os.path.join(SECTIONS, "74-looks-sizes.sh"))
         look_for = " ".join(re.findall(r"^# look-for: (.*)$", text, re.M))
-        for words in ("u uses the look", "20 pt", "10 seconds", "Esc"):
+        for words in ("Did the text change", "20 pt", "10 seconds", "Esc"):
             self.assertIn(words, look_for)
         for words in ("k keeps", "any key but k", "preview", "highlighted size", "grid"):
             self.assertNotIn(words, look_for)
@@ -1590,6 +1590,7 @@ printf '%s\n' "$@" >"$LOOKS_LOG/argv"
 printf '%s\n' "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" \
 	"XDG_STATE_HOME=$XDG_STATE_HOME" "XDG_CACHE_HOME=$XDG_CACHE_HOME" >"$LOOKS_LOG/env"
 cp "$2/vtium.conf" "$LOOKS_LOG/vtium.conf"
+cp "$2/batch.conf" "$LOOKS_LOG/batch.conf" || exit 2
 ls -A "$4" >"$LOOKS_LOG/frits"
 for d in "$4" "${2%/etc}"; do
 	case $(stat -c %A -- "$d") in
@@ -1600,6 +1601,19 @@ stat -c %a -- "${2%/etc}" >"$LOOKS_LOG/mode"
 if [ -n "${LOOKS_WAIT:-}" ]; then
 	echo "the TUI is open"
 	exec sleep 60
+fi
+if [ "${8:-}" = --macro ]; then
+	[ "${10}" = --live ] && [ "${11}" = --macro-debug ] || exit 2
+	cp "$9" "$LOOKS_LOG/macro"
+	mkdir "${12}" || exit 2
+	case $LOOKS_RESULT in
+	theme) echo "Pointer theme vtium's own pictures" >"${12}/preview.txt" ;;
+	set) echo "Font set mine" >"${12}/preview.txt" ;;
+	missed) ;;
+	*) echo Use >"${12}/live.log" ;;
+	esac
+	[ "${LOOKS_RESULT:-}" != stopped ]
+	exit $?
 fi
 exit 3
 """
@@ -1630,8 +1644,8 @@ class Looks(Case):
         os.makedirs(os.path.join(self.stage, "frits"))
         # the pass's own vtium.conf keeps allow-font-ops on, for page 74
         write(os.path.join(self.stage, "config", "vtium.conf"), STAGE_CONF)
-        write(os.path.join(self.stage, "frits", "acceptance-outline.frit"), "outline\n")
-        write(os.path.join(self.stage, "frits", "acceptance-bitmap.frit"), "bitmap\n")
+        write(os.path.join(self.stage, "frits", "acceptance-outline.vtfrit"), "source=outline:/fonts/text.ttf\nsource=hex:/fonts/tail.hex\n")
+        write(os.path.join(self.stage, "frits", "acceptance-bitmap.vtfrit"), "source=file:/fonts/console.psf\nsource=hex:/fonts/tail.hex\n")
         write(os.path.join(self.stage, "vtium"), "#!/bin/sh\nexit 0\n", 0o755)
         write(os.path.join(self.stage, "vtium-config"), LOOKS_STANDIN, 0o755)
         self.log = os.path.join(self.tmp, "log")
@@ -1642,7 +1656,7 @@ class Looks(Case):
         for d in (self.log, self.home, self.run_dir, self.tmpdir):
             os.mkdir(d, 0o700)
 
-    def looks(self, page, hangup=False, runtime=True, home=None):
+    def looks(self, page, hangup=False, runtime=True, home=None, replay=None):
         """Runs PAGE on a pseudo-terminal, presses a key at its prompt, and
         returns its exit status and everything it printed. With HANGUP, it
         hangs up the page's terminal while the stand-in TUI is open: every
@@ -1652,6 +1666,8 @@ class Looks(Case):
                "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")}
         if runtime:
             env["XDG_RUNTIME_DIR"] = self.run_dir
+        if replay:
+            env["LOOKS_RESULT"] = replay
         if hangup:
             env["LOOKS_WAIT"] = "1"
         pid, fd = pty.fork()
@@ -1659,6 +1675,7 @@ class Looks(Case):
             os.execve("/bin/bash", ["/bin/bash", os.path.join(SECTIONS, page)], env)
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
         seen, pressed, hung = b"", False, False
+        manual = False
         end = time.monotonic() + WAIT_BOUND
         try:
             while time.monotonic() < end:
@@ -1671,9 +1688,15 @@ class Looks(Case):
                 if not data:
                     break
                 seen += data
-                if not pressed and b"Press a key to open vtium-config" in seen:
+                if not replay and b"m for manual steps" in seen and not manual:
+                    os.write(fd, b"m")
+                    manual = True
+                prompt = b"Press a key to open vtium-config" if replay else b"Quit it with q"
+                if not pressed and prompt in seen:
                     os.write(fd, b"x")
                     pressed = True
+                if replay and seen.endswith(b"\x1b]50;trial:?\x07"):
+                    os.write(fd, b"\x1b]50;trial:" + replay.encode() + b"\x07")
                 if hangup and not hung and b"the TUI is open" in seen:
                     os.killpg(pid, signal.SIGHUP)
                     hung = True
@@ -1710,7 +1733,7 @@ class Looks(Case):
                           f"XDG_DATA_HOME={dir}/home/.local/share", f"XDG_STATE_HOME={dir}/home/.local/state",
                           f"XDG_CACHE_HOME={dir}/home/.cache"])
         self.assertEqual(read(os.path.join(self.log, "frits")).splitlines(),
-                         ["acceptance-bitmap.frit", "acceptance-outline.frit"])
+                         ["acceptance-bitmap.vtfrit", "acceptance-outline.vtfrit"])
         self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(dir))
         self.assertFalse(os.path.exists(dir))
         self.assertEqual(os.listdir(self.run_dir), [])
@@ -1741,6 +1764,47 @@ class Looks(Case):
                 self.assertEqual(status, 0, seen[-500:])
                 top = ["mode=[DP-3]7680x2160@120", "use-original-mode", "mode=1920x1080"]
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
+
+    def test_previews_need_the_named_screen_before_the_operator_judges_the_picture(self):
+        for page, expected, wrong in (("64-look-pointer.sh", "theme", "set"),
+                                      ("76-looks-font-set.sh", "set", "theme")):
+            with self.subTest(page=page):
+                status, seen = self.looks(page, replay=expected)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did ", seen)
+                steps = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertIn("Screenshot preview", steps)
+                self.assertFalse({"Ctrl+S", "u", "k", "Space"} & set(steps))
+                self.assertFalse(os.path.exists(self.folder()))
+                status, seen = self.looks(page, replay=wrong)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertNotIn("Did ", seen)
+                self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_sizes_page_plays_use_and_checks_the_console_before_asking(self):
+        for outcome in ("reverted:big", "timed-out:big"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did the text", seen)
+                self.assertEqual(read(os.path.join(self.log, "batch.conf")).splitlines(),
+                                 ["/fonts/console.psf", "/fonts/tail.hex", "/fonts/text.ttf"])
+                self.assertNotIn("Open Looks with Alt+L", seen)
+                # The console owns the countdown. The player never keeps a
+                # trial, answers for the operator, saves or installs.
+                macro = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertEqual([line for line in macro if not line.startswith("Sleep ")],
+                                 ["Set Live", "Alt+L", 'Choose "big"', "Expect At looks.look",
+                                  "u", "Expect At looks.look", "Escape", "q"])
+                self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_sizes_page_records_a_failed_replay_as_a_regression(self):
+        for outcome in ("stopped", "missed", "kept:big", "reverted:small"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertIn("regression", seen)
+                self.assertFalse(os.path.exists(self.folder()))
 
     def test_the_sizes_page_runs_on_a_console_that_leaves_window_ops_off(self):
         # u sends the look's size with its font set through OSC 50, and
@@ -1822,7 +1886,7 @@ class Looks(Case):
             with self.subTest(page=page):
                 status, seen = self.looks(page)
                 self.assertEqual(status, 0, seen[-500:])
-                self.assertIn("  1. Press 3 for the Looks tab", seen)
+                self.assertIn("  Open Looks with Alt+L", seen)
                 self.assertIn("vtium-config ended with status 3.", seen)
                 self.assertEqual(os.listdir(self.run_dir), [])
 
@@ -3010,20 +3074,17 @@ class Skips(Case):
         self.assertIn("- no: 0, 0 of them regressions", text)
 
 
-def reflow_run(resize_on_dsr):
-    """Runs the reflow page, 79-reflow, on a pseudo-terminal of 80x25 that
-    takes OSC 50 as vtium does: it switches to acceptance-large, the one font
-    set it knows, and names the font in use when asked. vtium sets the new
-    font set's cell when the font helper tells it the cell, which can come
-    after the switch and after the query that names the new font set. So the
-    stand-in leaves the grid at 80 columns after the switch, and halves it
-    only when the page next asks for the cursor's position, when
-    RESIZE_ON_DSR is true, or never. Returns the exit status and what the
-    page sent."""
+def reflow_run(columns=None, switch=True):
+    """Run 79-reflow on an 80×25 review terminal. A successful OSC 50
+    switch changes the font name immediately. The font helper can report
+    the new cell later, so change the grid to COLUMNS on the next cursor
+    query. Leave it alone when the cell has the same width."""
     page = os.path.join(SECTIONS, "79-reflow.sh")
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve("/bin/bash", ["/bin/bash", page], {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3"})
+        os.execve("/bin/bash", ["/bin/bash", page], {
+            "PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", "ACCEPT_VTIUM_CONF": "review"
+        })
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
     font, switched, seen, answered = "unifont", False, b"", 0
     end = time.monotonic() + WAIT_BOUND
@@ -3044,13 +3105,13 @@ def reflow_run(resize_on_dsr):
                 break
             answered += m.end()
             if m.group(0) == b"\x1b[6n":
-                if switched and resize_on_dsr:
-                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 40, 0, 0))
-                    resize_on_dsr = False
+                if switched and columns is not None:
+                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, columns, 0, 0))
+                    columns = None
                 os.write(fd, b"\x1b[10;1R")
             elif m.group(1) == b"?":
                 os.write(fd, b"\x1b]50;" + font.encode() + b"\x07")
-            elif m.group(1) == b"acceptance-large":
+            elif switch and m.group(1) == b"acceptance-large":
                 font, switched = "acceptance-large", True
     _, status = os.waitpid(pid, 0)
     os.close(fd)
@@ -3061,14 +3122,24 @@ class Reflow(Case):
     """The reflow page, 79-reflow, which switches the font set itself."""
 
     def test_the_page_waits_for_the_grid_the_new_font_set_gives(self):
-        status, seen = reflow_run(resize_on_dsr=True)
+        status, seen = reflow_run(columns=40)
         self.assertEqual(status, 0, seen[-600:])
         self.assertIn(b"The grid went from 80 by 25 to 40 by 25 characters.", seen)
 
-    def test_a_font_set_that_never_changes_the_grid_still_ends_the_page(self):
-        status, seen = reflow_run(resize_on_dsr=False)
+    def test_a_wider_grid_cannot_show_the_cut_end_of_each_line(self):
+        status, seen = reflow_run(columns=100)
         self.assertEqual(status, 77, seen[-600:])
-        self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
+        self.assertIn(b"100 columns", seen)
+
+    def test_a_refused_font_switch_is_a_regression(self):
+        status, seen = reflow_run(switch=False)
+        self.assertEqual(status, 78, seen[-600:])
+        self.assertIn(b"vtium did not switch to the font set acceptance-large", seen)
+
+    def test_a_switch_that_keeps_the_same_columns_skips_reflow_in_a_review(self):
+        status, seen = reflow_run()
+        self.assertEqual(status, 77, seen[-600:])
+        self.assertIn(b"Reflow needs a narrower grid. The font set acceptance-large gives 80 columns", seen)
 
 
 def all_questions():

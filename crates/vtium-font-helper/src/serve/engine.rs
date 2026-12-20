@@ -1052,17 +1052,26 @@ impl Engine {
         if self.text_left_out.is_some() {
             return true;
         }
-        let failed = self.failed.borrow();
-        let known = self
-            .sources
-            .iter()
-            .enumerate()
-            .filter(|(at, (s, _))| own_regular(s) && !failed.contains_key(at))
-            .map(|(_, (_, loaded))| loaded)
-            .next()
-            .is_some_and(|loaded| matches!(loaded, Loaded::Bitmap(_)));
+        let known = matches!(self.first_regular(), Some(Loaded::Bitmap(_)));
         self.first_is_bitmap.set(Some(known));
         known
+    }
+
+    /// The first regular source of the set itself that can still draw.
+    fn first_regular(&self) -> Option<&Loaded> {
+        let failed = self.failed.borrow();
+        self.sources
+            .iter()
+            .enumerate()
+            .find(|(at, (source, _))| own_regular(source) && !failed.contains_key(at))
+            .map(|(_, (_, loaded))| loaded)
+    }
+
+    /// Whether the set can supply text even if it cannot give a cell.
+    /// A missing first regular source leaves text to the built-in font.
+    /// A source that failed while drawing leaves it to the next regular source.
+    pub fn has_text_font(&self) -> bool {
+        self.text_left_out.is_none() && self.first_regular().is_some()
     }
 
     /// The text font's place in `sources`: the frit's own first regular

@@ -31,11 +31,13 @@ Choose **Load the demo on this page**, then **Start the demo**. The first visit 
 
 Click the screen, type `demo` at the login prompt, and press Enter. Leave the password blank. The welcome screen lists programs to try, including an image gallery and a language switcher.
 
-To see how a different font looks on the whole console, try a look.
+Try a larger font without saving a permanent change. A **look** combines a font set, size, color scheme, and effects.
 
 1. Run `vtium-config tui`. The editor opens on **Flow**.
 2. Press Alt+L for **Looks**. Highlight `cullet-large` and press `u`.
 3. Press `k` during the countdown to keep the look for this session. Any other key, or waiting for the countdown to end, restores the previous look.
+
+To compare individual fonts, press Alt+N for **Fonts**. Press Enter on the first row to switch between family and writing system. Select a family to see its preview.
 
 The browser guest has no sudo. You can try a look without installing it. For a complete save and login test, use the downloadable VM.
 

@@ -184,10 +184,13 @@ regression() {
 	exit 78
 }
 
+vt_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/..
 # shellcheck source=tools/vt/blink.inc
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../blink.inc"
+. "$vt_dir/blink.inc"
+# shellcheck source=tools/vt/frit.inc
+. "$vt_dir/frit.inc"
 # shellcheck source=tools/vt/mode.inc
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../mode.inc"
+. "$vt_dir/mode.inc"
 
 # For a page that blinks text: the blink style vtium draws it in, what that
 # looks like when it is right, and where the style comes from (blink.inc),
@@ -221,22 +224,13 @@ blink_line() {
 # folder on the way out.
 # The vtium.conf has two looks: big, in the outline font set at 20 points,
 # which the head desk uses, and small, in the bitmap font set, with vtium's
-# own pointer pictures. A page that needs more top-level settings in it sets
-# the array looks_top to those lines before it calls looks_tui; none of the
-# three Looks pages needs any. Each page sets its own, so the other pages'
-# vtium.conf stays as it is. The vtium.conf also carries the display-mode
-# lines of the console's own vtium.conf, which a review run gives the
-# machine's modes, so vtium-config is given the mode each display runs at. A
-# page whose looks_top sets a mode keeps its own. The page prints its steps
-# and waits for a key before the TUI starts, so the steps can be read first.
-# The TUI draws on the alternate screen, so the steps show again when it
-# quits. Away from a review run, or off a terminal, the page cannot show and
-# is a skip. In a review run that did not stage vtium-config, vtium or the
-# frits, or that gave the page no folder for its vtium.conf, the page is a
-# regression.
-looks_top=()
+# own pointer pictures. All three pages keep the console's display modes.
+# Only live playback asks the helper for pictures. The macros below the
+# pages' instructions never save, install or keep a change. Page 74 alone
+# asks for a trial. The others name the heading to check in a text capture.
+looks_screen=
 looks_tui() {
-	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name
+	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name play=() key
 	[ -n "$stage" ] || cannot_show "The pass runs away from a review run, which stages vtium-config."
 	stage=${stage%/config/vtium.conf}
 	for name in vtium-config vtium; do
@@ -244,9 +238,13 @@ looks_tui() {
 	done
 	[ -d "$stage/frits" ] || regression "The review run did not stage its frits in $stage/frits."
 	[ -t 0 ] || cannot_show "vtium-config's TUI needs a terminal."
-	printf '%s\n' "$@"
-	printf '\n  Press a key to open vtium-config. Quit it with q, then q again if it asks.\n'
-	read -rsn1 </dev/tty
+	[ -z "${ACCEPT_NOPROMPT:-}${ACCEPT_NOPAGE:-}" ] || cannot_show "The Looks pages need a walk with prompts."
+	printf '%s\n' "$1" 'Press a key to open vtium-config, or m for manual steps if macros are off.'
+	read -rsn1 key </dev/tty
+	if [ "$key" = m ]; then
+		printf '%s\n' "${@:2}" '  Press a key to start. Quit it with q, then q again if it asks.'
+		read -rsn1 </dev/tty
+	fi
 	dir=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME}/vtium-looks.XXXXXX") ||
 		regression "The page could not make a folder for its vtium.conf in ${XDG_RUNTIME_DIR:-$HOME}."
 	# shellcheck disable=SC2064 # the folder's name is fixed now, quoted once
@@ -255,17 +253,39 @@ looks_tui() {
 	trap 'exit 143' TERM
 	mkdir -p "$dir/etc" "$dir/home"
 	cp -R "$stage/frits" "$dir/frits"
-	[[ $'\n'"$(printf '%s\n' "${looks_top[@]}")" =~ $'\n'(mode|use-original-mode) ]] ||
-		mapfile -t modes < <(vt_mode_lines "$stage/config/vtium.conf")
-	printf '%s\n' 'version = 1' "font-frits = $dir/frits" "${modes[@]}" "${looks_top[@]}" '[look big]' 'font-name = acceptance-outline' \
+	# --configdir reads its own font list. Use refuses inactive fonts.
+	for name in acceptance-outline acceptance-bitmap; do
+		frit_files "$dir/frits/$name.vtfrit" >>"$dir/fonts" || regression "Could not read the review font set $name."
+	done
+	LC_ALL=C sort -u "$dir/fonts" >"$dir/etc/batch.conf" || regression "Could not list the review fonts."
+	mapfile -t modes < <(vt_mode_lines "$stage/config/vtium.conf")
+	printf '%s\n' 'version = 1' "font-frits = $dir/frits" "${modes[@]}" '[look big]' 'font-name = acceptance-outline' \
 		'font-size = 20' '[look small]' 'font-name = acceptance-bitmap' \
 		'pointer-theme = /usr/share/vtium/pointers.svg' '[display-group desk]' 'look = big' '[rules]' \
 		'display * -> desk' >"$dir/etc/vtium.conf"
+	if [ "$key" != m ]; then
+		printf '%s\n' 'Set Live' 'Alt+L' "${looks_macro[@]}" >"$dir/try.vtmacro" || regression "Could not write the Looks macro."
+		play=(--macro "$dir/try.vtmacro" --live --macro-debug "$dir/run")
+	fi
 	HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" XDG_DATA_HOME="$dir/home/.local/share" \
 		XDG_STATE_HOME="$dir/home/.local/state" XDG_CACHE_HOME="$dir/home/.cache" \
-		"$stage/vtium-config" --configdir "$dir/etc" --frits "$dir/frits" --vtium "$stage/vtium" tui
+		"$stage/vtium-config" --configdir "$dir/etc" --frits "$dir/frits" --vtium "$stage/vtium" tui "${play[@]}"
 	status=$?
+	if [ "${#play[@]}" -ne 0 ]; then
+		[ "$status" = 0 ] || regression "The macro stopped with status $status."
+		if [ -n "$looks_screen" ]; then
+			grep -Fq -- "$looks_screen" "$dir/run/preview.txt" ||
+				regression "The macro did not show $looks_screen."
+		else
+			# The last trial on the console could belong to a previous run.
+			[ -s "$dir/run/live.log" ] || regression "The macro sent no trial request."
+			case $(ask "$esc]50;trial:?"$'\a' $'\a') in
+			*']50;trial:reverted:big' | *']50;trial:timed-out:big') ;;
+			*) regression "The console did not confirm the rollback of big." ;;
+			esac
+		fi
+	fi
 	trap - EXIT HUP TERM
 	rm -rf -- "$dir"
-	printf '  vtium-config ended with status %s. Answer for what it showed.\n' "$status"
+	printf '  vtium-config ended with status %s. %s\n' "$status" "$looks_question"
 }

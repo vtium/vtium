@@ -1178,27 +1178,27 @@ mod tests {
         let mut out = String::from(
             "# The modes vtium recognizes\n\
              \n\
-             This page is generated from the mode table in `crates/vtium-term/src/terminal/modes.rs`, by the test `generated_documents_match_the_table`. `VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents` rewrites it and `docs/modes.tsv`.\n\
+             <!-- Generated from crates/vtium-term/src/terminal/modes.rs. Run `VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents` to update this page and docs/modes.tsv. -->\n\
              \n\
-             A row's status is one of three:\n\
+             A mode changes how the terminal behaves. For example, a program can hide the cursor while it updates the screen. Use the tables to check the mode number, default, and support status.\n\
              \n\
-             - supported, when set and reset do what the specification says,\n\
-             - ignored, when vtium accepts the mode and the mode has no effect, or\n\
-             - refused, when vtium deliberately does not implement the mode.\n\
+             - **Supported** means a program can set or reset the mode.\n\
+             - **Ignored** means vtium accepts the request without changing its behavior.\n\
+             - **Refused** means vtium deliberately excludes the mode.\n\
              \n\
-             The spec column says why a mode is ignored or refused. vtium does not recognize a number that has no row. DECRQM reports 0 for such a number, and SM and RM change nothing. An ignored or refused row reports its default as permanent: 3 when the default is set, and 4 when it is reset.\n\
+             The specification column explains each exception. For an unknown mode, DECRQM reports 0 and SM and RM have no effect. For an ignored or refused mode, DECRQM reports a permanent setting (3 for set, 4 for reset).\n\
              \n\
-             XTSAVE (`CSI ? Pm s`) saves the state of each DEC private mode it lists. XTRESTORE (`CSI ? Pm r`) sets each mode it lists back to the saved state, through SM or RM. A mode that nothing was saved for stays as it is.\n\
+             XTSAVE (`CSI ? Pm s`) saves the listed DEC private modes. XTRESTORE (`CSI ? Pm r`) restores their saved values through SM or RM. Modes without a saved value stay unchanged.\n\
              \n\
-             With an empty list, XTSAVE and XTRESTORE save and restore every mode that is free of side effects. vtium follows the misc-protocol specification in kitty's documentation for what the empty list holds. The empty list holds every supported DEC private mode except these:\n\
+             With an empty list, vtium follows kitty's rules for saving and restoring modes without side effects. This includes all supported DEC private modes except the following.\n\
              \n\
              - DECOM (6), which moves the cursor home,\n\
              - 47, 1047 and 1049, which switch screens, and\n\
              - 1048 and 2026.\n\
              \n\
-             The empty list holds no ANSI mode.\n\
+             An empty list excludes ANSI modes.\n\
              \n\
-             Modes that share one state also share one saved state. These modes share a saved state:\n\
+             Some modes share a single saved value because they control the same state.\n\
              \n\
              - the tracking modes 1000, 1002 and 1003, while mode 9 has a saved state of its own that holds the same tracking,\n\
              - the encodings 1006, 1015 and 1016, and\n\

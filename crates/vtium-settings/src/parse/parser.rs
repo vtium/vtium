@@ -85,24 +85,10 @@ impl Parser {
     /// which the console reads and this reader skips (ADR-1403 D3).
     pub(super) fn top_line(&mut self, n: usize, raw: &[u8]) {
         let policy = begins_policy(raw);
-        if raw.len() > LINE_MAX {
-            if policy {
-                self.unreadable_policy(n, PolicyFault::LineTooLong);
-            }
-            return;
-        }
-        let text = match std::str::from_utf8(raw) {
-            Err(_) => Err(PolicyFault::NotUtf8),
-            Ok(text) => match text.chars().find(|&c| c.is_control() && c != '\t') {
-                Some(c) => Err(PolicyFault::ControlCharacter(c)),
-                None => Ok(text),
-            },
-        };
-        match text {
+        match super::top_content(raw) {
             Err(fault) if policy => self.unreadable_policy(n, fault),
             Err(_) => {}
-            Ok(text) => {
-                let line = content(text);
+            Ok(line) => {
                 let version = version_value(&line).is_some();
                 if policy || version {
                     self.section.get_or_insert(Section::Top);

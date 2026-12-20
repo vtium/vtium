@@ -253,6 +253,52 @@ fn a_method_is_used_through_a_dot_and_a_trait_impl_s_methods_are_never_found() {
 }
 
 #[test]
+fn a_call_on_self_can_reach_another_type_through_deref() {
+    let found = findings(&tree("self", |files| {
+        edit(
+            files,
+            "crates/a/src/lib.rs",
+            "pub fn used_method(&self) {}",
+            r#"pub fn used_method(&self) { self.draw(); Self::erase(self); Self::clear(); self.paint(); }
+    pub fn draw(&self) {}
+    pub fn erase(&self) {}
+    pub fn clear() {}
+    fn paint() {}"#,
+        );
+        edit(
+            files,
+            "crates/a/src/inner.rs",
+            "pub struct Reexported;",
+            r#"pub struct Reexported;
+impl Reexported {
+    pub fn draw(&self) {}
+    pub fn erase(&self) {}
+    pub fn clear(&self) {}
+    pub fn paint(&self) {}
+}
+impl std::ops::Deref for super::Thing {
+    type Target = Reexported;
+    fn deref(&self) -> &Reexported { &Reexported }
+}"#,
+        );
+    }));
+    for method in ["draw", "erase", "clear"] {
+        assert!(
+            found.contains(&format!("method: Reexported::{method}")),
+            "{found:?}"
+        );
+        assert!(
+            !found.contains(&format!("method: Thing::{method}")),
+            "{found:?}"
+        );
+    }
+    assert!(
+        !found.contains(&"method: Reexported::paint".to_owned()),
+        "{found:?}"
+    );
+}
+
+#[test]
 fn an_exempted_item_is_not_found_and_a_stale_exemption_is() {
     let found = findings(&tree("exempt", |_| {}));
     assert!(!found.contains(&"const: LIMIT".to_owned()), "{found:?}");

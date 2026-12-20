@@ -1,5 +1,5 @@
 title: ASCII
-covers: none
+covers: ADR-1302 D3
 expected: The printable ASCII characters from ! to ~ in three rows, each whole in its cell.
 fail: A character missing, cut, or drawn as a box.
 size: 40x3

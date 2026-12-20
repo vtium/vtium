@@ -401,6 +401,13 @@ impl App {
         };
         let heights: Vec<u32> = frit.own.keys().copied().collect();
         frit.own.clear();
+        for head in &mut self.heads {
+            if head.frit() == Some(name)
+                && let Some(chain) = &mut head.chain
+            {
+                chain.forget_cells();
+            }
+        }
         if let Some(helper) = &mut frit.helper {
             helper.ask_cells_again(&heights, now);
         }
@@ -529,7 +536,12 @@ impl App {
                     own,
                     heights,
                     ..
-                }) if drawn == name => own.is_some() || (at == height && heights.contains_key(&at)),
+                }) if drawn == name => {
+                    own.is_some()
+                        || (at == height
+                            && (heights.contains_key(&at)
+                                || (no.missing_text && head.chosen().names_family())))
+                }
                 _ => false,
             };
             if took {

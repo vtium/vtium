@@ -365,23 +365,24 @@ impl Engines {
 
     /// Takes the font helper's answer for the cell of `frit`'s first
     /// source at `height` into `chosen`, where the console would ask it,
-    /// as the console takes the helper's answer.
-    fn answer(&mut self, chosen: &mut Chosen, frit: Option<&FritText>, height: u32) {
+    /// returning false where the set cannot supply its text family.
+    fn answer(&mut self, chosen: &mut Chosen, frit: Option<&FritText>, height: u32) -> bool {
         let Some(frit) = frit else {
-            return;
+            return true;
         };
         if !chosen.wants_own_cell(height, false) {
-            return;
+            return true;
         }
         let Ok(engine) = self.of(&frit.text) else {
-            return;
+            return !chosen.names_family();
         };
         let answer = match engine.own_cell(height) {
             Ok(vtium_font_helper::serve::OwnCell::Bitmap(cell)) => OwnCell::Bitmap(cell),
             Ok(vtium_font_helper::serve::OwnCell::Outline(cell)) => OwnCell::Outline(cell),
-            Err(_) => return,
+            Err(_) => return !chosen.names_family() || engine.has_text_font(),
         };
         chosen.set_own_cell_at(answer, height, false);
+        true
     }
 }
 
@@ -432,7 +433,7 @@ pub fn tier_chain(tier: Tier, look: BuiltinLook) -> Result<Chain, String> {
 
 /// The link of `chain` that draws at `height`, and its font as the head
 /// draws it there, as `App::chain_font` judges the chain: from its first
-/// link, each link whose `min-cell` is `any` draws, the last link draws,
+/// link, skip missing text families. A link with `min-cell=any` draws, the last link draws,
 /// and any other draws where the cell the font helper gives it at the
 /// height meets its `min-cell`, or where the helper gives none, since the
 /// console then waits for a late answer.
@@ -444,9 +445,13 @@ pub fn judge(chain: &Chain, height: u32, engines: &mut Engines) -> Option<(usize
             LinkFont::Frit { frit, .. } => Some(frit),
             LinkFont::Builtin { .. } => None,
         };
-        engines.answer(&mut chosen, frit, height);
+        if !engines.answer(&mut chosen, frit, height) {
+            continue;
+        }
         let snapped = chosen.snap(height);
-        engines.answer(&mut chosen, frit, snapped);
+        if snapped != height && !engines.answer(&mut chosen, frit, snapped) {
+            continue;
+        }
         let met = at.saturating_add(1) == count
             || link.min_cell == MinCell::Any
             || chosen
@@ -585,6 +590,23 @@ mod tests {
         "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
         "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
     ];
+
+    #[test]
+    fn a_larger_bitmap_refuses_only_the_cell_even_with_a_missing_family() {
+        let frit = FritText {
+            name: "mixed".to_owned(),
+            text: "cell=8x16\nsource=builtin:unscii-8\nsource=builtin:unifont\nsource=font:VT420 Missing\n".to_owned(),
+        };
+        let mut chosen = Chosen::frit(frit.clone(), false, None).unwrap();
+        assert!(Engines::default().answer(&mut chosen, Some(&frit), 16));
+        assert_eq!(
+            chosen.known_cell(16),
+            Some(Cell {
+                width: 8,
+                height: 16
+            })
+        );
+    }
 
     // Every tier, look, class and height the test draws has exactly one
     // row, and every row reads.
@@ -765,7 +787,7 @@ mod tests {
     // VT420 faces installed: each character of the sample line comes from
     // the font the set promises at each cell height, and draws as a hollow
     // box only where the set promises no glyph. No vtium package carries
-    // the VT420 faces, so the test runs where VTIUM_VT420_FONTS names a
+    // the VT420 faces, so only the second part runs where VTIUM_VT420_FONTS names a
     // folder that holds them, beside the staged files the test above
     // needs.
     //
@@ -775,14 +797,12 @@ mod tests {
     // - ADR-1500 D8: the VT420 font's package, apart from vtium's.
     #[test]
     fn the_dec_vt420_set_draws_what_it_promises() {
-        let (Some(files), cullet, Some(vt420)) = (
+        let (Some(files), cullet, vt420) = (
             std::env::var_os("VTIUM_FONT_FILES"),
             std::env::var_os("VTIUM_CULLET_MONO"),
             std::env::var_os("VTIUM_VT420_FONTS"),
         ) else {
-            println!(
-                "skipped: VTIUM_VT420_FONTS names no folder that holds VT420-Regular.ttf and VT420-Bold.ttf, or VTIUM_FONT_FILES no folder of staged font files"
-            );
+            println!("skipped: VTIUM_FONT_FILES names no folder of staged font files");
             return;
         };
         let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -796,6 +816,33 @@ mod tests {
         vtium::font::put_package_fonts(&fonts);
         let frits = root.0.join("frits");
         lay_out_catalog(&frits, &fonts);
+        let sources = vtium::font::Sources {
+            frits: frits.clone(),
+            trust: vtium::font::trust().below(&root.0),
+            helper: None,
+        };
+        let wanted = vtium::font::Wanted {
+            name: "dec-vt420".to_owned(),
+            came: vtium::font::Came::Config,
+        };
+        let active = |p: &Path| p.is_file();
+        let chain = vtium::font::chain(
+            &sources,
+            &Drawing::Written("vt420".to_owned()),
+            Some(&wanted),
+            false,
+            MinCell::parse("8x16"),
+            &active,
+        );
+        // With only the package fonts installed, Terminus draws A even
+        // at a height where the VT420 face would meet the minimum.
+        let mut package = Engines::new(&[fonts.as_path()]);
+        let drawn = draw_sample(&chain, 24, &mut package).unwrap();
+        assert_eq!(drawn.first().unwrap().font, "terminus");
+
+        let Some(vt420) = vt420 else {
+            return;
+        };
         let mut dirs = vec![fonts.clone(), workspace.join(vt420)];
         let extra = root.0.join("extra");
         std::fs::create_dir_all(&extra).unwrap();
@@ -823,24 +870,6 @@ mod tests {
                 .collect::<Vec<_>>(),
         );
         dirs.push(extra.clone());
-        let sources = vtium::font::Sources {
-            frits: frits.clone(),
-            trust: vtium::font::trust().below(&root.0),
-            helper: None,
-        };
-        let wanted = vtium::font::Wanted {
-            name: "dec-vt420".to_owned(),
-            came: vtium::font::Came::Config,
-        };
-        let active = |p: &Path| p.is_file();
-        let chain = vtium::font::chain(
-            &sources,
-            &Drawing::Written("vt420".to_owned()),
-            Some(&wanted),
-            false,
-            MinCell::parse("8x16"),
-            &active,
-        );
         let dirs: Vec<&Path> = dirs.iter().map(PathBuf::as_path).collect();
         let mut engines = Engines::new(&dirs);
         let mut faults = Vec::new();

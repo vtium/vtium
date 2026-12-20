@@ -843,6 +843,10 @@ VARIANTS["split-fallback"] = dict(VARIANTS["heads-partly-open"], tree_features=[
 VARIANTS["split-survive"] = dict(VARIANTS["heads-survive"], tree_features=["split"],
                                  heads="tools/tier3/guest/heads/survive-open.conf",
                                  policy="open", checks=["opened-survives"])
+# Run the same restart with a process for each session. The second
+# console stays hidden, so it must get its grid before anyone shows it.
+VARIANTS["split-sessions-survive"] = dict(VARIANTS["split-survive"],
+                                          tree_features=["split", "session-processes"])
 # trial runs vtium as the packages build it, a console built with
 # session-processes, which builds split too, on heads-survive's machine with
 # the head file trial.conf, under an open policy. The scenario logs in on
@@ -1031,6 +1035,7 @@ REQUIREMENTS = {
     "split-logind-survive": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1401 D13",
     "split-fallback": "ADR-1400 D4, ADR-1401 D9",
     "split-survive": "ADR-1400 D4, ADR-1401 D13",
+    "split-sessions-survive": "ADR-1400 D4, ADR-1401 D13",
     "trial": "ADR-1401 D12, ADR-1401 D13",
     t3_use_cases.VARIANT: "ADR-1516 D6",
     "novt-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
