@@ -62,6 +62,8 @@ pub struct Def {
     /// For a method, or a constant of an inherent impl block, the type
     /// the block is for.
     pub owner: Option<String>,
+    /// Whether the first parameter is `self`, so a dot call can reach it.
+    pub has_receiver: bool,
     /// Whether it is bare `pub`. `pub(crate)` and the like leave an item
     /// to rustc's own dead-code lint.
     pub public: bool,
@@ -96,7 +98,7 @@ pub enum Context {
     /// After a `.`, as a method call or a field.
     Dot,
     /// After `self.` or `Self::` in an inherent impl, with its type.
-    OnSelf(String),
+    OnSelf { owner: String, dot: bool },
     /// After `Q::`, with Q the identifier before the `::`, or empty when
     /// something else comes before it, as in `<T as Trait>::name`.
     Path(String),
@@ -392,6 +394,8 @@ impl<'a> Parser<'a> {
                         kind,
                         line: self.line(i),
                         owner: owner.map(str::to_owned),
+                        has_receiver: kind == ItemKind::Method
+                            && self.has_receiver(name_at + 1, end),
                         public,
                         test: doc_only || self.is_test(i),
                         exported,
@@ -428,6 +432,35 @@ impl<'a> Parser<'a> {
                 _ => i = i.max(start) + 1,
             }
         }
+    }
+
+    /// Skip generic bounds such as `F: Fn()` before reading the first parameter.
+    fn has_receiver(&self, mut i: usize, end: usize) -> bool {
+        let mut angle = 0;
+        while i < end {
+            match self.text(i) {
+                "(" if angle == 0 => break,
+                "<" => angle += 1,
+                ">" if !self.is_punct(i - 1, "-") => angle -= 1,
+                _ if self.is_open(i) => i = self.close_of(i),
+                _ => {}
+            }
+            i += 1;
+        }
+        i += 1;
+        while self.is_punct(i, "#") && self.is_punct(i + 1, "[") {
+            i = self.close_of(i + 1) + 1;
+        }
+        if self.is_punct(i, "&") {
+            i += 1;
+            if self.kind(i) == Some(Kind::Lifetime) {
+                i += 1;
+            }
+        }
+        if self.is_ident(i, "mut") {
+            i += 1;
+        }
+        self.is_ident(i, "self") && self.kind(i + 1) != Some(Kind::PathSep)
     }
 
     /// Reads the header of the impl block whose `impl` is at `i`: the
@@ -619,7 +652,10 @@ impl<'a> Parser<'a> {
                             || (path && self.is_ident(i - 2, "Self")));
                     let context = if on_self && let Some(owner) = self.owner_at(self.code[i].start)
                     {
-                        Context::OnSelf(owner.to_owned())
+                        Context::OnSelf {
+                            owner: owner.to_owned(),
+                            dot,
+                        }
                     } else if dot {
                         Context::Dot
                     } else if path {
