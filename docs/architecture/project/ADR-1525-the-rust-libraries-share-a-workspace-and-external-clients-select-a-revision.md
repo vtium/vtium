@@ -13,6 +13,13 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "as we move forward, I think keeping libvtium as a rust crate library set will help keep vtium more inspectable too"
+    via: Alpha 18 library review, 2026-12-20
+  - operator: aaronsb
+    said: "we can likely use this as a future cross examination of the lib structure"
+    via: Alpha 18 Qt client review, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -34,6 +41,8 @@ A library can have a separate API, release version, and source repository. Each 
 
 ### D1. Draw the boundary at the Rust interface
 
+The name libvtium describes a set of Rust crates. A reviewer can inspect what a host uses by reading its Cargo manifest and tracing the selected dependencies. Each crate documents its responsibilities and public types.
+
 The engine owns parsing, cells, modes, input encoding, and replies. The host owns the PTY, event loop, time, and policy. Only the console host manages seats, display routing, KMS, logins, and the session sandbox. Two terminals in one application share process permissions.
 
 Follow the proposed frame contract in ADR-1312. Keep the row interface independent of the engine. Demonstrate one renderer consuming both a terminal and independently supplied rows. An in-process view never replaces validation across the console's process boundary.
@@ -41,6 +50,16 @@ Follow the proposed frame contract in ADR-1312. Keep the row interface independe
 ### D2. Prove consumption outside the workspace
 
 An external client selects a full revision of the Rust package and commits its lockfile. It uses public APIs and builds without a sibling checkout or console devices. The first check drives a shell through a PTY, handles a resize, returns terminal replies, and closes the session. The client owns any private toolkit adapter. This experiment creates no public C ABI.
+
+Use [the Qt application](https://github.com/vtium/vtium-qt/tree/f692476649718a43a7e691b96911cb535901fd55) to check future changes to the library. From that checkout, compare the dependency tree before and after updating the pin and lockfile. Inspect any new dependencies and changes the host needs to make. Look for console services that have entered the engine or terminal behavior that the host has to implement again.
+
+```sh
+cargo tree --locked -e normal -p vtium-term
+cargo test --locked
+QT_QPA_PLATFORM=offscreen cargo run --locked --release -- --self-test
+```
+
+At the initial pin the only normal dependency of `vtium-term` in this client is `vtium-parse`. The adapter copies the frame into an owned snapshot. Compare that snapshot with the painted cells when a page in `./review --qt` looks wrong. For example, the widget paints solid blocks to the cell edges and the snapshot omits underline styles. The console renderer needs a separate visual review.
 
 ### D3. Reconsider extraction with evidence
 
