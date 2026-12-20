@@ -540,7 +540,7 @@ impl App {
                     own.is_some()
                         || (at == height
                             && (heights.contains_key(&at)
-                                || (no.from_frit && head.chosen().names_family())))
+                                || (no.missing_text && head.chosen().names_family())))
                 }
                 _ => false,
             };

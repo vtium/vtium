@@ -379,7 +379,7 @@ impl Engines {
         let answer = match engine.own_cell(height) {
             Ok(vtium_font_helper::serve::OwnCell::Bitmap(cell)) => OwnCell::Bitmap(cell),
             Ok(vtium_font_helper::serve::OwnCell::Outline(cell)) => OwnCell::Outline(cell),
-            Err(_) => return !chosen.names_family(),
+            Err(_) => return !chosen.names_family() || engine.has_text_font(),
         };
         chosen.set_own_cell_at(answer, height, false);
         true
@@ -590,6 +590,23 @@ mod tests {
         "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
         "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
     ];
+
+    #[test]
+    fn a_larger_bitmap_refuses_only_the_cell_even_with_a_missing_family() {
+        let frit = FritText {
+            name: "mixed".to_owned(),
+            text: "cell=8x16\nsource=builtin:unscii-8\nsource=builtin:unifont\nsource=font:VT420 Missing\n".to_owned(),
+        };
+        let mut chosen = Chosen::frit(frit.clone(), false, None).unwrap();
+        assert!(Engines::default().answer(&mut chosen, Some(&frit), 16));
+        assert_eq!(
+            chosen.known_cell(16),
+            Some(Cell {
+                width: 8,
+                height: 16
+            })
+        );
+    }
 
     // Every tier, look, class and height the test draws has exactly one
     // row, and every row reads.
