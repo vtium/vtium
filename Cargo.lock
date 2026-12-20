@@ -2260,6 +2260,7 @@ dependencies = [
  "ratatui-core",
  "vtium-config-macro",
  "vtium-config-widgets",
+ "vtium-font",
  "vtium-font-helper",
  "vtium-settings",
  "vtium-unapproved",
