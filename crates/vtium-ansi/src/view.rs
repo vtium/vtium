@@ -123,12 +123,14 @@ fn key(tty: &mut &File, signals: &SignalFd) -> io::Result<Key> {
             });
         }
         let mut byte = [0];
-        if tty.read(&mut byte)? == 0 {
+        // In raw mode Ctrl+C and Ctrl+backslash arrive as bytes. They
+        // interrupt even when only part of a cursor key has arrived.
+        if tty.read(&mut byte)? == 0 || matches!(byte[0], 0x03 | 0x1c) {
             return Ok(Key::Exit);
         }
         bytes.push(byte[0]);
         return Ok(match bytes.as_slice() {
-            b"q" | b"\x03" | b"\x1c" => Key::Exit,
+            b"q" => Key::Exit,
             b"n" => Key::Next,
             b"p" => Key::Previous,
             b"\x1b" | b"\x1b[" | b"\x1bO" | b"\x1b[5" | b"\x1b[6" | b"\x1b[1" | b"\x1b[4" => {

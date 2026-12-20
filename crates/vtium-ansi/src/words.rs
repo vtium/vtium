@@ -3,6 +3,8 @@
 /// Usage shown for a request for help or invalid arguments.
 pub const USAGE: &str =
     "Usage: vtium-ansi [--print] [--ice] [--width N] [--font NAME] [--verbose] FILE...";
+/// The full-screen viewer cannot wait for a pipe while it holds the terminal.
+pub const REGULAR_FILE: &str = "The viewer needs a regular file. For a pipe, use --print.";
 /// The picture and metadata exceed the input bound.
 pub const TOO_LARGE: &str = "The file exceeds 4 MiB.";
 /// The viewer stops before drawing an unbounded picture.

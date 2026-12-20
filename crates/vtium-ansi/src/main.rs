@@ -4,6 +4,7 @@
 mod view;
 mod words;
 use std::io::{self, Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use vtium_ansi::{FILE_MAX, Picture, WIDTH_MAX};
@@ -55,10 +56,22 @@ impl Options {
     }
 
     fn read(&self, path: &Path) -> io::Result<Picture> {
+        // During navigation the terminal is raw and signals wait for the
+        // key loop. Opening a pipe must not wait for a writer here.
+        let mut options = std::fs::File::options();
+        if !self.print {
+            let flags = rustix::fs::OFlags::NONBLOCK | rustix::fs::OFlags::NOCTTY;
+            options.custom_flags(flags.bits() as i32);
+        }
+        let file = options.read(true).open(path)?;
+        if !self.print && !file.metadata()?.is_file() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                words::REGULAR_FILE,
+            ));
+        }
         let mut bytes = Vec::new();
-        std::fs::File::open(path)?
-            .take((FILE_MAX + 1) as u64)
-            .read_to_end(&mut bytes)?;
+        file.take((FILE_MAX + 1) as u64).read_to_end(&mut bytes)?;
         Picture::parse(&bytes, self.width, self.ice)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, words::TOO_LARGE))
     }
