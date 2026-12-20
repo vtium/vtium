@@ -1,0 +1,10 @@
+> size 4 2
+> send "\e[0;38;2;255;85;85;48;2;0;0;170m░▒▓\e[0;5;38;2;255;85;85;48;2;0;0;170m█\e[0m\r\n"
+> dump screen
+size 4x2
+cursor 0,1
+flags AUTO_WRAP
+row 0 |░▒▓█|
+attr 0 0-2 fg=#ff5555 bg=#0000aa
+attr 0 3-3 fg=#ff5555 bg=#0000aa blink
+row 1 ||

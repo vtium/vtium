@@ -1,0 +1,13 @@
+# vtium-ansi --print --width 4 reads the bytes \e[1;31;44m\xb0\xb1\xb2\e[5m\xdb from a file without SAUCE.
+# VGA intensity gives bright red on blue. Only the full block blinks. CR LF puts the cursor at the start of the second row.
+# Unicode's https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT maps B0, B1, B2 and DB to U+2591, U+2592, U+2593 and U+2588.
+# spec: ADR-1010 D3, D4 and D6 for CP437 and VGA colors. See xterm ctlseqs, C0 controls CR and LF, and Character Attributes (SGR) 0, 5, 38;2 and 48;2 at https://invisible-island.net/xterm/ctlseqs/ctlseqs.html
+# covers: sgr.extended-color, sgr.blink
+size 4 2
+send "\e[0;38;2;255;85;85;48;2;0;0;170m░▒▓\e[0;5;38;2;255;85;85;48;2;0;0;170m█\e[0m\r\n"
+check
+want row 0 |░▒▓█|
+want attr 0 0-2 fg=#ff5555 bg=#0000aa
+want attr 0 3-3 fg=#ff5555 bg=#0000aa blink
+want cursor 0,1
+dump screen
