@@ -17,6 +17,13 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "we don't have to base it on the pendant scene specifically"
+    via: Alpha 18 artwork, 2026-12-20
+  - operator: aaronsb
+    said: "we could have a wrapping set of langauges seperated by a classy looking character, and the text isn't fully contrasted, but sort of just a brighter or more saturated color foreground against a background."
+    via: Alpha 18 artwork, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -47,6 +54,12 @@ Use the glass lettering of the About screen as the reference. Sample frames from
 ### D3. Keep the entry point optional
 
 The preview runs only when requested. Preserve the current plain help output, terminal checks, and the user's font and cursor. Static output remains useful on a narrow or noninteractive display. A general player for other people's animation commands would require a separate change to ADR-1010 D7.
+
+### D4. Use the terminal to set the type
+
+Keep the original Prism pictures and offer a separate VTium edition. Render a full turn of a cushion-cut stone. Place the name higher to leave room for a multilingual line below it. Use Unicode text in the terminal grid, with a diamond between phrases. Break lines between phrases and measure each line with the terminal engine. The caption stays still as the stone turns.
+
+Use the console's `TERM_PROGRAM` marker to select live playback. The marker identifies the intended host and grants no privileges. A preview can draw the same byte stream through the terminal and CPU renderer in memory. This also shows how the font, script support and bidirectional layout affect the result.
 
 ## Gaps
 
