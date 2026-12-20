@@ -30,6 +30,9 @@ considered:
   - operator: aaronsb
     said: "this way we can use it to emit a proper .ans with sauce"
     via: Alpha 18 artwork, 2026-12-20
+  - operator: aaronsb
+    said: "cp437 is pretty limited, and so is sauce, so this is sort of a hybrid"
+    via: Alpha 18 artwork, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -73,7 +76,9 @@ The `vtium-spectrum` library returns a frame as bytes for a host to display. The
 
 Live frames use UTF-8, true color and the console's Cullet Mono set with its installed fallback. The specimen tool draws them in memory and checks the caption glyphs and their placement. Preserve logical text order for scripts that read right to left. Play the same captured stream elsewhere for comparison.
 
-For a classic ANSI file, choose captions CP437 can encode. Use the ANSI palette and a SAUCE character record with dimensions, font name and the length of the picture in bytes. The Unicode stream remains available separately.
+For a classic ANSI file, choose captions CP437 can encode. Use the ANSI palette and a SAUCE character record with dimensions, font name and the length of the picture in bytes. The classic file works with the existing viewer.
+
+For a native still, preserve the exact UTF-8 frame. Append the same kind of SAUCE record and a comment that names UTF-8, Cullet Mono, true color and DEC line sizes. SAUCE has no flag for this encoding. A reader that assumes CP437 will misread this hybrid. Offer the frame without metadata for direct display. The live player generates the stone and its reflections as it draws each frame. Only the original Prism edition needs the precomputed light from Ray.
 
 ## Gaps
 
