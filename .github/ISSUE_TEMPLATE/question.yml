@@ -1,0 +1,10 @@
+name: Ask a question
+description: Get help using vtium or point out something unclear in the guides.
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: What are you trying to do?
+      description: Tell us where you got stuck. If you were following a guide, a link to the page helps.
+    validations:
+      required: true

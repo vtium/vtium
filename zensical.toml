@@ -28,6 +28,7 @@ nav = [
       { "Permissions and security" = "home/security-and-system.md" },
       { "Links, clipboard, and panes" = "home/leaves-to-other-tools.md" },
       { "Screenshots" = "showcase/README.md" },
+      { "Where to find vtium" = "projects.md" },
       { "Releases" = "releases/index.md" },
   ] },
   { "Tutorials" = [

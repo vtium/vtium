@@ -1,0 +1,17 @@
+name: Share your project
+description: Tell us where you use vtium so we can add it to the website.
+body:
+  - type: input
+    id: link
+    attributes:
+      label: Where can we find your project?
+      description: A public link to a website, repository or write-up is enough.
+    validations:
+      required: true
+  - type: textarea
+    id: use
+    attributes:
+      label: How do you use vtium?
+      description: Give us a sentence or two we can share on the project page.
+    validations:
+      required: true
