@@ -845,6 +845,17 @@ pub fn enter_keyboard_switches_nowhere_3<R>(
 }
 
 /// A warning that `App::own_cell_within` logs.
+pub fn font_set_cell_unavailable<R>(
+    name: impl fmt::Display,
+    why: impl fmt::Display,
+    out: impl FnOnce(fmt::Arguments<'_>) -> R,
+) -> R {
+    out(format_args!(
+        "The font helper gave no character cell for the font set {name} ({why})."
+    ))
+}
+
+/// A warning that `App::own_cell_within` logs.
 pub fn font_set_own_cell_known<R>(
     name: impl fmt::Display,
     why: impl fmt::Display,

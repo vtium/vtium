@@ -575,3 +575,68 @@ fn a_missing_text_family_falls_to_terminus() {
         boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
     assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
 }
+
+/// A set with a stated cell and a family that the font helper cannot find.
+fn family_set(name: &str, text: &str) -> Scratch {
+    let dir = Scratch::new(name);
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+    let terminus = include_bytes!("../../vtium-font/data/ter-u16n.bdf");
+    for name in ["ter-u16n.bdf.gz", "ter-u16b.bdf.gz"] {
+        std::fs::write(fonts.join(name), terminus).expect("Terminus");
+    }
+    package(&dir, &[]);
+    std::fs::create_dir_all(dir.join("frits")).expect("the frits' directory");
+    std::fs::write(dir.join("frits/mine.vtfrit"), text).expect("the set");
+    dir
+}
+
+#[test]
+fn a_larger_bitmap_refuses_only_the_cell_even_with_a_missing_family() {
+    let dir = family_set(
+        "mixed-bitmap",
+        "cell=8x16\nsource=builtin:unscii-8\nsource=builtin:unifont\nsource=font:VT420 Missing\n",
+    );
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine", "{lines:?}");
+    assert_eq!(app.cells(), [(8, 16)]);
+    assert!(
+        lines.iter().any(|l| l.contains("does not fit")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_stated_cell_below_the_minimum_skips_the_font_even_on_timeout() {
+    let dir = family_set("small-cell", "cell=8x16\nsource=font:Example\n");
+    let written = "version = 1\n[look own]\nfont-name = mine\nmin-cell = 10x20\n[display-group desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
+    assert!(
+        about_chain(&lines)
+            .iter()
+            .any(|l| l.contains("min-cell 10x20")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_missing_text_family_with_a_later_source_does_not_promise_the_built_in_font() {
+    let dir = family_set(
+        "missing-first",
+        "cell=10x20\nsource=font:VT420 Missing\nsource=builtin:unscii-8\n",
+    );
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
+    let warning = lines
+        .iter()
+        .find(|line| line.contains("source=font:VT420 Missing"))
+        .expect("the reason");
+    assert!(!warning.contains("built-in font"), "{warning}");
+}

@@ -16,11 +16,8 @@ use crate::sources::{NOT_ACTIVE, SourceError};
 
 /// Why the frit has no character cell of its own when [`Engine::load`]
 /// left out its text font `spelling` for the reason `why`. The console
-/// logs this reason as the font helper sends it, after a colon and before
-/// a full stop of its own, so the reason starts in lower case and ends
-/// with no full stop. It names the text font first, then why the font is
-/// out, and then what draws the text instead. A font file that is not
-/// among the active fonts comes with the command that activates it. Where
+/// logs the reason before it chooses a replacement. An inactive font
+/// comes with the command that activates it. Where
 /// the frit names the font by anything but its file, such as a family, the
 /// reason names the file the font helper found too, because that file is
 /// the one to activate or mend.
@@ -30,7 +27,6 @@ use crate::sources::{NOT_ACTIVE, SourceError};
 /// - ADR-1205 D4: a font file the batch does not list, or that fails the
 ///   trust rule, counts as missing, and vtium names the file and why.
 fn text_left_out(spelling: &str, why: &SourceError) -> String {
-    const INSTEAD: &str = words::BUILT_FONT_DRAWS_TEXT_PLACE_CHAR;
     let font = words::text_font_source_spelling(spelling);
     match why {
         SourceError::Refused { path, because } => {
@@ -41,17 +37,13 @@ fn text_left_out(spelling: &str, why: &SourceError) -> String {
                 words::font_font_file_file(&font, &file)
             };
             if because == NOT_ACTIVE {
-                words::font_among_active_fonts_instead_activat(&font, INSTEAD, &file)
+                words::inactive_text_font(&font, &file)
             } else {
-                words::font_counts_missing_because_because_instead(&font, because, INSTEAD)
+                words::refused_text_font(&font, because)
             }
         }
-        SourceError::Missing(why) => {
-            words::font_missing_instead(&font, why.trim_end_matches('.'), INSTEAD)
-        }
-        SourceError::Failed(why) => {
-            words::font_cannot_read_instead(&font, why.trim_end_matches('.'), INSTEAD)
-        }
+        SourceError::Missing(why) => words::missing_text_font(&font, why.trim_end_matches('.')),
+        SourceError::Failed(why) => words::unreadable_text_font(&font, why.trim_end_matches('.')),
     }
 }
 
