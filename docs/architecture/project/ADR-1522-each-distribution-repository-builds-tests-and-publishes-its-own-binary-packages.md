@@ -28,6 +28,7 @@ basis:
   - precedent: ADR-1500
   - precedent: ADR-1512
   - evidence: "The integration tree a5bee396b, vtium-arch's alpha 17 recipe and build workflow, and vtium-debian at 587efe6, 98c4471, and 931ae8d. The gaps below refer to these revisions."
+  - evidence: The native package targets in the upstream Makefile and the Debian 13 alpha 17 trial build agree on target/install/minspec/vtium.
 agent:
   name: Codex
   model: GPT-6
@@ -49,25 +50,27 @@ related: []
 - **Probes**
   - *Confident (first targets):* Arch already has working recipes and Debian has a trial build. Can the first pair ship the console and terminfo while the remaining package variants and distributions follow?
   - *Not confident (delivery):* Should the first release offer verified package downloads alone, or must users receive updates through signed package indexes from day one?
-  - *Not confident (approval):* Should each packaging revision require a maintainer-signed merge before publication, including an automatic version bump? This proposal requires one.
+  - *Not confident (approval):* Should the maintainer sign each merge and packaging tag, including for an automatic version bump?
 - **Inversion.** A single upstream build ties release dates together. Leaving compilation to each user repeats the build. One build per distribution and revision puts the work where its dependencies and install scripts live.
 
 ## Context
 
-ADR-1512 D4–D7 put all seven distribution targets in the upstream release workflow. One failed package holds the entire draft. A published tag then fixes the recipes through submodule pointers. Even a correction to a dependency name needs another upstream release.
+Under the design in ADR-1512 D4–D7, the upstream release workflow builds packages for seven distribution targets. One failed package holds the entire draft. The upstream tag fixes each recipe through a submodule pointer, so even a corrected dependency name needs another upstream release. The workflow has yet to implement that design.
 
 | Starting point | Gap |
 |---|---|
-| `vtium/vtium` | `release-vendor.yml` publishes attested sources and dependencies. The release lacks the proposed fonts archive. Tier 3 unpacks a staged tree. Its Debian guest uses sysvinit. |
-| `vtium/vtium-arch` | `build.yml` checks recipes in Arch containers and publishes them to the Arch User Repository (AUR). A user who selects `vtium` there still builds from source. |
+| `vtium/vtium` | `release-vendor.yml` attaches attested sources and dependencies to the draft. The release lacks the proposed fonts archive. Tier 3 unpacks a staged tree. Its Debian guest uses sysvinit. |
+| `vtium/vtium-arch` | `build.yml` checks recipes in Arch containers and publishes selected recipes to the Arch User Repository (AUR). A user who selects `vtium` there still builds from source. |
 | `vtium/vtium-debian` | The packaging branch builds alpha 13 offline and tests installation and purge with apt. A separate branch adds resource activation on upgrade. Neither has reached main. |
-| Current build inputs | Debian's recipe needs `session-processes`, the pinned amd64 sysroot, and the path `target/x86_64-unknown-linux-gnu/minspec/vtium` for its version check. Its publication script replaces the checksum list when a revision changes. |
+| Debian build | Matching Arch's alpha 17 features requires adding `session-processes` to the alpha 13 recipe. Debian already checks the native binary at `target/install/minspec/vtium`. |
+| Debian dependencies | `debian/control` recommends `libegl1`, `libgbm1`, and `libpam-systemd`. ADR-1512 D3 requires them. The packager needs to reconcile this difference before publication. |
+| Debian publication | `ci/publish-release` adds revisions to a single release per upstream tag and rewrites its checksum list. Finding one package name suffices to skip the upload. The script leaves the second file and both digests unchecked. |
 
 ## Proposed decision
 
 ### D1. Each repository owns the package revision
 
-The source release remains immutable. A scheduled or manual check in each packaging repository selects a published tag, including a prerelease. A notification can prompt that check. The builder records the upstream tag and commit, the recipe commit, the distribution and architecture, and the native package version. The existing Arch submodule can remain a reference. For binaries, the packaging repository's approved merge selects the recipe.
+The source release remains immutable. A scheduled or manual check in each packaging repository selects a published tag, including a prerelease. A notification can prompt that check. The builder records the upstream tag and commit, the recipe commit, the distribution and architecture, and the native package version. The existing Arch submodule can remain a reference. For binaries, the packaging repository selects the recipe at an approved commit.
 
 The first builds supply `vtium` and matching `vtium-terminfo`. The packaging keeps ADR-1500 D3–D5, D7, and D8 and the family rules in ADR-1512 D2 and D3. The AUR keeps its source recipes, including the builds from main. The additional variants and targets in ADR-1512 D1 and D6 can follow independently.
 
@@ -76,21 +79,25 @@ A recipe correction increments the native revision for the same source tag. For 
 ### D2. Verify the inputs and build once
 
 1. Verify the upstream tag against the maintainer's trusted keys. Check the source archive, vendor archive, and dependency manifest against `SHA256SUMS`. Verify the provenance of those files and the checksum list against the release workflow, tag, and exact commit as `tools/release/check` does.
-2. Prepare a pinned build container with the release's Rust toolchain. Fetch and verify the pinned sysroot, font sources, and FontForge.
-3. Disable networking for the build. Until upstream supplies an attested fonts archive, build the Cullet Mono faces and verify them against the release's pins. Run `makepkg` or `dpkg-buildpackage` with vtium's own staging targets and the vendored crates. A missing input fails the build. Record the digest of every output and pass those files through lint, installation, and publication.
+2. Pin the build image and distribution package sources. Record the native compiler, Cargo, and FontForge versions. Rust must meet the release's minimum version. Arch supplies Rust and FontForge as packages. Debian 13 uses Rust from trixie-backports and builds FontForge from pinned source. Verify each source archive, including the fonts.
+3. Disable networking for the build. Until upstream supplies an attested fonts archive, build the Cullet Mono faces and verify them against the release's pins. Arch's `makepkg` builds the commit named by the signed tag. Debian's `dpkg-buildpackage` builds the release source archive. Both use the vendored crates. A missing input fails the build.
+4. Use `make install-build` to link against the distribution's own libraries. Stage each package with `make install` or `make install-terminfo`. The separate `make install-tree` target uses a pinned sysroot for tier 3.
+5. Record each package's digest and pass the same files through lint, installation, and publication.
 
 ### D3. Exercise both installation paths
 
-Each packaging repository pins its guest image and provides the native installation and removal commands. A shared driver reuses tier 3's VM control, keyboard input, and screen capture. The existing tests of the staged tree continue separately. Both guests start from disposable copies of an image without build tools.
+Each packaging repository pins its guest image and provides the native installation and removal commands. A shared driver reuses tier 3's VM control, keyboard input, and screen capture. The existing tests of the staged tree continue separately. Both VMs start from disposable copies of an image without build tools.
 
 - A clean runtime container has no Rust, Cargo, or C compiler. The package manager installs the candidate and resolves runtime dependencies from the distribution. Check the version, features, units, accounts, fonts, terminfo, and configuration. With no running systemd, installation claims no virtual terminal (VT). Remove the packages and check what remains.
-- A fresh VM boots the distribution's systemd and logind. Install the candidate, reboot, and log in on a free VT. Verify the keyboard layout, login session, and display manager's claim on its own VT.
-- A second VM starts with the previous packages. For the first upgrade, build an unpublished alpha 17 set. Log in, rename a look, choose a font, and save. Upgrade from that shell. Check that the same shell and console processes survive and accept input. Reboot and verify the new version, saved choices, and newly shipped resources. Resources the user disabled stay disabled.
+- A fresh VM boots the distribution's systemd and logind. Install the candidate, reboot, and log in on a free VT. Verify the keyboard layout and login session. On a guest with a display manager, check that it keeps its own VT.
+- A second VM starts with the previous packages. For the upgrade to alpha 18, start with unpublished alpha 17 binaries. Log in, rename a look, choose a font, and save. Upgrade from that shell. Check that the same shell and console processes survive and accept input. Reboot and verify the new version, saved choices, and newly shipped resources. Resources the user disabled stay disabled.
 - Remove the console package and reboot. A login through the restored getty must succeed. Keep the package digests, guest image identity, logs, and screenshots with the result.
 
 ### D4. Publish only the files that passed
 
-The maintainer approves a recipe revision by signing its merge. The release build runs at that commit. Build and test jobs have no publishing credentials. A separate job verifies that approval, the test results, and the file digests. The packaging workflow attests the binaries and a manifest that links them to the inputs in D1 and D2. The maintainer signs the packaging tag outside CI. For individual downloads the install guide explains how to check the attestations before installation.
+The release build runs at the approved recipe commit. Build and test jobs have no publishing credentials. A separate job verifies approval of that commit, the test results, and the file digests. The packaging workflow attests the binaries and a manifest that links them to the inputs in D1 and D2. For individual downloads the install guide explains how to check the attestations before installation.
+
+The approval mechanism remains open. One option is for the maintainer to sign the merge and the packaging tag outside CI. That would require a manual step even when the release watcher queues a version bump for automatic merge.
 
 Each distribution, architecture, upstream version, and revision together identify one release in the packaging repository. Only a complete set of tested files, checksums, and attestations can go public. A retry first checks for an existing release. An identical set needs no action. A digest mismatch stops publication. A failed target keeps its last working release available while other targets and the upstream project proceed. A test with a broken installation script must show that publication stops.
 
