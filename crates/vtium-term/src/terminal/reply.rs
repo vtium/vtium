@@ -23,10 +23,17 @@ use crate::style::{Attrs, Color, Rgb, Script, UnderlineStyle};
 /// The ready bytes stay contiguous so the host can borrow them as a
 /// slice. A short drain advances the head. Moving the remainder only
 /// when at least half the bytes are gone keeps one-byte drains linear.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub(super) struct Queue {
     bytes: Vec<u8>,
     first: usize,
+}
+
+// The buffer can hold typed or pasted text even after a short drain.
+impl core::fmt::Debug for Queue {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Queue({} bytes)", self.ready().len()) // not on screen: the Debug form of a reply queue
+    }
 }
 
 impl PartialEq for Queue {
@@ -604,6 +611,15 @@ pub(super) fn decimal(text: &[u8]) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::{Termcap, Terminal};
+
+    #[test]
+    fn queue_debug_shows_only_the_ready_byte_count() {
+        let mut t = Terminal::new(10, 5, 0);
+        t.paste(b"ABCDE");
+        assert_eq!(t.drain_replies(2), b"AB");
+        assert_eq!(format!("{:?}", t.state.out), "Queue(3 bytes)");
+        assert_eq!(t.take_replies(), b"CDE");
+    }
 
     // A held size report weighs at least what it takes in the hold and
     // what the longest report it becomes takes, two numbers of 20 digits.
