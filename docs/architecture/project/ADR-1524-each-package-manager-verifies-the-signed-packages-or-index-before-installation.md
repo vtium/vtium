@@ -52,6 +52,12 @@ A new revision gets a new immutable path. A publisher rejects a changed digest u
 
 A production rollout needs an owner for revocation, a tested key rotation, a recovery procedure, and a decision on who authorizes each release. An archive maintained by a distribution follows that distribution's review and signing process.
 
+### D4. Rehearse a planned APT key change
+
+Test the first update without a trusted key and with a wrong fingerprint. Authorize the initial key only for this source. For a planned change, verify the successor fingerprint through the independent channel. Allow both fingerprints for the transition, check a fresh index with the successor, then remove the old fingerprint and key. Confirm that the client refuses the old signer. This procedure assumes that both keys remain under the signer's control. It does not cover a compromise.
+
+A failed index refresh stops the install even when a cached index exists. Check the clock, trust settings and snapshot before a new attempt. An expired snapshot needs fresh signed metadata. Keep the same verified package bytes. Test both the refusal and the successful retry without changing the client's clock or relaxing its checks.
+
 ## Gaps
 
 The Arch and Debian trials use local repositories. They establish neither a public trust anchor nor automatic renewal. Fedora and openSUSE need separate installation and upgrade results. Ubuntu needs its own suite and kernel checks. The release hold includes all public indexes.
