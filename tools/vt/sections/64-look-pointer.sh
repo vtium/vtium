@@ -1,29 +1,18 @@
 #!/bin/bash
-# look-for: With vtium's own pictures highlighted under the Looks tab's
-# look-for: pointer themes, the box beside the list shows its five pointers
-# look-for: as pictures, each whole and sharp, at the size its title names.
-# wrong-looks-like: An empty box, a pointer cut off, smeared or drawn in the
-# wrong-looks-like: wrong colors, fewer than five pointers with no word on
-# wrong-looks-like: why, or the shapes named in words on this console, which
-# wrong-looks-like: shows pictures.
-# Each look picks its own pointer theme: a [look NAME] section may set
-# pointer-theme, and a look that sets none uses the one vtium.conf sets at
-# its top level. The Looks tab lists the pointer themes after the looks,
-# and shows the highlighted theme's pointers beside the list. The use case
-# looks/choose-the-pointer-theme-of-each-look checks the cards' Pointer
-# theme lines, the list of themes and the pick, so this page keeps only
-# the pictures, which need a person's eyes. The page runs vtium-config on
-# a vtium.conf of its own (common.inc's looks_tui).
+# look-for: Did all five pointers look sharp and whole at the stated size?
+# wrong-looks-like: A missing, blurred, clipped or discolored pointer,
+# wrong-looks-like: or words in place of pictures.
 #
 # References:
-# - ADR-1309 D1: the pointer-theme key, which a look may set.
-# - ADR-1201 D4: the look card's Pointer theme line and its list.
-# - ADR-1516 D10: the page's flow became a use case, and the page keeps
-#   what needs eyes.
+# - ADR-1309 D1 and ADR-1201 D4: a look can choose a pointer theme.
+# - ADR-1516 D10: the use case checks the steps, the operator judges the picture.
+# - ADR-1517, note of 2026-12-19: the player opens the preview.
 # shellcheck source=tools/vt/sections/common.inc
 . "$(dirname "$(readlink -f "$0")")/common.inc"
+
+looks_screen="Pointer theme vtium's own pictures"
+looks_question='Did all five pointers look sharp and whole at the stated size?'
+looks_macro=("Click \"vtium's own pictures\"" 'Expect At looks-resources' 'Sleep 5s' 'Screenshot preview' 'q')
 looks_tui \
-	'A pointer theme shows its pointers as pictures.' \
-	'  1. Press 3 for the Looks tab, and Down to vtium'"'"'s own pictures under' \
-	'     Pointer themes.' \
-	'  2. Look at its pointers in the box beside the list. Then quit with q.'
+	"Watch the five pointers appear beside vtium's own pictures." \
+	"  Open Looks with Alt+L. Highlight vtium's own pictures under Pointer themes."
