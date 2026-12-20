@@ -84,9 +84,9 @@ After installation, run `infocmp xterm-vtium` to check that the terminal descrip
 
 Remove the console package with the same package manager while logged in through a separate recovery session. Reboot and check the normal login prompt. Remove only the source entry you added and refresh the package manager's metadata. Retire the test key once no other source uses it. Discarding the disposable guest also removes its test keys.
 
-## Request inclusion in a distribution
+## Later work on distribution archives
 
-A project repository lets the project supply updates. Each distribution decides which packages enter its own archive.
+Alpha 18 covers project downloads and project repositories only. These references are for a future decision about distribution archives.
 
 | Destination | How a maintainer starts |
 |---|---|

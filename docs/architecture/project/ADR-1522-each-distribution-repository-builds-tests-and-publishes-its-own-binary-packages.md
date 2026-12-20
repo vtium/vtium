@@ -32,6 +32,16 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "we're not trying to get vtium into package distributions yet"
+    via: Alpha 18 delivery, 2026-12-20
+  - operator: aaronsb
+    said: "well - you know what I mean - available (if someone were to download the deb, or add the appropriate packages.vtium.org url"
+    via: Alpha 18 delivery, 2026-12-20
+  - operator: aaronsb
+    said: "each package repo can be independent in vendoring too (obviously, relating upstream to vtium repos)"
+    via: Alpha 18 delivery, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -78,8 +88,10 @@ A recipe correction increments the native revision for the same source tag. For 
 
 ### D2. Verify the inputs and build once
 
-1. Verify the upstream tag against the maintainer's trusted keys. Check the source archive, vendor archive, and dependency manifest against `SHA256SUMS`. Verify the provenance of those files and the checksum list against the release workflow, tag, and exact commit as `tools/release/check` does.
-2. Pin the build image and distribution package sources. Record the native compiler, Cargo, and FontForge versions. Rust must meet the release's minimum version. Arch supplies Rust and FontForge as packages. Debian 13 uses Rust from trixie-backports and builds FontForge from pinned source. Verify each source archive, including the fonts.
+Each packaging repository chooses how it vendors dependencies. It can consume the upstream vendor archive, prepare its own from the pinned sources and lockfiles, or use pinned distribution packages. Record the upstream vtium repository and revision for each component, the dependency inputs, and how to reproduce the package. A change in vendoring belongs to the native recipe revision. The shared guest driver consumes the tested package bytes and checksums regardless of that choice.
+
+1. Verify the upstream tag against the maintainer's trusted keys. Check each upstream archive and manifest used against `SHA256SUMS`. Verify the provenance of those files and the checksum list against the release workflow, tag, and exact commit as `tools/release/check` does. Verify locally prepared dependencies against the approved lockfiles or distribution snapshots.
+2. Pin the build image and distribution package sources. Record the native compiler, Cargo, and FontForge versions. Rust must meet the release's minimum version. Arch supplies Rust and FontForge as packages. The Debian 13 trial uses Rust from trixie-backports and builds FontForge from pinned source. Verify each source archive, including the fonts.
 3. Disable networking for the build. Until upstream supplies an attested fonts archive, build the Cullet Mono faces and verify them against the release's pins. Arch's `makepkg` builds the commit named by the signed tag. Debian's `dpkg-buildpackage` builds the release source archive. Both use the vendored crates. A missing input fails the build.
 4. Use `make install-build` to link against the distribution's own libraries. Stage each package with `make install` or `make install-terminfo`. The separate `make install-tree` target uses a pinned sysroot for tier 3.
 5. Record each package's digest and pass the same files through lint, installation, and publication.
@@ -100,6 +112,12 @@ The release build runs at the approved recipe commit. Build and test jobs have n
 The approval mechanism remains open. One option is for the maintainer to sign the merge and the packaging tag outside CI. That would require a manual step even when the release watcher queues a version bump for automatic merge.
 
 Each distribution, architecture, upstream version, and revision together identify one release in the packaging repository. Only a complete set of tested files, checksums, and attestations can go public. A retry first checks for an existing release. An identical set needs no action. A digest mismatch stops publication. A failed target keeps its last working release available while other targets and the upstream project proceed. A test with a broken installation script must show that publication stops.
+
+### D5. List the installation routes a user can use
+
+The project's release notes distinguish two ways to get binaries. A download supplies the console and its matching terminfo package for manual installation. A subscription to a signed repository under `packages.vtium.org` also delivers updates. Either route can become available before the other. For each route list the target, architecture, package revision, and instructions once a clean client has obtained and installed that revision from the advertised location. Leave unpublished builds, local rehearsals, and terminfo alone off the list of available consoles. The project can add a route after the upstream release.
+
+The packaging repositories supply the binaries. Submission to a distribution archive is outside this release. A source recipe remains available separately.
 
 ## Consequences and alternatives
 
