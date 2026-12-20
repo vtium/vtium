@@ -620,7 +620,7 @@ def login_prompt(vm):
     prompt = t3_heads.prompt_of(sessions)
     if prompt is None:
         raise RuntimeError("expected one login prompt, got %s" % sessions["ptys"])
-    return prompt
+    return prompt, sessions["ptys"][prompt][1]
 
 
 def logout(vm, prompt, case, log):
@@ -648,12 +648,21 @@ def check_restart(v, vm, work, caps, errors, log):
         # The guest's idle login expires after 60 seconds. Start a fresh
         # prompt so it survives the restart and the deferred install in
         # trial-away, which ends the session itself.
-        prompt = login_prompt(vm)
+        prompt, size = login_prompt(vm)
         logout(vm, prompt, case, log)
-        before = t3_heads.ask_ptys_settled(
-            vm, lambda p: "waiting" if t3_heads.prompt_of(p) in (None, prompt) else None)
-        if t3_heads.prompt_of(before) in (None, prompt):
-            raise RuntimeError("no new login prompt after ending %d" % prompt)
+
+        def fresh(sessions):
+            pid = t3_heads.prompt_of(sessions)
+            if pid in (None, prompt):
+                return "no new login prompt after ending %d" % prompt
+            # A new pty briefly runs one row short to trigger a redraw.
+            if sessions["ptys"][pid][1] != size:
+                return "the new login prompt did not reach %s" % size
+
+        before = t3_heads.ask_ptys_settled(vm, fresh)
+        why = fresh(before)
+        if why:
+            raise RuntimeError(why)
         since = t3_heads.serial_size(vm)
         start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
         why = start_verdict(start, kind)
@@ -715,7 +724,7 @@ def check_away(v, vm, work, caps, errors, log):
         if old != nord:
             raise RuntimeError("the screen's background is %s before the install, not the "
                                "installed nord's" % (old,))
-        prompt = login_prompt(vm)
+        prompt, _ = login_prompt(vm)
         since = t3_heads.serial_size(vm)
         start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
         end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)

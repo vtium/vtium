@@ -9622,7 +9622,8 @@ class TrialTest(unittest.TestCase):
                 return ["logout 901 sent"]
             if request == "ptys":
                 prompt = 902 if "trial-logout 901" in self.asked else 901
-                return (["pty 900 pts/0 80x30 bash", "pty %d pts/1 80x30 login" % prompt,
+                rows = 29 if self.asked[-2:-1] == ["trial-logout 901"] else 30
+                return (["pty 900 pts/0 80x30 bash", "pty %d pts/1 80x%d login" % (prompt, rows),
                          "masters %d 2" % self.pid]
                         + ["answer %s %d" % a for a in self.answered.items()])
             if request == "state":
