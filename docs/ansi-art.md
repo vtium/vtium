@@ -41,6 +41,39 @@ vtium-ansi --verbose --print picture.ans > picture.txt
 
 The file contains UTF-8 text and escape sequences for color. The dimensions and diagnostics go to standard error. Printing to a terminal clips each row to the terminal width. Redirecting to a file keeps the full row.
 
+## Make pictures for screenshots or a demo VM
+
+The `ansi-tour` example makes two original pictures offline. Run these commands from the workspace root. Choose a new directory for the pictures. The example refuses to overwrite an existing directory.
+
+```sh
+cargo build --locked -p vtium-ansi --example ansi-tour --bin vtium-ansi
+target/debug/examples/ansi-tour write target/tour
+target/debug/vtium-ansi target/tour/*.ans
+```
+
+The lighthouse fills 80×24 character cells. Press n for a 144×24 skyline. On a narrow screen, press the right arrow to see the rest of the city. Press q to return to the shell.
+
+Both pictures use the upper half block in an 8×16 VGA font. The foreground fills the top half of each character cell and the background fills the bottom half. Look for a steady yellow moon and bright reflections in the water.
+
+For a demo VM with the viewer and fonts installed, copy the two generated files into the guest. Run `vtium-ansi 01-beacon.ans 02-skyline.ans` in that directory. The guest needs no Rust compiler.
+
+## Explore a local 16colo.rs mirror
+
+With the build above, you can open four pictures selected for their layouts. Point the command at the folder that contains the year directories.
+
+```sh
+PATH="$PWD/target/debug:$PATH" target/debug/examples/ansi-tour archive /path/to/16colors
+```
+
+| Picture under the mirror root | What to try |
+|---|---|
+| `1990/1990/raw/ABYSS.ANS` | Start with a 23-row picture without a SAUCE record. |
+| `2014/blocktronics_wtf4/raw/Blocktronics-WTF4_Megajoint.ans` | Press End and Home to travel 4,641 rows. |
+| `2026/laz21/raw/ra-goopz.ans` | Scroll across 160 columns of iCE colors. |
+| `2026/mist0826/raw/DAROKIN-PRETTYEYES.ANS` | Check the VGA50 font at 140 columns. |
+
+The example starts `vtium-ansi` from your PATH with the files it finds, in table order. It skips missing pictures. The archive stays on your machine. Check the artist's license before publishing a screenshot or distributing any archive file.
+
 ## When the picture looks wrong
 
 **The sides do not line up.** Check the dimensions with `--verbose`. A SAUCE record at the end of a file can give the original width, font, and color settings. Without that record, the viewer assumes 80 columns. Try `vtium-ansi --width 132 picture.ans` for a wider original. The width can be 1 to 1,000 columns. A valid SAUCE record takes precedence.
