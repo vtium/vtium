@@ -1,5 +1,5 @@
 title: Punctuation and symbols
-covers: none
+covers: ADR-1200 D21
 expected: Quotes, dashes, arrows, maths, currency, fractions, superscripts, subscripts and suits, each in one cell.
 fail: A box in place of a symbol, or a symbol cut or spilling into the next cell.
 size: 40x3

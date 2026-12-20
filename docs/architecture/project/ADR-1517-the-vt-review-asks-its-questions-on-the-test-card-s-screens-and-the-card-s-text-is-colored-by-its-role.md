@@ -64,7 +64,7 @@ status: accepted
 date: 2026-12-03
 deciders:
   - aaronsb
-related: []
+related: [ADR-1516]
 ---
 
 # ADR-1517: The VT review asks its questions on the test card's screens, and the card's text is colored by its role
@@ -72,6 +72,8 @@ related: []
 ## Summary
 
 > Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's visual tests combine into one test repository, named in standard testing terms (ADR-1503 D11). D5 says what that changes here. The card's tests become test cases of 40 columns and up to 25 rows, the review's questions become their verification steps, and the review is user acceptance testing.
+
+> Note 2026-12-19: On 2026-12-09 the maintainer asked the walk to drive vtium-config and ask what changed. Page 74 starts with the size trial from ADR-1516 D10. The macro player tries the review's own 20 pt look on the VT. The console reverts when the countdown expires or the operator presses Esc. The walk checks the result and asks whether the text changed size and returned intact. The full size picker case still runs in tier 3 with its 24 pt bitmap font and fixed display. The review uses a private draft and never saves it.
 
 - **Decided by the maintainer (2026-12-03):** the VT review (`make vt-accept`) shows the same pictures as the specimens, and adds the review's questions to them. The card's text uses more colors: yellow marks where a new test starts on a screen, and the text that explains a test is a different shade from the thing under test. The VT review's pages open with the specimens' title card. This record is written during alpha.14, and the build is alpha.15.
 - **This record decides:** the test card becomes the one source of every still picture the review asks about. The card names each of its tests, with a heading, its rows, and the lines that say what right and wrong look like. The review draws the card's screens for the VT's own grid and asks one question for each test, naming it by its yellow heading. Of the review's 63 pages, 23 become tests on the card. Fourteen of them are tests the card already draws, extended with the page's own checks. Three join a new block, and six become screens of their own after the card's blocks. The other 40 stay pages of their own, because what they judge needs a live terminal: time, keys or the pointer, a font set the walk switches to, or pictures. The card's text takes three roles: a heading in palette color 3 (SGR 33), an explanation in palette color 8 (SGR 90), and the thing under test in its own colors or the default ones. No role uses bold, dim, reverse or a background, since each of those is itself a test on the card. The title card is one function in `tools/specimens`, which the card and the walk both call.

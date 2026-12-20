@@ -2,7 +2,7 @@
 # `make help` lists the targets. The VT review is described in
 # docs/vt-review.md.
 
-.DEFAULT_GOAL := help
+.DEFAULT_GOAL := menu
 
 # The x86_64 build links against the bookworm sysroot (below), so the binaries
 # a release ships need at most glibc 2.36.
@@ -168,9 +168,36 @@ vt_specimens_build := $(if $(filter $(SPECIMENS_RELEASE),$(VTIUM_SPECIMENS_BIN))
 vt_image_build = $(if $(and $(IMAGES),$(filter $(IMAGE_RELEASE),$(VTIUM_IMAGE_BIN))),image-release)
 vt_dev_build = $(if $(filter $(VTIUM_DEV),$(VTIUM_BIN)),vt-dev-console) $(vt_helper_build) $(vt_image_build)
 
-.PHONY: help
-help: ## Show this help
-	@awk 'BEGIN { FS = ":.*## " } /^[a-zA-Z0-9_-]+:.*## / { printf "  \033[36m%-27s\033[0m %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
+.PHONY: menu help
+menu:
+	@printf '%s\n' \
+	  'Build and try vtium' \
+	  '  cargo build --workspace       Build the console, editor and tools' \
+	  '  make tui-demo                 Try vtium-config with a temporary home' \
+	  '  make docs-serve               Preview the docs at http://localhost:8000' \
+	  '' \
+	  'Check a change' \
+	  '  make test-default             Run workspace tests and doctests' \
+	  '  make conformance              Compare terminal behavior with baselines' \
+	  '  make tier2                    Compare rendered screens pixel by pixel' \
+	  '  make docs                     Build the site and check links' \
+	  '  make gates                    Run the full set of local checks' \
+	  '' \
+	  'Test on a console' \
+	  '  make font-files cullet-mono   Prepare console fonts once' \
+	  '  make tier3                    Run the default tests in a KVM guest' \
+	  '  make tier3 CASE=looks/        Test Looks in the guest' \
+	  '  make vt-accept                Review on a real virtual terminal (sudo)' \
+	  '' \
+	  'Use make help for all targets or make help TOPIC=tui for one group.'
+
+help: ## List targets and options. TOPIC limits the list to names starting with that prefix.
+	@awk 'BEGIN { FS = ":.*## "; prefix = ENVIRON["TOPIC"] } \
+	  /^[a-zA-Z0-9_-]+:.*## / && index($$1, prefix) == 1 { \
+	    printf "%s\n    %s\n", $$1, $$2; found = 1 \
+	  } \
+	  END { if (!found) print "No matching targets. Run make help to list them all." }' \
+	  $(MAKEFILE_LIST) | fmt -s -w 78
 
 # The minspec console binary links with packed relative relocations
 # (DT_RELR), which saves 65,848 B (vtium/vtium#143's floor: glibc 2.36 reads
@@ -1100,6 +1127,8 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 	$(or $(CARGO_TARGET_DIR),target)/release/conformance issues
 
 .PHONY: test-tools
+# The workspace tests cover the Rust tools. Here the font tests also
+# need the console's build without deflate and the staged font files.
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
 test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
@@ -1133,10 +1162,6 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/fonts/test_files.py
 	python3 -I -B tools/fonts/test_list.py
 	cargo test -q -p vtium-font --test set
-	cargo test -q -p vtium-tier1-shots --features draw
-	cargo test -q -p vtium-tui-review
-	cargo test -q -p vtium-picture-sheet
-	cargo test -q -p vtium-use-cases
 	$(FONT_FILES_TOOL) fetch $(FONT_FILES)
 	VTIUM_FONT_FILES=$(FONT_FILES) VTIUM_CULLET_MONO=$(CULLET_MONO_OUT) cargo test -q -p vtium-specimens --lib tiers
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
@@ -1478,7 +1503,7 @@ tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer i
 	cargo build --release -p vtium-tui-review --bin tui-shots
 	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
 
-tui-demo: ## Open vtium-config's TUI in this terminal on a screen baselines' fixture or the design notes book's laptop, in a throwaway home removed afterwards (FIXTURE=draft, the default, large or book)
+tui-demo: ## Try vtium-config in a temporary home with sample data. Choose FIXTURE=draft (default), large or book.
 	cargo build -p vtium-config -p vtium-tui-review --bins
 	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
 
@@ -1860,8 +1885,17 @@ tier3-image: ## Fetch, verify and provision tier 3's guest image, unless the cac
 # tier3 and tier3-minimal name the tree's target for t3.py, which builds it
 # under the run lock, so a second run cannot rebuild the tree under a running
 # one. The recipes hold no $(MAKE), so `make -n` runs nothing.
+# CASE selects the existing use-cases variant. Keep its prefix out of the
+# shell and leave other targets that take CASE alone.
+ifneq ($(and $(filter tier3,$(MAKECMDGOALS)),$(filter command line,$(origin CASE))),)
+ifneq ($(filter-out undefined,$(origin VARIANTS) $(origin T3_USE_CASE)),)
+$(error make tier3 takes CASE on its own or VARIANTS with optional T3_USE_CASE)
+endif
+tier3: VARIANTS := use-cases
+tier3: export T3_USE_CASE := $(value CASE)
+endif
 .PHONY: tier3
-tier3: tier3-image ## Tier 3: build the install tree, then run the five default variants (2d-1280x800, 2d-7680x2160, 2d-1366x768-potato, 2d-7680x2160-font32, gl-1280x800), or VARIANTS="..." (JOBS=N, FEATURES='...')
+tier3: tier3-image ## Run the five default KVM variants. Select other variants with VARIANTS="..." or run vtium-config cases by name or prefix with CASE=looks/. JOBS=N sets concurrency and FEATURES="..." selects build features.
 	$(T3_RUN) --tree-target install-tree $(VARIANTS)
 
 .PHONY: tier3-minimal
@@ -2052,7 +2086,7 @@ GATES_SIZE_BUILD = $(MAKE) --no-print-directory minspec $(call own-dirs,$(GATES_
 gates: export CARGO_PROFILE_DEV_DEBUG ?= line-tables-only
 
 .PHONY: gates
-gates: ## Run every gate of the gate line, up to JOBS=N at once (default half the cores, at least 8), each to the end and each in a build directory of its own under VTIUM_GATES_DIR (default /data/1/cargo/vtium/CHECKOUT/gates when that volume exists, otherwise target/gates), report each exit code and fail if any failed; then report the minspec binary's size against tier 3's budget
+gates: ## Run every local gate and report the results and minspec binary size. JOBS=N sets concurrency (default half the cores, at least 8). VTIUM_GATES_DIR sets the build directory.
 	$(sccache-note)
 	@$(if $(GATES_RECORD_WHY),echo "$(GATES_RECORD_NOTE)";)python3 -I -B tools/gates/run --jobs $(GATES_JOBS) --dir $(GATES_DIR) --build-root $(abspath $(VTIUM_GATES_DIR)) --keep minspec-size $(GATES_RECORD_ARG); code=$$?; \
 	[ $$code -eq 0 ] || [ $$code -eq 1 ] || exit $$code; \

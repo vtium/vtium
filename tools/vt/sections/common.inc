@@ -184,10 +184,13 @@ regression() {
 	exit 78
 }
 
+vt_dir=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/..
 # shellcheck source=tools/vt/blink.inc
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../blink.inc"
+. "$vt_dir/blink.inc"
+# shellcheck source=tools/vt/frit.inc
+. "$vt_dir/frit.inc"
 # shellcheck source=tools/vt/mode.inc
-. "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../mode.inc"
+. "$vt_dir/mode.inc"
 
 # For a page that blinks text: the blink style vtium draws it in, what that
 # looks like when it is right, and where the style comes from (blink.inc),
@@ -235,8 +238,10 @@ blink_line() {
 # frits, or that gave the page no folder for its vtium.conf, the page is a
 # regression.
 looks_top=()
+# A page can supply a fixed macro. Keep it beside the private draft.
+looks_macro=()
 looks_tui() {
-	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name
+	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name play=()
 	[ -n "$stage" ] || cannot_show "The pass runs away from a review run, which stages vtium-config."
 	stage=${stage%/config/vtium.conf}
 	for name in vtium-config vtium; do
@@ -244,9 +249,11 @@ looks_tui() {
 	done
 	[ -d "$stage/frits" ] || regression "The review run did not stage its frits in $stage/frits."
 	[ -t 0 ] || cannot_show "vtium-config's TUI needs a terminal."
-	printf '%s\n' "$@"
-	printf '\n  Press a key to open vtium-config. Quit it with q, then q again if it asks.\n'
-	read -rsn1 </dev/tty
+	if [ "${#looks_macro[@]}" -eq 0 ]; then
+		printf '%s\n' "$@"
+		printf '\n  Press a key to open vtium-config. Quit it with q, then q again if it asks.\n'
+		read -rsn1 </dev/tty
+	fi
 	dir=$(mktemp -d "${XDG_RUNTIME_DIR:-$HOME}/vtium-looks.XXXXXX") ||
 		regression "The page could not make a folder for its vtium.conf in ${XDG_RUNTIME_DIR:-$HOME}."
 	# shellcheck disable=SC2064 # the folder's name is fixed now, quoted once
@@ -255,16 +262,30 @@ looks_tui() {
 	trap 'exit 143' TERM
 	mkdir -p "$dir/etc" "$dir/home"
 	cp -R "$stage/frits" "$dir/frits"
+	# --configdir reads its own font list. Use refuses inactive fonts.
+	for name in acceptance-outline acceptance-bitmap; do
+		frit_files "$dir/frits/$name.vtfrit" >>"$dir/fonts" || regression "Could not read the review font set $name."
+	done
+	LC_ALL=C sort -u "$dir/fonts" >"$dir/etc/batch.conf" || regression "Could not list the review fonts."
 	[[ $'\n'"$(printf '%s\n' "${looks_top[@]}")" =~ $'\n'(mode|use-original-mode) ]] ||
 		mapfile -t modes < <(vt_mode_lines "$stage/config/vtium.conf")
 	printf '%s\n' 'version = 1' "font-frits = $dir/frits" "${modes[@]}" "${looks_top[@]}" '[look big]' 'font-name = acceptance-outline' \
 		'font-size = 20' '[look small]' 'font-name = acceptance-bitmap' \
 		'pointer-theme = /usr/share/vtium/pointers.svg' '[display-group desk]' 'look = big' '[rules]' \
 		'display * -> desk' >"$dir/etc/vtium.conf"
+	if [ "${#looks_macro[@]}" -ne 0 ]; then
+		printf '%s\n' "${looks_macro[@]}" >"$dir/try.vtmacro" || regression "Could not write the trial macro."
+		play=(--macro "$dir/try.vtmacro" --live --macro-debug "$dir/run")
+	fi
 	HOME="$dir/home" XDG_CONFIG_HOME="$dir/home/.config" XDG_DATA_HOME="$dir/home/.local/share" \
 		XDG_STATE_HOME="$dir/home/.local/state" XDG_CACHE_HOME="$dir/home/.cache" \
-		"$stage/vtium-config" --configdir "$dir/etc" --frits "$dir/frits" --vtium "$stage/vtium" tui
+		"$stage/vtium-config" --configdir "$dir/etc" --frits "$dir/frits" --vtium "$stage/vtium" tui "${play[@]}"
 	status=$?
+	if [ "${#play[@]}" -ne 0 ]; then
+		[ "$status" = 0 ] || regression "The macro stopped with status $status."
+		# The last trial on the console could belong to a previous run.
+		[ -s "$dir/run/live.log" ] || regression "The macro sent no trial request."
+	fi
 	trap - EXIT HUP TERM
 	rm -rf -- "$dir"
 	printf '  vtium-config ended with status %s. Answer for what it showed.\n' "$status"

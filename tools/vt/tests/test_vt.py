@@ -2473,7 +2473,10 @@ class VtSh(Case):
         # binary carries the line only a build with pictures carries, so the
         # pass records it with images.
         write(self.s.bin, BIN + "# cannot open the image helper {name}: {e}\n")
-        env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux", ACTIVE_UNITS="kmsconvt@tty5.service")
+        # This PTY never answers terminal queries. Exercise the timeout
+        # path without spending a second on each unanswered query.
+        env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux",
+                         ACTIVE_UNITS="kmsconvt@tty5.service", ACCEPT_ANSWER_WAIT="0.01")
         d = Pty(["/usr/bin/env", "make", "--no-print-directory", "-C", ROOT, "vt-accept", f"VTIUM_BIN={self.s.bin}",
                  f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}",
                  f"VTIUM_IMAGE_BIN={self.s.image}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}"], env)
@@ -3274,15 +3277,45 @@ exec "$@"
         self.assertIn("No space left on device", p.stderr)
         return p
 
+    def check_recovery(self, seeded, installed, source, second_vt=False):
+        """Try both recovery paths from the same interrupted install."""
+        def uninstall(vt):
+            p = self.vt_install("uninstall", vt)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertNotIn("changed since", p.stdout)
+
+        def retry():
+            p = self.vt_install("install", "4")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(read(self.at(installed)), read(source))
+            uninstall("4")
+            if second_vt:
+                uninstall("3")
+            self.assertEqual(self.links(), seeded)
+            self.assertEqual(self.left(), [])
+
+        # Preserve the unit links themselves, including absolute links.
+        interrupted = self.root + ".interrupted"
+        shutil.copytree(self.root, interrupted, symlinks=True)
+        with self.subTest(way="install again"):
+            retry()
+        shutil.rmtree(self.root)
+        os.rename(interrupted, self.root)
+        with self.subTest(way="uninstall"):
+            uninstall("4")
+            if not second_vt:
+                self.assertEqual(self.links(), seeded)
+                self.assertEqual(self.left(), [])
+            retry()
+
     def test_a_copy_that_fails_halfway_can_be_undone_or_tried_again(self):
         write(os.path.join(self.s.standins, "sudo"), self.HALF_WRITING_SUDO)
         record = self.STATE + "/files"
         # Each copy, by its target and which copy to that target it is: the
         # record is written before the other copies and again after them.
         copies = ((record, 1), (self.HELPER, 1), (self.BIN, 1), (self.UNIT, 1), (self.FALLBACK, 1), (record, 2))
-        for (target, nth), case, way in itertools.product(
-                copies, ("first install", "reinstall", "a second VT"), ("uninstall", "install again")):
-            with self.subTest(target=target, nth=nth, case=case, way=way):
+        for (target, nth), case in itertools.product(copies, ("first install", "reinstall", "a second VT")):
+            with self.subTest(target=target, nth=nth, case=case):
                 self.reseed()
                 seeded = self.links()
                 if case != "first install":
@@ -3290,26 +3323,7 @@ exec "$@"
                     self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                     write(self.s.bin, read(self.s.bin) + "# a newer build\n")
                 self.fail_copy("4", target, nth)
-                if way == "uninstall":
-                    # Uninstall undoes the failed run whole, and keeps no
-                    # half-written file as changed.
-                    p = self.vt_install("uninstall", "4")
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                    if case != "a second VT":
-                        self.assertEqual(self.links(), seeded)
-                        self.assertEqual(self.left(), [])
-                # A run after it installs: after uninstall, or straight
-                # after the failed run, as the failure message says.
-                p = self.vt_install("install", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertEqual(read(self.at(self.BIN)), read(self.s.bin))
-                for vt in ("4", "3") if case == "a second VT" else ("4",):
-                    p = self.vt_install("uninstall", vt)
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                self.assertEqual(self.links(), seeded)
-                self.assertEqual(self.left(), [])
+                self.check_recovery(seeded, self.BIN, self.s.bin, second_vt=case == "a second VT")
 
     def test_uninstall_clears_the_temporary_files_a_run_cut_short_left(self):
         # A run killed in the middle of its copies leaves a file at each
@@ -4374,9 +4388,8 @@ exec "$@"
 
     def test_a_copy_with_pictures_that_fails_halfway_can_be_undone_or_tried_again(self):
         write(os.path.join(self.s.standins, "sudo"), self.HALF_WRITING_SUDO)
-        for target, case, way in itertools.product(
-                self.PICTURES, ("first install", "reinstall", "over one without pictures"), ("uninstall", "install again")):
-            with self.subTest(target=target, case=case, way=way):
+        for target, case in itertools.product(self.PICTURES, ("first install", "reinstall", "over one without pictures")):
+            with self.subTest(target=target, case=case):
                 self.reseed()
                 seeded = self.links()
                 if case != "first install":
@@ -4387,20 +4400,7 @@ exec "$@"
                     write(self.s.image, read(self.s.image) + "# a newer build\n")
                 self.pictures()
                 self.fail_copy("4", target)
-                if way == "uninstall":
-                    p = self.vt_install("uninstall", "4")
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                    self.assertEqual(self.links(), seeded)
-                    self.assertEqual(self.left(), [])
-                p = self.vt_install("install", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertEqual(read(self.at(self.IMAGE)), read(self.s.image))
-                p = self.vt_install("uninstall", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertNotIn("changed since", p.stdout)
-                self.assertEqual(self.links(), seeded)
-                self.assertEqual(self.left(), [])
+                self.check_recovery(seeded, self.IMAGE, self.s.image)
 
     # A stand-in cargo that records, beside its arguments, both helper paths
     # the build bakes in. A rustc of -p vtium writes the console at
@@ -5479,12 +5479,6 @@ class Pty:
 
     def send(self, data):
         os.write(self.fd, data)
-
-    def page(self):
-        """Waits for accept.sh's cursor position query and answers it with a
-        row the footer fits below."""
-        self.wait_for(b"\x1b[6n")
-        self.send(b"\x1b[14;1R")
 
     def proc(self, pid):
         """The state, process group and session of process PID, the

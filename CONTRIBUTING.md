@@ -40,7 +40,7 @@ The keyboard tests read real keyboard layouts that `crates/vtium-platform/tests/
 
 ### Commands you'll use
 
-You run these commands from the top of the checkout, and they cover most work on vtium.
+Run `make` at the top of the checkout for a short list of common tasks. To explore a group of commands, try `make help TOPIC=tui` or `make help TOPIC=tier3`.
 
 | Command | What it does |
 |---|---|
@@ -48,7 +48,7 @@ You run these commands from the top of the checkout, and they cover most work on
 | `make minspec` | Builds the smallest vtium binary against a pinned glibc 2.36 sysroot, which it fetches first. It needs clang. |
 | `cargo test -p <crate> --all-features` | Runs one crate's tests with every feature on, as in `cargo test -p vtium-term --all-features`. |
 | `cargo clippy --workspace --all-features --all-targets -- -D warnings` | Runs clippy the way the gates run it, so every warning is an error. |
-| `make gates` | Runs every gate and reports each one's result. `make gates JOBS=N` runs up to N gates at once, 8 by default. |
+| `make gates` | Runs every gate and reports each one's result. `make gates JOBS=N` runs up to N gates at once. By default it uses half the CPU cores or 8 jobs, whichever is greater. |
 | `make conformance` | Runs tier 1: it replays the byte streams in `tools/conformance/corpus/` and compares the screens and replies with their baselines. |
 | `make tier2` | Runs tier 2: it draws its screens in memory and compares them with their baselines pixel for pixel. |
 | `make tier3-minimal`, `make tier3` | Run tier 3 in a QEMU/KVM virtual machine: the minspec variants on 1 vCPU and 512 MB, or the five default variants. `VARIANTS="..."` names others. [tools/tier3/README.md](tools/tier3/README.md) lists what tier 3 needs. |
@@ -57,7 +57,7 @@ You run these commands from the top of the checkout, and they cover most work on
 | `make man` | Writes vtium's man pages in `man/` again from their sources. |
 | `make specimens` | Draws the sample renderings in `docs/specimens/` again. |
 | `make fuzz FUZZ_TARGETS=<crate>:<target>` | Runs a fuzz target for 60 s and records the run in the crate's `fuzz/runs.tsv`. It needs a nightly toolchain and cargo-fuzz. |
-| `make help` | Lists every make target, with the options each one takes. |
+| `make help` | Lists all documented targets and their options. |
 
 ### The pull request
 
