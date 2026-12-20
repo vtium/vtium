@@ -388,10 +388,10 @@ The card's questions come first, one for each test, in the card's order. `make v
 Run `make vt-accept PAGES='64 74 76'` to review the three Looks pages. At each prompt, press a key to watch vtium-config or press `m` to follow the steps yourself. Choose `m` if the machine disables live macros. The player needs live mode to draw pictures and try a size. It uses a private draft and its own list of active fonts. It never saves or installs anything.
 
 - **64-look-pointer** highlights vtium's own pictures. Check that all five pointers look sharp and fit in the frame.
-- **74-looks-sizes** tries the 20 pt look `big`. The console counts down for ten seconds and restores the original size. Esc ends the trial early. Pressing `k` keeps the look and fails the rollback check. Watch for clipped or overlapping characters at either size.
+- **74-looks-sizes** tries the 20 pt look `big`. The player sends Esc after two seconds to restore the original size. In manual mode, press Esc or let the ten-second countdown expire. Pressing `k` keeps the look and fails the player's rollback check. Watch for clipped or overlapping characters at either size.
 - **76-looks-font-set** creates a font set named `mine` with DejaVu Sans Mono for Regular. Check the text, boxes, bold and italic in the preview. Then the player discards the draft.
 
-The player pauses for five seconds at each preview. The walk checks the heading of each preview and, for the size trial, the request and the console's confirmation of rollback. A failed check counts as a regression. When the page asks what you saw, answer with the usual keys.
+The player pauses for five seconds on the pointer and font set previews. The walk checks the heading of each preview and, for the size trial, the request and the console's confirmation of rollback. A failed check counts as a regression. When the page asks what you saw, answer with the usual keys.
 
 Each answer rewrites the pass's record. The record is a markdown file named after the pass, in `~/.local/state/vtium/acceptance/` (`$XDG_STATE_HOME/vtium/acceptance`, or `ACCEPT_DIR`). It holds:
 
