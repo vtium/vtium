@@ -4,7 +4,7 @@ vtium's engine is split into crates, and each crate has an interface of its own.
 
 Each crate's reference is generated from its doc comments by [rustdoc](https://doc.rust-lang.org/rustdoc/), the tool that turns a Rust crate's doc comments into HTML pages. The reference has a page for each public item, and rustdoc's own search finds items across every crate. The site's search does not reach these pages.
 
-[Getting started](getting-started.md) feeds bytes to vtium-term and reads the screen back. [Conventions](conventions.md) gives the rules every crate's interface follows, and says what is stable. Until vtium decides which interfaces it keeps, any interface may change in any release.
+[Embed the terminal engine in Rust](getting-started.md) shows how libvtium handles input, screen updates, and replies. [Conventions](conventions.md) gives the rules every crate's interface follows, and says what is stable. Until vtium decides which interfaces it keeps, any interface may change in any release.
 
 ## The crates
 
