@@ -1414,7 +1414,7 @@ class Pages(Case):
         # (ADR-1201 D4, its note of 2026-11-29).
         text = read(os.path.join(SECTIONS, "74-looks-sizes.sh"))
         look_for = " ".join(re.findall(r"^# look-for: (.*)$", text, re.M))
-        for words in ("u uses the look", "20 pt", "10 seconds", "Esc"):
+        for words in ("Did the text change", "20 pt", "10 seconds", "Esc"):
             self.assertIn(words, look_for)
         for words in ("k keeps", "any key but k", "preview", "highlighted size", "grid"):
             self.assertNotIn(words, look_for)
@@ -1590,6 +1590,7 @@ printf '%s\n' "$@" >"$LOOKS_LOG/argv"
 printf '%s\n' "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" \
 	"XDG_STATE_HOME=$XDG_STATE_HOME" "XDG_CACHE_HOME=$XDG_CACHE_HOME" >"$LOOKS_LOG/env"
 cp "$2/vtium.conf" "$LOOKS_LOG/vtium.conf"
+cp "$2/batch.conf" "$LOOKS_LOG/batch.conf" || exit 2
 ls -A "$4" >"$LOOKS_LOG/frits"
 for d in "$4" "${2%/etc}"; do
 	case $(stat -c %A -- "$d") in
@@ -1600,6 +1601,14 @@ stat -c %a -- "${2%/etc}" >"$LOOKS_LOG/mode"
 if [ -n "${LOOKS_WAIT:-}" ]; then
 	echo "the TUI is open"
 	exec sleep 60
+fi
+if [ "${8:-}" = --macro ]; then
+	[ "${10}" = --live ] && [ "${11}" = --macro-debug ] || exit 2
+	cp "$9" "$LOOKS_LOG/macro"
+	mkdir "${12}" || exit 2
+	[ "${LOOKS_RESULT:-}" = missed ] || echo Use >"${12}/live.log"
+	[ "${LOOKS_RESULT:-}" != stopped ]
+	exit $?
 fi
 exit 3
 """
@@ -1630,8 +1639,8 @@ class Looks(Case):
         os.makedirs(os.path.join(self.stage, "frits"))
         # the pass's own vtium.conf keeps allow-font-ops on, for page 74
         write(os.path.join(self.stage, "config", "vtium.conf"), STAGE_CONF)
-        write(os.path.join(self.stage, "frits", "acceptance-outline.frit"), "outline\n")
-        write(os.path.join(self.stage, "frits", "acceptance-bitmap.frit"), "bitmap\n")
+        write(os.path.join(self.stage, "frits", "acceptance-outline.vtfrit"), "source=outline:/fonts/text.ttf\nsource=hex:/fonts/tail.hex\n")
+        write(os.path.join(self.stage, "frits", "acceptance-bitmap.vtfrit"), "source=file:/fonts/console.psf\nsource=hex:/fonts/tail.hex\n")
         write(os.path.join(self.stage, "vtium"), "#!/bin/sh\nexit 0\n", 0o755)
         write(os.path.join(self.stage, "vtium-config"), LOOKS_STANDIN, 0o755)
         self.log = os.path.join(self.tmp, "log")
@@ -1642,7 +1651,7 @@ class Looks(Case):
         for d in (self.log, self.home, self.run_dir, self.tmpdir):
             os.mkdir(d, 0o700)
 
-    def looks(self, page, hangup=False, runtime=True, home=None):
+    def looks(self, page, hangup=False, runtime=True, home=None, replay=None):
         """Runs PAGE on a pseudo-terminal, presses a key at its prompt, and
         returns its exit status and everything it printed. With HANGUP, it
         hangs up the page's terminal while the stand-in TUI is open: every
@@ -1652,6 +1661,8 @@ class Looks(Case):
                "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")}
         if runtime:
             env["XDG_RUNTIME_DIR"] = self.run_dir
+        if replay:
+            env["LOOKS_RESULT"] = replay
         if hangup:
             env["LOOKS_WAIT"] = "1"
         pid, fd = pty.fork()
@@ -1659,6 +1670,7 @@ class Looks(Case):
             os.execve("/bin/bash", ["/bin/bash", os.path.join(SECTIONS, page)], env)
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
         seen, pressed, hung = b"", False, False
+        manual = False
         end = time.monotonic() + WAIT_BOUND
         try:
             while time.monotonic() < end:
@@ -1671,9 +1683,15 @@ class Looks(Case):
                 if not data:
                     break
                 seen += data
-                if not pressed and b"Press a key to open vtium-config" in seen:
+                if not replay and b"m for manual steps" in seen and not manual:
+                    os.write(fd, b"m")
+                    manual = True
+                prompt = b"Press a key to open vtium-config" if replay else b"Quit it with q"
+                if not pressed and prompt in seen:
                     os.write(fd, b"x")
                     pressed = True
+                if replay and seen.endswith(b"\x1b]50;trial:?\x07"):
+                    os.write(fd, b"\x1b]50;trial:" + replay.encode() + b"\x07")
                 if hangup and not hung and b"the TUI is open" in seen:
                     os.killpg(pid, signal.SIGHUP)
                     hung = True
@@ -1710,7 +1728,7 @@ class Looks(Case):
                           f"XDG_DATA_HOME={dir}/home/.local/share", f"XDG_STATE_HOME={dir}/home/.local/state",
                           f"XDG_CACHE_HOME={dir}/home/.cache"])
         self.assertEqual(read(os.path.join(self.log, "frits")).splitlines(),
-                         ["acceptance-bitmap.frit", "acceptance-outline.frit"])
+                         ["acceptance-bitmap.vtfrit", "acceptance-outline.vtfrit"])
         self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(dir))
         self.assertFalse(os.path.exists(dir))
         self.assertEqual(os.listdir(self.run_dir), [])
@@ -1741,6 +1759,31 @@ class Looks(Case):
                 self.assertEqual(status, 0, seen[-500:])
                 top = ["mode=[DP-3]7680x2160@120", "use-original-mode", "mode=1920x1080"]
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
+
+    def test_the_sizes_page_plays_use_and_checks_the_console_before_asking(self):
+        for outcome in ("reverted:big", "timed-out:big"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did the text", seen)
+                self.assertEqual(read(os.path.join(self.log, "batch.conf")).splitlines(),
+                                 ["/fonts/console.psf", "/fonts/tail.hex", "/fonts/text.ttf"])
+                self.assertNotIn("Press 3", seen)
+                # The console owns the countdown. The player never keeps a
+                # trial, answers for the operator, saves or installs.
+                macro = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertEqual([line for line in macro if not line.startswith("Sleep ")],
+                                 ["Set Live", "Alt+L", 'Choose "big"', "Expect At looks.look",
+                                  "u", "Expect At looks.look", "Escape", "q"])
+                self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_sizes_page_records_a_failed_replay_as_a_regression(self):
+        for outcome in ("stopped", "missed", "kept:big", "reverted:small"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertIn("regression", seen)
+                self.assertFalse(os.path.exists(self.folder()))
 
     def test_the_sizes_page_runs_on_a_console_that_leaves_window_ops_off(self):
         # u sends the look's size with its font set through OSC 50, and

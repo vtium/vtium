@@ -131,6 +131,8 @@ here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
 . "$here/blink.inc"
 # shellcheck source=tools/vt/mode.inc
 . "$here/mode.inc"
+# shellcheck source=tools/vt/frit.inc
+. "$here/frit.inc"
 nopage=${ACCEPT_NOPAGE:-}
 noprompt=${ACCEPT_NOPROMPT:-$nopage}
 passes=${ACCEPT_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/vtium/acceptance}
@@ -763,33 +765,6 @@ query_font() {
 	printf '%s' "${r##*]50;}"
 }
 
-# The font files frit NAME names, a path a line: outline:, file:, bdf: and
-# hex: sources as they are, a kbd: source as the first file of its name in the
-# console font folders, in the order the font helper searches them: kbd's
-# own folder, Debian's console-setup folder and the Red Hat family's folder
-# (CONSOLE_FONT_FOLDERS in crates/vtium/src/check/frits.rs). A kbd: source
-# with no file is kbd:NAME. font: and builtin: sources name no file the walk can
-# check. ACCEPT_FONT_ROOT stands in for / in the kbd: lookup, for the tests.
-frit_files() {
-	local line value d s found
-	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^source=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
-		value=${BASH_REMATCH[2]}
-		if [ "${BASH_REMATCH[1]}" != kbd ]; then
-			printf '%s\n' "$value"
-			continue
-		fi
-		found=
-		for d in /usr/share/kbd/consolefonts /usr/share/consolefonts /usr/lib/kbd/consolefonts; do
-			d=${ACCEPT_FONT_ROOT:-}$d
-			for s in '' .psf .psfu .psf.gz .psfu.gz; do
-				[ -n "$found" ] || [ ! -f "$d/$value$s" ] || found=$d/$value$s
-			done
-		done
-		printf '%s\n' "${found:-kbd:$value}"
-	done <"$frit_dir/$1.vtfrit"
-}
-
 # The package that owns the font file PATH, with its version: as pacman
 # names it, or where pacman is absent, as dpkg-query names it on Debian.
 # Nothing when neither tool is installed or no package owns the file. dpkg
@@ -841,7 +816,7 @@ font_sums() {
 			sum=$(sha256sum <"$path") sum=${sum%% *}
 			pkg=$(font_package "$path")
 			font_lines+=("- font: $name $path sha256 $sum${pkg:+ package $pkg}")
-		done < <(frit_files "$name")
+		done < <(frit_files "$frit_dir/$name.vtfrit")
 	done
 	fonts=$(printf '%s\n' "${font_lines[@]}" | sha256sum) fonts=${fonts%% *}
 }
