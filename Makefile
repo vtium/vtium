@@ -177,6 +177,7 @@ menu:
 	  '  make docs-serve               Preview the docs at http://localhost:8000' \
 	  '' \
 	  'Check a change' \
+	  '  make tui-test CASE=looks/     Test Looks locally without a VM' \
 	  '  make test-default             Run workspace tests and doctests' \
 	  '  make conformance              Compare terminal behavior with baselines' \
 	  '  make tier2                    Compare rendered screens pixel by pixel' \
@@ -1496,7 +1497,12 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 # screenshot as text, as the book's screens were drawn.
 TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
 TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
-.PHONY: tui-shots tui-demo tui-macro
+.PHONY: tui-shots tui-demo tui-macro tui-test
+tui-test: export VTIUM_USE_CASE := $(if $(filter command line,$(origin CASE)),$(value CASE))
+tui-test: ## Run the vtium-config acceptance cases locally. Use CASE=looks/ or a full case name to narrow the run.
+	cargo build -p vtium-font-helper
+	cargo test -p vtium-config --test scenarios every_use_case -- --nocapture
+
 tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the unapproved ones included and marked
 	rm -rf $(TUI_SHOTS)/bytes
 	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
