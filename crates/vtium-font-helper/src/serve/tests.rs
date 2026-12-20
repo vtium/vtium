@@ -206,11 +206,11 @@ fn a_text_font_the_console_left_out_gives_no_cell_and_says_why() {
         .collect();
     assert_eq!(
         frames.iter().map(|f| f.0).collect::<Vec<_>>(),
-        [FRAME_NO_OWN_CELL]
+        [FRAME_NO_TEXT_FONT]
     );
     assert_eq!(
         String::from_utf8_lossy(&frames[0].1),
-        "vtium left out the text font source=builtin:unscii-8 after it made the font helper fail, so the built-in font draws the text in its place"
+        words::vtium_left_out_text_font_source("builtin:unscii-8")
     );
 }
 
@@ -1567,7 +1567,7 @@ fn a_frit_whose_sources_do_not_fit_its_first_has_no_own_cell() {
     .collect();
     assert_eq!(
         frames.iter().map(|f| f.0).collect::<Vec<_>>(),
-        [FRAME_NO_OWN_CELL, FRAME_NO_OWN_CELL]
+        [FRAME_NO_OWN_CELL, FRAME_NO_TEXT_FONT]
     );
     let why = String::from_utf8_lossy(&frames[0].1);
     assert!(
@@ -1746,13 +1746,14 @@ fn a_missing_text_font_leaves_the_cell_to_the_configuration() {
     .collect();
     assert_eq!(
         frames.iter().map(|f| f.0).collect::<Vec<_>>(),
-        [FRAME_NO_OWN_CELL; 4]
+        [FRAME_NO_TEXT_FONT; 4]
     );
     let why = |i: usize| String::from_utf8_lossy(&frames[i].1).into_owned();
     // the reason names the folders this machine looked in
     assert!(
-        why(0).starts_with("the text font source=font:Nonesuch Mono is missing: no font of family Nonesuch Mono: ")
-            && why(0).ends_with(". The built-in font draws the text in its place, and the character cell comes from the configuration"),
+        why(0).starts_with(
+            "the text font source=font:Nonesuch Mono is missing: no font of family Nonesuch Mono: "
+        ),
         "{}",
         why(0)
     );
@@ -4111,7 +4112,7 @@ fn no_cell_reason(paths: &Paths, active: Option<ActiveAsk>, text: &str) -> Optio
     assert_eq!(status, 0);
     frames(&out)
         .into_iter()
-        .find(|f| f.0 == FRAME_NO_OWN_CELL)
+        .find(|f| f.0 == FRAME_NO_TEXT_FONT)
         .map(|f| String::from_utf8_lossy(&f.1).into_owned())
 }
 
@@ -4135,7 +4136,6 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         })
     };
     let system = Paths::default();
-    let tail = words::BUILT_FONT_DRAWS_TEXT_PLACE_CHAR;
     let font = fixture_font();
     let inactive = no_cell_reason(
         &system,
@@ -4149,7 +4149,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         inactive.as_deref(),
         Some(
             format!(
-                "the text font source=outline:{0} is not among the active fonts. {tail}. To activate the font file, run vtium-config activate {0} --install",
+                "the text font source=outline:{0} is not among the active fonts. To activate the font file, run vtium-config activate {0} --install",
                 font.display()
             )
             .as_str()
@@ -4163,10 +4163,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
     assert_eq!(
         missing.as_deref(),
         Some(
-            format!(
-                "the text font source=outline:/nonesuch/mono.ttf is missing: /nonesuch/mono.ttf is not on this machine. {tail}"
-            )
-            .as_str()
+            "the text font source=outline:/nonesuch/mono.ttf is missing: /nonesuch/mono.ttf is not on this machine"
         )
     );
     let dir = scratch("reason-unread");
@@ -4185,7 +4182,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         unread.starts_with(&format!(
             "the text font source=outline:{} cannot be read: ",
             junk.display()
-        )) && unread.ends_with(&format!(". {tail}")),
+        )),
         "{unread}"
     );
     // a font file that others can write fails the trust rule, and the
@@ -4207,15 +4204,12 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
     )
     .unwrap();
     // the reason's opening, up to where the trust rule's own words go
-    let missing = crate::serve::words::font_counts_missing_because_because_instead(
+    let missing = crate::serve::words::refused_text_font(
         format!("the text font source=outline:{}", open.display()),
-        "",
         "",
     );
     assert!(
-        untrusted.starts_with(missing.trim_end())
-            && untrusted.contains("chmod go-w")
-            && untrusted.ends_with(&format!(". {tail}")),
+        untrusted.starts_with(missing.trim_end()) && untrusted.contains("chmod go-w"),
         "{untrusted}"
     );
     // a font: source that names a family names the file it found too
@@ -4235,7 +4229,7 @@ fn a_left_out_text_font_s_cell_reason_says_why_the_helper_left_it_out() {
         family.as_deref(),
         Some(
             format!(
-                "the text font source=font:Nonesuch Mono, the font file {0}, is not among the active fonts. {tail}. To activate the font file, run vtium-config activate {0} --install",
+                "the text font source=font:Nonesuch Mono, the font file {0}, is not among the active fonts. To activate the font file, run vtium-config activate {0} --install",
                 named.display()
             )
             .as_str()

@@ -2227,6 +2227,7 @@ fn a_zoom_out_at_the_shortest_strike_logs_why_it_stops_once() {
         let refusal = Err(helper::NoCell {
             why: why.to_owned(),
             late: false,
+            missing_text: false,
             from_frit,
         });
         app.frits
@@ -2267,6 +2268,7 @@ fn a_zoom_in_through_a_helper_that_cannot_answer_asks_no_further() {
     let ended = Err(helper::NoCell {
         why: "the helper ended".to_owned(),
         late: false,
+        missing_text: false,
         from_frit: false,
     });
     app.frits.get_mut("t").unwrap().own.insert(size, ended);
@@ -2380,8 +2382,10 @@ fn a_font_left_out_asks_for_the_cells_again_and_a_refusal_drops_the_cell() {
         "the cells are forgotten"
     );
     let refusal = Err(helper::NoCell {
-        why: "vtium left out the text font source=kbd:x after it made the font helper fail, so the built-in font draws the text in its place".to_owned(),
+        why: "vtium left out the text font source=kbd:x after it made the font helper fail"
+            .to_owned(),
         late: false,
+        missing_text: true,
         from_frit: true,
     });
     app.late_cell("t", at, refusal);
@@ -2415,8 +2419,12 @@ fn a_turn_after_a_font_was_left_out_asks_for_the_cells_again() {
 }
 
 fn late_seat(test: &str) -> (Loop<App>, App, Scratch) {
+    late_seat_with(test, "source=kbd:x\n")
+}
+
+fn late_seat_with(test: &str, text: &str) -> (Loop<App>, App, Scratch) {
     let dir = Scratch::new(&format!("app-{test}"));
-    std::fs::write(dir.join("t.vtfrit"), "source=kbd:x\n").unwrap();
+    std::fs::write(dir.join("t.vtfrit"), text).unwrap();
     std::fs::write(dir.join("u.vtfrit"), "source=kbd:y\n").unwrap();
     let fonts = font::Sources {
         frits: dir.to_path_buf(),
@@ -2435,6 +2443,26 @@ fn late_seat(test: &str) -> (Loop<App>, App, Scratch) {
     );
     shown(&mut app);
     (lp, app, dir)
+}
+
+// A stated cell that meets the minimum leaves the family lookup open.
+#[test]
+fn a_late_missing_text_font_skips_the_set_even_with_a_stated_cell() {
+    let (_lp, mut app, _dir) =
+        late_seat_with("late-family", "cell=8x16\nsource=font:VT420 Missing\n");
+    assert_eq!(app.font_name(), "t");
+    let at = *app.frits.get("t").unwrap().own.keys().next().unwrap();
+    app.late_cell(
+        "t",
+        at,
+        Err(helper::NoCell {
+            why: "no such font".to_owned(),
+            late: false,
+            missing_text: true,
+            from_frit: true,
+        }),
+    );
+    assert_ne!(app.font_name(), "t");
 }
 
 /// A program on one display, 320×160 pixels and drawing the built-in
@@ -3409,6 +3437,7 @@ fn a_late_cell_answer_fills_only_a_missing_answer() {
     let refused = Err(helper::NoCell {
         why: "no such font".to_owned(),
         late: false,
+        missing_text: true,
         from_frit: true,
     });
     if let Some(frit) = app.frits.get_mut("t") {
@@ -3423,6 +3452,7 @@ fn a_late_cell_answer_fills_only_a_missing_answer() {
     let late_refusal = Err(helper::NoCell {
         why: "late".to_owned(),
         late: false,
+        missing_text: false,
         from_frit: true,
     });
     app.late_cell("t", at + 2, late_refusal.clone());
@@ -3447,13 +3477,14 @@ fn a_late_refusal_names_the_font_set_and_the_helpers_reason_and_what_to_do() {
     let (_lp, mut app, _dir) = late_seat("late-refusal-line");
     let at = app.heads.first().map(|h| h.font_size).unwrap();
     crate::getty::tests::logged();
-    let why = "the text font source=outline:/usr/share/fonts/TTF/DejaVuSansMono.ttf is not among the active fonts. The built-in font draws the text in its place, and the character cell comes from the configuration. To activate the font file, run vtium-config activate /usr/share/fonts/TTF/DejaVuSansMono.ttf --install";
+    let why = "the text font source=outline:/usr/share/fonts/TTF/DejaVuSansMono.ttf is not among the active fonts. To activate the font file, run vtium-config activate /usr/share/fonts/TTF/DejaVuSansMono.ttf --install";
     app.late_cell(
         "t",
         at + 2,
         Err(helper::NoCell {
             why: why.to_owned(),
             late: false,
+            missing_text: true,
             from_frit: true,
         }),
     );
@@ -3463,6 +3494,7 @@ fn a_late_refusal_names_the_font_set_and_the_helpers_reason_and_what_to_do() {
         Err(helper::NoCell {
             why: "the helper ended".to_owned(),
             late: false,
+            missing_text: false,
             from_frit: false,
         }),
     );
@@ -3494,6 +3526,7 @@ fn a_late_bitmap_cell_yields_to_a_refusal_in_time_at_any_height() {
     let refused = Err(helper::NoCell {
         why: "no such font".to_owned(),
         late: false,
+        missing_text: true,
         from_frit: true,
     });
     if let Some(frit) = app.frits.get_mut("t") {
@@ -3545,11 +3578,13 @@ fn an_outline_answer_holds_at_its_height_alone_whatever_the_text_guesses() {
         Err(helper::NoCell {
             why: "no answer in time".to_owned(),
             late: true,
+            missing_text: false,
             from_frit: false,
         }),
         Err(helper::NoCell {
             why: "no such font".to_owned(),
             late: false,
+            missing_text: true,
             from_frit: true,
         }),
     ];
