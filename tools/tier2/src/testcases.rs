@@ -33,7 +33,7 @@ use vtium_unapproved::{FILE, List};
 
 use crate::draw::{self, FontKind, Screen};
 use crate::report::{CaseReport, Status};
-use crate::runner::{self, Judged};
+use crate::runner::{self, Judged, each, read, rel};
 
 /// The command that draws a missing baseline, which a missing case names.
 pub const RECORD: &str = "make tier2-record";
@@ -179,10 +179,6 @@ pub fn configurations(text: &str) -> Result<Vec<Configuration>, String> {
 /// Where the test cases' baselines are, under the tree at `root`.
 pub fn baselines(root: &Path) -> PathBuf {
     root.join("tools/testcases/baselines/tier2")
-}
-
-fn read(path: &Path) -> Result<String, String> {
-    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The test configurations of the tree at `root`. A `vt-frit`
@@ -365,10 +361,6 @@ pub fn check_lists(planned: &[Planned<'_>], store: &Store<'_>) -> Result<(), Str
     Ok(())
 }
 
-fn rel(root: &Path, p: &Path) -> String {
-    p.strip_prefix(root).unwrap_or(p).display().to_string()
-}
-
 fn write(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
@@ -389,12 +381,7 @@ fn out_dirs(out: &Path) -> (PathBuf, PathBuf) {
 /// and the reports keep the plan's order.
 pub fn run(planned: &[Planned<'_>], store: &Store<'_>) -> Result<Vec<CaseReport>, String> {
     let (actual_dir, diff_dir) = out_dirs(store.out);
-    for d in [&actual_dir, &diff_dir] {
-        if d.exists() {
-            fs::remove_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-        }
-        fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-    }
+    runner::prepare(&actual_dir, &diff_dir)?;
     let mut out = each(planned, |p| one(p, store, &actual_dir, &diff_dir))
         .into_iter()
         .collect::<Result<Vec<_>, _>>()?;
@@ -415,38 +402,6 @@ pub fn run(planned: &[Planned<'_>], store: &Store<'_>) -> Result<Vec<CaseReport>
         }
     }
     Ok(out)
-}
-
-/// `f` of each of `planned` on up to as many threads as the machine has
-/// cores, in the plan's order.
-fn each<T: Send>(planned: &[Planned<'_>], f: impl Fn(&Planned<'_>) -> T + Sync) -> Vec<T> {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let threads = std::thread::available_parallelism()
-        .map_or(1, usize::from)
-        .clamp(1, planned.len().max(1));
-    let next = AtomicUsize::new(0);
-    let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..threads)
-            .map(|_| {
-                scope.spawn(|| {
-                    let mut mine = Vec::new();
-                    loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        let Some(p) = planned.get(i) else {
-                            return mine;
-                        };
-                        mine.push((i, f(p)));
-                    }
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().expect("a tier 2 drawing thread"))
-            .collect()
-    });
-    done.sort_by_key(|(i, _)| *i);
-    done.into_iter().map(|(_, t)| t).collect()
 }
 
 /// Why the planned case may not be drawn in its configuration: the
@@ -599,14 +554,11 @@ pub fn record(
         .filter(|p| p.skip.is_none())
         .filter(|p| !baselines.join(format!("{}.ppm", p.name())).exists())
         .collect();
-    let drawn = each(
-        &wanted.iter().map(|p| (*p).clone()).collect::<Vec<_>>(),
-        |p| match glyphless(p) {
-            Ok(None) => draw::draw(&p.screen()).map_err(|e| format!("{}: {e}", p.name())),
-            Ok(Some(why)) => Err(format!("{}: not recorded: {why}", p.name())),
-            Err(e) => Err(format!("{}: {e}", p.name())),
-        },
-    );
+    let drawn = each(&wanted, |p| match glyphless(p) {
+        Ok(None) => draw::draw(&p.screen()).map_err(|e| format!("{}: {e}", p.name())),
+        Ok(Some(why)) => Err(format!("{}: not recorded: {why}", p.name())),
+        Err(e) => Err(format!("{}: {e}", p.name())),
+    });
     let path = baselines.join(FILE);
     if !path.exists() {
         write(&path, UNAPPROVED_HEAD.as_bytes())?;

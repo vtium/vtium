@@ -68,7 +68,7 @@ pub struct Lists {
     pub unapproved: Vec<String>,
 }
 
-fn read(path: &Path) -> Result<String, String> {
+pub(crate) fn read(path: &Path) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -132,8 +132,50 @@ pub struct Run<'a> {
     pub root: &'a Path,
 }
 
-fn rel(root: &Path, p: &Path) -> String {
+pub(crate) fn rel(root: &Path, p: &Path) -> String {
     p.strip_prefix(root).unwrap_or(p).display().to_string()
+}
+
+/// Clears the last run's drawings and differences before starting a new run.
+pub(crate) fn prepare(actual_dir: &Path, diff_dir: &Path) -> Result<(), String> {
+    for d in [actual_dir, diff_dir] {
+        if d.exists() {
+            fs::remove_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+    }
+    Ok(())
+}
+
+/// Draws independent cases in parallel. The reports and any errors stay in input order.
+pub(crate) fn each<C: Sync, T: Send>(cases: &[C], f: impl Fn(&C) -> T + Sync) -> Vec<T> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, cases.len().max(1));
+    let next = AtomicUsize::new(0);
+    let mut done: Vec<(usize, T)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                scope.spawn(|| {
+                    let mut mine = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(case) = cases.get(i) else {
+                            return mine;
+                        };
+                        mine.push((i, f(case)));
+                    }
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a tier 2 drawing thread"))
+            .collect()
+    });
+    done.sort_by_key(|(i, _)| *i);
+    done.into_iter().map(|(_, t)| t).collect()
 }
 
 impl Run<'_> {
@@ -195,20 +237,12 @@ impl Run<'_> {
     pub fn cases(&self) -> Result<Vec<CaseReport>, String> {
         let actual_dir = self.out.join("actual");
         let diff_dir = self.out.join("diff");
-        for d in [&actual_dir, &diff_dir] {
-            if d.exists() {
-                fs::remove_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-            }
-            fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
-        }
-        // Each screen draws and is judged on its own, so the screens are
-        // spread over the machine's cores; the reports keep the cases'
-        // order, and the first error in that order stops the run as it
-        // would on one thread.
-        let mut out = Vec::new();
-        for r in self.each_case(&actual_dir, &diff_dir) {
-            out.push(r?);
-        }
+        prepare(&actual_dir, &diff_dir)?;
+        let mut out = each(self.cases, |case| {
+            self.one_case(case, &actual_dir, &diff_dir)
+        })
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
         // the screens tier 2 owes, and baselines no screen draws
         let mut pending = self.pending.to_vec();
         pending.sort_by(|a, b| a.baseline.cmp(&b.baseline));
@@ -226,38 +260,6 @@ impl Run<'_> {
             }
         }
         Ok(out)
-    }
-
-    /// Draws and judges each case on up to as many threads as the machine
-    /// has cores, and returns the results in the cases' order.
-    fn each_case(&self, actual_dir: &Path, diff_dir: &Path) -> Vec<Result<CaseReport, String>> {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        let threads = std::thread::available_parallelism()
-            .map_or(1, usize::from)
-            .clamp(1, self.cases.len().max(1));
-        let next = AtomicUsize::new(0);
-        let mut done: Vec<(usize, Result<CaseReport, String>)> = std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..threads)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let mut mine = Vec::new();
-                        loop {
-                            let i = next.fetch_add(1, Ordering::Relaxed);
-                            let Some(case) = self.cases.get(i) else {
-                                return mine;
-                            };
-                            mine.push((i, self.one_case(case, actual_dir, diff_dir)));
-                        }
-                    })
-                })
-                .collect();
-            handles
-                .into_iter()
-                .flat_map(|h| h.join().expect("a tier 2 drawing thread"))
-                .collect()
-        });
-        done.sort_by_key(|(i, _)| *i);
-        done.into_iter().map(|(_, r)| r).collect()
     }
 
     /// Draws one case, writes its drawing, and judges it against its
