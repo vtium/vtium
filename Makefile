@@ -1388,6 +1388,7 @@ specimens: ## Draw the test card for each display profile into docs/specimens (R
 
 specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
+	cargo test --locked --release -p vtium-specimens --example spectrum -- --include-ignored
 
 specimens-fonts: specimens-cullet ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them, and Terminus's files from make font-files, which runs when neither has them
 	@(for f in $(filter ter-%,$(FONT_FILE_NAMES)); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(FONT_FILES)/$$f ] || exit 1; done) || $(FONT_FILES_TOOL) fetch $(FONT_FILES)

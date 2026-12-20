@@ -2,6 +2,8 @@
 
 ![A swinging glass gem beside the VTium name](preview.gif)
 
+See [Spectrum](spectrum/) for the multilingual edition and its standalone player.
+
 The two ANSI files show the same frame at 80×25 and 160×50. A SAUCE record names the grid. The [ANSI viewer](../../../docs/ansi-art.md) reads the CP437 half blocks and 24-bit colors. Run these commands from the root of the checkout.
 
 ```sh

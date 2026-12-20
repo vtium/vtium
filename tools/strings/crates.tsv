@@ -61,3 +61,4 @@ vtium-platform
 # the bounds table, whose text only the crate's README shows
 !vtium-platform/src/bounds.rs
 vtium-sandbox
+vtium-spectrum
