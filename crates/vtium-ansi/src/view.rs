@@ -9,50 +9,102 @@ use crate::{Options, Picture, words};
 use nix::sys::signal::{SigSet, Signal};
 use nix::sys::signalfd::SignalFd;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::fs::{Mode, OFlags, open};
 use rustix::termios::{tcgetpgrp, tcgetwinsize};
 use std::fs::File;
 use std::io::{self, Read, Write};
-use std::os::fd::AsFd;
+use std::time::Instant;
 use vtium_config_terminal::{
     query, raw,
     reply::{self, Reply},
 };
 
-// Even on one terminal the shell can open stdin read-only.
-struct Query<'a> {
-    reader: raw::Timed<'a>,
-    writer: &'a File,
+// An exit signal or interrupt key ends the view. Both ask and write_all
+// retry Interrupted, so pass cancellation through them as ConnectionAborted.
+struct Display<'a> {
+    tty: &'a File,
+    stop: Option<&'a SignalFd>,
+    until: Instant,
 }
 
-impl Read for Query<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.reader.read(buf)
+impl Display<'_> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "A stalled terminal must not keep the viewer in raw mode."
+    )]
+    fn ready(&self, interest: PollFlags) -> io::Result<bool> {
+        let left = self.until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Ok(false);
+        }
+        let timeout = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let tty = PollFd::new(self.tty, interest);
+        if let Some(stop) = self.stop {
+            let mut fds = [tty, PollFd::new(stop, PollFlags::IN)];
+            let n = poll(&mut fds, Some(&timeout))?;
+            if !fds[1].revents().is_empty() {
+                stop.read_signal()?;
+                return Err(io::ErrorKind::ConnectionAborted.into());
+            }
+            Ok(n != 0)
+        } else {
+            Ok(poll(&mut [tty], Some(&timeout))? != 0)
+        }
     }
 }
-impl Write for Query<'_> {
+
+impl Read for Display<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.ready(PollFlags::IN)? {
+            match self.tty.read(buf) {
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(n) if buf[..n].iter().any(|b| matches!(b, 3 | 0x1c)) => {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => continue,
+                result => return result,
+            }
+        }
+        Ok(0)
+    }
+}
+
+impl Write for Display<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.writer.write(buf)
+        loop {
+            match self.tty.write(buf) {
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
+                    if !self.ready(PollFlags::OUT)? {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                }
+                result => return result,
+            }
+        }
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.writer.flush()
+        Ok(())
     }
 }
 
-fn original_font(tty: &File, writer: &File) -> io::Result<Option<String>> {
-    let deadline = raw::deadline();
-    let mut timed = Query {
-        reader: raw::Timed::new(tty.as_fd(), deadline),
-        writer,
-    };
-    let id = raw::ask(&mut timed, query::XTVERSION, deadline)?;
+fn probe(display: &mut Display<'_>) -> io::Result<(bool, Option<String>)> {
+    let deadline = display.until;
+    let queries = [query::XTVERSION, query::SCREEN_MODES].concat();
+    let id = raw::ask(display, &queries, deadline)?;
+    // Mode 1049 clears the alternate screen even when it is already active.
+    // Terminals without mode reports retain the usual main-screen default.
+    if id.modes.iter().any(|m| matches!(m, (1049, 1 | 3))) {
+        return Err(io::Error::other(words::ALTERNATE));
+    }
+    let visible = !id.modes.iter().any(|m| matches!(m, (25, 2 | 4)));
     if !id.version().is_some_and(reply::is_vtium) || id.attributes.is_none() {
-        return Ok(None);
+        return Ok((visible, None));
     }
-    let answer = raw::ask(&mut timed, b"\x1b]50;?\x1b\\", deadline)?;
+    let answer = raw::ask(display, b"\x1b]50;?\x1b\\", deadline)?;
     if answer.attributes.is_none() {
-        return Ok(None);
+        return Ok((visible, None));
     }
-    Ok(answer.replies.into_iter().find_map(|r| match r {
+    let font = answer.replies.into_iter().find_map(|r| match r {
         Reply::Font(name)
             if !name.is_empty()
                 && !name.contains(char::is_control)
@@ -62,21 +114,32 @@ fn original_font(tty: &File, writer: &File) -> io::Result<Option<String>> {
             Some(name)
         }
         _ => None,
-    }))
+    });
+    Ok((visible, font))
 }
 
 struct View<'a> {
-    tty: &'a File,
-    input: &'a File,
+    display: Display<'a>,
+    visible: bool,
+    restored: &'a mut io::Result<()>,
     original: Option<String>,
 }
 
 impl Drop for View<'_> {
     fn drop(&mut self) {
+        // Give cleanup one bounded chance even after an interrupt.
+        self.display.stop = None;
+        self.display.until = raw::deadline();
+        let mut restore = String::new();
         if let Some(name) = &self.original {
-            let _ = write!(self.tty, "\x1b]50;{name}\x1b\\");
+            restore = format!("\x1b]50;{name}\x1b\\");
         }
-        let _ = self.tty.write_all(b"\x1b[0m\x1b[?25h\x1b[?1049l");
+        restore.push_str("\x1b[0m");
+        if self.visible {
+            restore.push_str("\x1b[?25h");
+        }
+        restore.push_str("\x1b[?1049l");
+        *self.restored = self.display.write_all(restore.as_bytes());
     }
 }
 
@@ -154,29 +217,33 @@ fn key(tty: &mut &File, signals: &SignalFd) -> io::Result<Key> {
 
 impl View<'_> {
     fn show(&mut self, picture: &Picture, opts: &Options, signals: &SignalFd) -> io::Result<Key> {
+        self.display.until = raw::deadline();
         if self.original.is_some() {
             let name = opts
                 .font
                 .as_deref()
                 .or_else(|| picture.sauce.as_ref()?.font_set())
                 .unwrap_or("ansi-ibm-vga-9x16");
-            write!(self.tty, "\x1b]50;{name}\x1b\\")?;
+            write!(self.display, "\x1b]50;{name}\x1b\\")?;
         }
         let (mut left, mut top) = (0usize, 0usize);
-        let mut out = io::BufWriter::new(self.tty);
+        let mut row = Vec::new();
         loop {
-            let size = tcgetwinsize(self.tty)?;
+            let size = tcgetwinsize(self.display.tty)?;
             let cols = usize::from(size.ws_col).max(1);
             let rows = usize::from(size.ws_row).max(1);
             left = left.min(picture.width().saturating_sub(cols));
             top = top.min(picture.height().saturating_sub(rows));
-            out.write_all(b"\x1b[0;48;2;0;0;0m\x1b[2J\x1b[0m")?;
+            self.display.until = raw::deadline();
+            self.display
+                .write_all(b"\x1b[0;48;2;0;0;0m\x1b[2J\x1b[0m")?;
             for y in 0..rows.min(picture.height() - top) {
-                write!(out, "\x1b[{};1H", y + 1)?;
-                picture.row(&mut out, top + y, left, cols)?;
+                row.clear();
+                write!(row, "\x1b[{};1H", y + 1)?;
+                picture.row(&mut row, top + y, left, cols)?;
+                self.display.write_all(&row)?;
             }
-            out.flush()?;
-            match key(&mut self.input, signals)? {
+            match key(&mut self.display.tty, signals)? {
                 Key::Left => left = left.saturating_sub(1),
                 Key::Right => left += 1,
                 Key::Up => top = top.saturating_sub(1),
@@ -198,15 +265,39 @@ impl View<'_> {
 pub fn run(opts: &Options) -> io::Result<()> {
     let stdin = io::stdin();
     let stdout = io::stdout();
+    let foreground = tcgetpgrp(&stdin);
     if !rustix::termios::isatty(&stdout)
         || !rustix::termios::isatty(&stdin)
         || rustix::fs::fstat(&stdout)?.st_rdev != rustix::fs::fstat(&stdin)?.st_rdev
-        || tcgetpgrp(&stdin).is_ok_and(|g| g != rustix::process::getpgrp())
+        || foreground.is_ok_and(|g| g != rustix::process::getpgrp())
     {
         return Err(io::Error::other(words::TERMINAL));
     }
-    let tty = File::from(stdin.as_fd().try_clone_to_owned()?);
-    let output = File::from(stdout.as_fd().try_clone_to_owned()?);
+    // A duplicate would share O_NONBLOCK with the shell. A pty can
+    // also be open without being the process's controlling terminal.
+    let path = if foreground.is_ok() {
+        "/dev/tty"
+    } else {
+        "/proc/self/fd/1"
+    };
+    let tty = File::from(open(
+        path,
+        OFlags::RDWR | OFlags::NONBLOCK | OFlags::NOCTTY | OFlags::CLOEXEC,
+        Mode::empty(),
+    )?);
+    let mut restored = Ok(());
+    let shown = play(opts, &tty, &mut restored);
+    // Always restore input before reporting a failure. A redirected
+    // diagnostic can block or fail too.
+    restored.map_err(|e| io::Error::new(e.kind(), words::cannot_restore(&e)))?;
+    match shown {
+        Ok(picture) => opts.describe(&picture),
+        Err(e) if e.kind() == io::ErrorKind::ConnectionAborted => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+fn play(opts: &Options, tty: &File, restored: &mut io::Result<()>) -> io::Result<Picture> {
     let load = |i: usize| {
         let path = &opts.files[i];
         opts.read(path)
@@ -214,7 +305,7 @@ pub fn run(opts: &Options) -> io::Result<()> {
     };
     let mut index = 0;
     let mut picture = load(index)?;
-    let _raw = raw::Raw::new(&tty)?;
+    let _raw = raw::Raw::new(tty)?;
     let mut mask = SigSet::empty();
     for s in [
         Signal::SIGINT,
@@ -222,34 +313,37 @@ pub fn run(opts: &Options) -> io::Result<()> {
         Signal::SIGHUP,
         Signal::SIGQUIT,
         Signal::SIGTSTP,
-        Signal::SIGWINCH,
     ] {
         mask.add(s);
     }
+    // A resize can wait for the key loop. Exit signals also wake a
+    // stalled writer or a query waiting for a reply.
+    let stop = SignalFd::new(&mask)?;
+    mask.add(Signal::SIGWINCH);
     mask.thread_block()?;
     let signals = SignalFd::new(&mask)?;
-    let original = original_font(&tty, &output)?;
-    let mut view = View {
-        tty: &output,
-        input: &tty,
-        original,
+    let mut display = Display {
+        tty,
+        stop: Some(&stop),
+        until: raw::deadline(),
     };
-    view.tty.write_all(b"\x1b[?1049h\x1b[?25l")?;
+    let (visible, original) = probe(&mut display)?;
+    let mut view = View {
+        display,
+        visible,
+        original,
+        restored,
+    };
+    view.display.until = raw::deadline();
+    view.display.write_all(b"\x1b[?1049h")?;
+    if visible {
+        view.display.write_all(b"\x1b[?25l")?;
+    }
     loop {
-        if !rustix::termios::isatty(io::stderr()) {
-            opts.describe(&picture);
-        }
         match view.show(&picture, opts, &signals)? {
             Key::Next if index + 1 < opts.files.len() => index += 1,
             Key::Previous if index > 0 => index -= 1,
-            Key::Exit => {
-                drop(view);
-                drop(_raw);
-                if rustix::termios::isatty(io::stderr()) {
-                    opts.describe(&picture);
-                }
-                return Ok(());
-            }
+            Key::Exit => return Ok(picture),
             _ => continue,
         }
         drop(picture);

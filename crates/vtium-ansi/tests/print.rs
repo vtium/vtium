@@ -190,3 +190,8 @@ fn shades_then_a_blinking_block() {
         "\x1b[0;38;2;255;85;85;48;2;0;0;170m░▒▓\x1b[0;5;38;2;255;85;85;48;2;0;0;170m█\x1b[0m\r\n"
     );
 }
+
+#[test]
+fn unsupported_escapes_consume_intermediate_bytes_and_the_final_byte() {
+    rows(b"A\x1b(BZ\x1b$(BY", "3", &["AZY"]);
+}

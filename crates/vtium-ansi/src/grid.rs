@@ -60,9 +60,10 @@ impl Grid {
         true
     }
 
-    fn extend(&mut self) -> bool {
+    // Check the whole erase before exposing any new rows.
+    fn extend(&mut self, erased_rows: usize) -> bool {
         let n = (self.y + 1).saturating_sub(self.lines.len());
-        if !self.charge(n * self.width) {
+        if !self.charge((n + erased_rows) * self.width) {
             return false;
         }
         while self.lines.len() <= self.y {
@@ -72,7 +73,7 @@ impl Grid {
     }
 
     fn write(&mut self, byte: u8) {
-        if !self.extend() {
+        if !self.extend(0) {
             return;
         }
         self.lines[self.y][self.x] = Cell {
@@ -98,16 +99,13 @@ impl Grid {
             self.y = 0;
             return;
         }
-        if !self.extend() {
-            return;
-        }
         let first = if display && mode == 1 { 0 } else { self.y };
         let last = if display && mode == 0 {
-            self.lines.len() - 1
+            self.lines.len().saturating_sub(1).max(self.y)
         } else {
             self.y
         };
-        if !self.charge((last - first + 1) * self.width) {
+        if !self.extend(last - first + 1) {
             return;
         }
         let blank = Cell {
@@ -162,6 +160,18 @@ impl Grid {
                     }
                 }
                 return &[];
+            }
+            0x20..=0x2f => {
+                self.dropped += 1;
+                let mut tail = rest;
+                while let Some((&b, next)) = tail.split_first() {
+                    match b {
+                        0x20..=0x2f => tail = next,
+                        0x30..=0x7e => return next,
+                        _ => break,
+                    }
+                }
+                return tail;
             }
             _ => {
                 self.dropped += 1;
@@ -239,6 +249,16 @@ impl Grid {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_erase_that_exceeds_the_budget_preserves_the_picture_height() {
+        let mut grid = super::Grid::new(4, false);
+        grid.budget = 12;
+        grid.play(b"A\x1b[3;1H\x1b[1J");
+        assert!(grid.truncated);
+        assert_eq!(grid.lines.len(), 1);
+        assert_eq!(grid.lines[0][0].byte, b'A');
+    }
+
     #[test]
     fn stop_before_erasing_a_row_past_the_work_limit() {
         let mut grid = super::Grid::new(4, false);
