@@ -1722,6 +1722,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-ansi"
+version = "0.1.0-alpha.17"
+dependencies = [
+ "nix",
+ "rustix",
+ "tempfile",
+ "vtium-config-terminal",
+ "vtium-term",
+]
+
+[[package]]
 name = "vtium-broker-protocol"
 version = "0.1.0-alpha.17"
 dependencies = [
