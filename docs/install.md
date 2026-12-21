@@ -79,7 +79,7 @@ The packages install these files:
 | `/usr/bin/vtium-clipboard` and `/usr/bin/vticlip` | the clipboard tool. `vtium-clipboard copy` copies text from a file or a pipe to vtium's clipboard through OSC 52, and `vticlip` is a short name for it. |
 | `/usr/bin/vtium-image` | the image helper, in a build with `images`. It reads an image that a program names by its file. |
 | `/usr/lib/sysusers.d/vtium-image.conf` | the image helper's account, in a build with `images` |
-| `/usr/lib/sysusers.d/vtium-split.conf` | the accounts `vtium` and `vtium-session`, in a build with `split`. vtium's drawing process runs as `vtium`, and nothing runs as `vtium-session` yet. |
+| `/usr/lib/sysusers.d/vtium-split.conf` | the accounts `vtium` and `vtium-session`, in a build with `split`. The drawing process runs as `vtium`. With `session-processes`, each console's session process runs as `vtium-session`. |
 | `/usr/bin/vtium-gallery` | the image gallery tool, in a build with `images`. It shows PNG images as a grid of thumbnails. |
 | `/etc/vtium/vtium.conf.example` | the example configuration. It lists every key at its default, commented out. Then it lists the display groups and rules that vtium runs with when there is no configuration. |
 | `/usr/share/vtium/` | vtium's own data. `fonts/` holds the font files of Terminus, Cullet Mono and GNU Unifont, `palettes/` the color schemes, and `looks/` the preset vtlooks. `pointers.svg` holds vtium's pointer pictures. vtium uses these fonts, color schemes and pointer pictures from the first start. See [Choosing what vtium may use](#choosing-what-vtium-may-use) for details. |

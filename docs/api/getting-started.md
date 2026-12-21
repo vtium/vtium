@@ -9,7 +9,7 @@ The library project is called libvtium. The Rust crate to use today is `vtium-te
 Run this example from the workspace root. It overwrites a progress message with a carriage return and prints the first two rows of the final screen.
 
 ```sh
-printf 'Loading\rDone\033[K\r\nReady' | cargo run -q -p vtium-term --example headless | head -n 2
+printf 'Loading\rDone\033[K\r\nReady' | cargo run -q -p vtium-term --example headless | sed -n '1,2p'
 ```
 
 ```text
@@ -63,7 +63,7 @@ assert_eq!(text(screen.line(1).unwrap()), "world");
 assert_eq!(screen.cursor(), (5, 1));
 ```
 
-`Terminal::input` returns how many bytes it took. It takes fewer than all of them only in a few cases, such as at the end of a synchronized update, and its reference lists them. A host feeds the bytes it did not take in its next call.
+`Terminal::input` returns the number of bytes the engine consumed. The host keeps any remaining bytes for the next call. To find out why the engine stopped, the host can use `Terminal::input_step` instead. See [Handle a pause inside a read](#handle-a-pause-inside-a-read).
 
 ## Read the replies
 
