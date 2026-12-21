@@ -126,3 +126,4 @@ _Process, harness and contributions - how vtium is built, tested and judged_
 | [ADR-1527](./project/ADR-1527-the-fedora-packager-confines-console-login-with-selinux.md) | The Fedora packager confines console login with SELinux | accepted |
 | [ADR-1528](./project/ADR-1528-the-tumbleweed-console-rpm-builds-and-tests-its-own-selinux-module.md) | The Tumbleweed console RPM builds and tests its own SELinux module | accepted |
 | [ADR-1529](./project/ADR-1529-the-documentation-menu-groups-pages-by-subject-and-keeps-their-addresses.md) | The documentation menu groups pages by subject and keeps their addresses | accepted |
+| [ADR-1530](./project/ADR-1530-about-vtium-introduces-the-console-and-links-to-project-resources.md) | About VTium introduces the console and links to project resources | proposed |

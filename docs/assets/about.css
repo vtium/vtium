@@ -1,0 +1,41 @@
+/* About has one reading column between the header and footer. */
+.md-content {
+  max-width: 36rem;
+  margin-inline: auto;
+}
+.md-typeset h1 {
+  display: flex;
+  align-items: center;
+  gap: .65em;
+  font-size: 2.3em;
+  margin-bottom: .75em;
+}
+.md-typeset h1::before {
+  content: "";
+  width: 1.9em;
+  height: 1.9em;
+  background: url(logo/vtium-logo-on-light.svg) center / contain no-repeat;
+}
+[data-md-color-scheme="slate"] .md-typeset h1::before {
+  background-image: url(logo/vtium-logo-on-dark.svg);
+}
+.md-typeset p:has(.md-button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6em;
+  margin-top: 1.5em;
+}
+.md-typeset ul:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16em), 1fr));
+  list-style: none;
+  margin: 0 0 1.5em;
+  column-gap: 1em;
+}
+.md-typeset ul:not([hidden]) li {
+  margin: 0;
+}
+.md-typeset li a {
+  display: inline-block;
+  padding-block: .45em;
+}

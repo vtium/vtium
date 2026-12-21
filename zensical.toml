@@ -17,25 +17,12 @@ site_dir = "target/site"
 # Group tasks and their references by subject (ADR-1529). Keep page URLs
 # independent of the menu, including links into the generated references.
 nav = [
-  { "About VTium" = [
-      "index.md",
-      { "Try VTium in your browser" = "try-in-browser.md" },
-      { "Screenshots" = "showcase/README.md" },
-      { "Why VTium" = "why-vtium.md" },
-      { "VTium in depth" = "vtium-in-depth.md" },
-      { "Where to find VTium" = "projects.md" },
-      { "Concepts" = [
-          "concepts/index.md",
-          { "What VTium is" = "concepts/what-vtium-is.md" },
-          { "How VTium works" = "concepts/how-vtium-works.md" },
-          { "The suite" = "concepts/suite.md" },
-          { "Using VTium" = "concepts/using-vtium.md" },
-          { "What VTium leaves to other tools" = "concepts/what-vtium-does-not-do.md" },
-      ] },
-  ] },
+  { "About VTium" = "index.md" },
   { "Install" = [
       { "Installation" = "install.md" },
       { "Downloads" = "https://packages.vtium.org/" },
+      { "Try VTium in your browser" = "try-in-browser.md" },
+      { "Where to find VTium" = "projects.md" },
       { "Hardware requirements" = "home/where-it-runs.md" },
       { "Try VTium on one VT" = "tutorial-try-vtium.md" },
       { "Set up an Arch desktop" = "express-setup.md" },
@@ -79,6 +66,8 @@ nav = [
   ] },
   { "Features" = [
       { "Overview" = "features.md" },
+      { "Screenshots" = ["showcase/README.md"] },
+      { "Why VTium" = "why-vtium.md" },
       { "Fonts and writing systems" = "home/text.md" },
       { "How fonts are rendered" = "concepts/fonts.md" },
       { "Display samples" = ["specimens/README.md"] },
@@ -88,6 +77,15 @@ nav = [
       { "View ANSI art" = "ansi-art.md" },
       { "Links, clipboard, and panes" = "home/leaves-to-other-tools.md" },
       { "On-screen display and notices" = "concepts/osd-and-notices.md" },
+      { "Concepts" = [
+          "concepts/index.md",
+          { "VTium in depth" = "vtium-in-depth.md" },
+          { "What VTium is" = "concepts/what-vtium-is.md" },
+          { "How VTium works" = "concepts/how-vtium-works.md" },
+          { "The suite" = "concepts/suite.md" },
+          { "Using VTium" = "concepts/using-vtium.md" },
+          { "What VTium leaves to other tools" = "concepts/what-vtium-does-not-do.md" },
+      ] },
   ] },
   { "Terminal API" = [
       { "Overview" = "home/language.md" },
@@ -205,12 +203,8 @@ scheme = "slate"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
-# The social card: the preview image a chat program or a social network
-# shows for a link to any page of the site. It is the home page's hero, the
-# capture of vtium drawing a shell session that make showcase makes, so it
-# never drifts from what the home page shows. width and height are the
-# PNG's own, and alt is the hero's alt text in docs/index.md. tools/site's
-# test of the built site fails when any of the three no longer matches.
+# Link previews use the shell session in Why VTium. The site test checks
+# the dimensions against the PNG and the alt text against that page.
 [project.extra.social_image]
 path = "showcase/hero.png"
 width = 1920
