@@ -42,6 +42,12 @@ considered:
   - operator: aaronsb
     said: "each package repo can be independent in vendoring too (obviously, relating upstream to vtium repos)"
     via: Alpha 18 delivery, 2026-12-20
+  - operator: aaronsb
+    said: "I think focusing on alpine linux rather than postmarketos"
+    via: Alpha 18 packaging discussion, 2026-12-20
+  - operator: aaronsb
+    said: "if the alpine distro format and structure differs significantly than other linux distros, we could carve out the repo but defer that work until later."
+    via: Alpha 18 packaging discussion, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -118,6 +124,12 @@ Each distribution, architecture, upstream version, and revision together identif
 The project's release notes distinguish two ways to get binaries. A download supplies the console and its matching terminfo package for manual installation. A subscription to a signed repository under `packages.vtium.org` also delivers updates. Either route can become available before the other. For each route list the target, architecture, package revision, and instructions once a clean client has obtained and installed that revision from the advertised location. Leave unpublished builds, local rehearsals, and terminfo alone off the list of available consoles. The project can add a route after the upstream release.
 
 The packaging repositories supply the binaries. Submission to a distribution archive is outside this release. A source recipe remains available separately.
+
+### D6. Reserve the APK repository for Alpine Linux
+
+The project reserves `vtium/vtium-apk` for Alpine Linux and defers the builder and guest until after alpha 18. [Alpine uses musl, apk, and OpenRC](https://alpinelinux.org/about/). The packager needs an Alpine build against musl, a signed APK repository, and a guest that checks login and getty recovery under OpenRC. The systemd guest in D3 cannot exercise those service scripts.
+
+Each packaging repository can add ARM builds independently. ADR-1512 D8 still requires a guest or real hardware to check aarch64 packages. Reserving a repository adds no architecture to the release list.
 
 ## Consequences and alternatives
 
