@@ -39,6 +39,8 @@ pub struct Answers {
     pub replies: Vec<Reply>,
     /// DA1's parameters, or `None` when DA1's reply did not come.
     pub attributes: Option<Vec<u16>>,
+    /// DEC private mode numbers and statuses in reply order.
+    pub modes: Vec<(u16, u8)>,
     /// The capabilities XTGETTCAP's replies say the terminal has.
     pub capabilities: Vec<String>,
 }
@@ -81,6 +83,7 @@ pub fn ask(
                     answers.attributes = Some(params);
                     return Ok(answers);
                 }
+                Heard::Mode(number, status) => answers.modes.push((number, status)),
                 Heard::Reply(r) => answers.replies.push(r),
                 Heard::Capabilities(names) => answers.capabilities.extend(names),
             }
