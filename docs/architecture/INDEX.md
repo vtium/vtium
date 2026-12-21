@@ -123,3 +123,4 @@ _Process, harness and contributions - how vtium is built, tested and judged_
 | [ADR-1524](./project/ADR-1524-each-package-manager-verifies-the-signed-packages-or-index-before-installation.md) | Each package manager verifies the signed packages or index before installation | proposed |
 | [ADR-1525](./project/ADR-1525-the-rust-libraries-share-a-workspace-and-external-clients-select-a-revision.md) | The Rust libraries share a workspace and external clients select a revision | proposed |
 | [ADR-1526](./project/ADR-1526-the-optional-ansi-showcase-uses-original-art-and-precomputed-frames.md) | The optional ANSI showcase uses original art and precomputed frames | proposed |
+| [ADR-1527](./project/ADR-1527-the-fedora-packager-confines-console-login-with-selinux.md) | The Fedora packager confines console login with SELinux | proposed |
