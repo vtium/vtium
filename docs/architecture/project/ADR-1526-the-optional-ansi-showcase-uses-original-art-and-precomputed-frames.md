@@ -97,7 +97,7 @@ Play the four pages once on the alternate screen. Stop on a key or when the grid
 
 ## Gaps
 
-The static banner and the standalone player already work. The command needs a way to display the same frames while preserving the terminal and the existing output to pipes.
+Before D6, the standalone player displayed Spectrum and the About command printed only the static banner. About now plays Spectrum on a suitable vtium console and keeps the same plain text when the output goes to a pipe.
 
 ## Consequences
 
