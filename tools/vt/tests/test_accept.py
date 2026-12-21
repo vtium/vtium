@@ -3074,11 +3074,12 @@ class Skips(Case):
         self.assertIn("- no: 0, 0 of them regressions", text)
 
 
-def reflow_run(columns=None, switch=True):
+def reflow_run(*widths, switch=True):
     """Run 79-reflow on an 80×25 review terminal. A successful OSC 50
     switch changes the font name immediately. The font helper can report
-    the new cell later, so change the grid to COLUMNS on the next cursor
-    query. Leave it alone when the cell has the same width."""
+    the new cell later. Apply one width per cursor query after the
+    switch, then leave the grid at its last width."""
+    widths = iter(widths)
     page = os.path.join(SECTIONS, "79-reflow.sh")
     pid, fd = pty.fork()
     if pid == 0:
@@ -3105,9 +3106,9 @@ def reflow_run(columns=None, switch=True):
                 break
             answered += m.end()
             if m.group(0) == b"\x1b[6n":
-                if switched and columns is not None:
+                columns = next(widths, None) if switched else None
+                if columns is not None:
                     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, columns, 0, 0))
-                    columns = None
                 os.write(fd, b"\x1b[10;1R")
             elif m.group(1) == b"?":
                 os.write(fd, b"\x1b]50;" + font.encode() + b"\x07")
@@ -3122,12 +3123,17 @@ class Reflow(Case):
     """The reflow page, 79-reflow, which switches the font set itself."""
 
     def test_the_page_waits_for_the_grid_the_new_font_set_gives(self):
-        status, seen = reflow_run(columns=40)
+        status, seen = reflow_run(40)
         self.assertEqual(status, 0, seen[-600:])
         self.assertIn(b"The grid went from 80 by 25 to 40 by 25 characters.", seen)
 
+    def test_a_wider_fallback_grid_can_give_way_to_a_narrower_grid(self):
+        status, seen = reflow_run(120, 60)
+        self.assertEqual(status, 0, seen[-600:])
+        self.assertIn(b"The grid went from 80 by 25 to 60 by 25 characters.", seen)
+
     def test_a_wider_grid_cannot_show_the_cut_end_of_each_line(self):
-        status, seen = reflow_run(columns=100)
+        status, seen = reflow_run(100)
         self.assertEqual(status, 77, seen[-600:])
         self.assertIn(b"100 columns", seen)
 
