@@ -18,6 +18,9 @@ considered:
   - operator: aaronsb
     said: "I agree with your order. I like the spectrum animation and we can get that completed."
     via: Alpha 18 priorities, Tumbleweed first, 2026-12-21
+  - operator: aaronsb
+    said: "1. yes 2. yes 3. yes. let's also ensure we have branch protection enabeld"
+    via: 21 December 2026. Item 1 approves the Tumbleweed sys_admin rule for the draft RPM and enforcing guest tests, with no worker capabilities.
 status: proposed
 date: 2026-12-21
 deciders:
@@ -45,13 +48,17 @@ The Tumbleweed service runs in its own domain. The administrative command and th
 
 ### D2. Check the direct console on a rolling release
 
+For the draft RPM and disposable guests, allow the console domain to use the broker’s existing `sys_admin` capability as in ADR-1527 D2. The permission covers the domain and operations beyond DRM. A compromised broker could use it outside display control. Keep enforcement on and preserve the worker restrictions. Review the trial separately before publication.
+
 Check the installed policy and device handoff on the pinned image. Record the capabilities available to the broker separately from those of the workers. Check that drawing and session workers have no permitted, effective or bounding capabilities and cannot gain privileges on execution.
 
 Apply ADR-1527 D3 to the Tumbleweed pair. Check login, switching between two active consoles, upgrade while a session runs, refusal to remove an active console and recovery after removal. When the pinned image changes, repeat the checks before offering the new target.
 
-## Gaps
+## Guest evidence
 
 The Tumbleweed snapshot from 19 December 2026 permits its kmscon domain to use `sys_admin` and `sys_tty_config`. The first console trial omits `sys_admin` in the vtium domain. A login succeeds and the workers have empty capability sets. On repeated boots, the audit log records denials and the kernel reports no DRM master after a switch. A successful shell alone leaves the display handoff unproven.
+
+With the broker permission, the guest passes installation, login, live upgrade, refusal to erase an active console and recovery to getty. Three more boots confirm that each of the six brokers takes DRM master in turn. This evidence covers direct mode with CPU rendering and two revisions of the same upstream release. Seat mode, physical GPUs and upgrades between upstream versions remain open.
 
 ## Consequences
 
