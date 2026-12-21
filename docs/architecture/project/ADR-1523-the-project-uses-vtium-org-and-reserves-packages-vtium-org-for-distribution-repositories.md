@@ -15,6 +15,7 @@ basis:
   - precedent: ADR-1502
   - precedent: ADR-1508
   - evidence: "At a5bee396b the Docs workflow builds the pages and the Rust reference together. docs/try-in-browser.md points to a separate project on the same origin."
+  - evidence: In two private HTTPS tests, pacman 7.1 accepted the signed packages through opaque final paths but failed to retrieve signatures when the final paths ended in package names.
 agent:
   name: Codex
   model: GPT-6
@@ -85,7 +86,9 @@ For subscriptions, `packages.vtium.org` serves small signed indexes and HTTP red
 
 The packager checks each uploaded file against the approved digest before adding its route. Test the redirects with the native client, including any detached signatures. The client must still enforce ADR-1524. Offer only direct downloads for a target whose client cannot follow the redirects. A proxy would put every downloaded byte on the project's hosting bill.
 
-In a private HTTPS trial, APT followed two redirects and installed both packages. Pacman 7.1 appended `.sig` to the final URL's query and failed to fetch the signature. The trial passed with an external downloader, which changes downloads for every repository. Keep the default client as the test for a public subscription.
+In a private HTTPS trial, APT followed two redirects and installed both packages. With pacman 7.1 the final path mattered. When that path ended in the package name, the client appended `.sig` to the query and failed to fetch the signature. When the final path used an opaque identifier and the query carried the filename, the client fetched each signature through the original host. Both packages installed with signature checks required.
+
+The second trial reproduced the form of a GitHub release redirect observed on 21 December 2026. GitHub can change that form. Test the actual release URLs with the default client before offering a subscription. An external downloader would change downloads for every repository on the machine.
 
 ### D6. Separate site deployment from artifact publication
 

@@ -13,6 +13,10 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "1. yes 2. yes 3. yes. let's also ensure we have branch protection enabeld"
+    via: 21 December 2026. Items 2 and 3 cover separate offline signing keys per package family and immutable releases on the three packaging repositories.
 status: proposed
 date: 2026-12-20
 deciders:
@@ -34,7 +38,7 @@ A project download, a project package repository, and a distribution archive hav
 
 ### D1. Verify the inputs and keep the tested bytes
 
-The builder records the upstream release, recipe revision, target, and approved package digests as proposed in ADR-1522. An isolated signer verifies the input list and signs only that set. Test keys are disposable. The release authority controls separate production keys outside pull request jobs. The project publishes full fingerprints through a second authenticated channel before asking a user to install a key.
+The builder records the upstream release, recipe revision, target, and approved package digests as proposed in ADR-1522. An isolated signer verifies the input list and signs only that set. Test keys are disposable. The maintainer controls a separate offline OpenPGP signing key for each family. Arch has one, Debian and Ubuntu share one, and Fedora and openSUSE share one. Each packaging repository pins only its own public keyring in a reviewed commit. Keep private keys and revocation certificates off the runners. The project publishes full fingerprints through a second authenticated channel before asking a user to install a key.
 
 ### D2. Use each client's verification model
 
@@ -50,7 +54,9 @@ A detached signature leaves a package unchanged. An embedded RPM signature chang
 
 A new revision gets a new immutable path. A publisher rejects a changed digest under an existing revision. The publisher updates the current index only after a clean client accepts the snapshot and rejects a wrong key or altered content. Keep the previous packages available to clients with older indexes. APT needs a scheduled refresh before metadata expires even when the package set stays the same.
 
-A production rollout needs an owner for revocation, a tested key rotation, a recovery procedure, and a decision on who authorizes each release. An archive maintained by a distribution follows that distribution's review and signing process.
+The maintainer authorizes the tested digests and owns key rotation and revocation. Review drafts before publication. Enable immutable releases before the first public package release. Protect each project repository’s default branch from deletion and force pushes. These rules leave the existing review and CI requirements in place.
+
+If a key might be compromised, stop publication for that family. Identify affected revisions, publish a warning and the revocation through an independent authenticated channel, and remove trust in the affected key. Verify the replacement fingerprint independently of the old key. Rebuild from reviewed inputs, test the replacement in a clean client and issue a new revision. Rehearse recovery with disposable keys before the first public subscription. An archive maintained by a distribution follows that distribution's review and signing process.
 
 ### D4. Rehearse a planned APT key change
 
@@ -66,7 +72,7 @@ A key's expiry and an index's age are separate questions. Measure how the client
 
 ## Gaps
 
-The Arch and Debian trials use local repositories. They establish neither a public trust anchor nor automatic renewal. Fedora and openSUSE need separate installation and upgrade results. Ubuntu needs its own suite and kernel checks. The release hold includes all public indexes.
+Private repositories and disposable keys exercise the clients. Each family still needs a production public keyring, independent fingerprint distribution and a recovery rehearsal. APT also needs automatic renewal. Keep public indexes on hold until the client has verified the production packages and the update path.
 
 ## Consequences
 
