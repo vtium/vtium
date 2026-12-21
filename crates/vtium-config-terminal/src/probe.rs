@@ -33,11 +33,12 @@
 //! - ADR-1407 D4: the three levels, and color as a switch of its own.
 //! - ADR-1407 D5: when the probe runs, its two batches and its wait.
 
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::os::fd::{AsFd, BorrowedFd};
 use std::path::Path;
 use std::time::Duration;
 
+use rustix::fs::{Mode, OFlags, open};
 use rustix::termios::{isatty, tcgetpgrp};
 
 use crate::env::Env;
@@ -150,7 +151,10 @@ fn controlling(out: BorrowedFd<'_>, path: &Path) -> Option<File> {
     if !isatty(out) || !foreground(out) {
         return None;
     }
-    let tty = OpenOptions::new().read(true).write(true).open(path).ok()?;
+    // A stopped terminal can block even the first query. Give the probe
+    // its own nonblocking descriptor so the shell keeps its flags.
+    let flags = OFlags::RDWR | OFlags::NOCTTY | OFlags::CLOEXEC | OFlags::NONBLOCK;
+    let tty = File::from(open(path, flags, Mode::empty()).ok()?);
     foreground(tty.as_fd()).then_some(tty)
 }
 
