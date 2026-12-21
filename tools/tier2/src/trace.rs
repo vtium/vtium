@@ -167,6 +167,8 @@ impl Known {
                 let heads = text
                     .lines()
                     .filter_map(|l| l.strip_prefix("### "))
+                    // Decision headings use both `D1: Title` and `D1. Title`.
+                    .map(|l| l.split_once(". ").map_or(l, |(head, _)| head))
                     .filter_map(|l| l.split(':').next())
                     .filter(|d| d.starts_with('D') && d[1..].parse::<u32>().is_ok())
                     .map(str::to_owned)
@@ -268,7 +270,13 @@ mod tests {
     #[test]
     fn an_id_names_a_row_of_adr_1000_or_a_numbered_decision() {
         let known = Known::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")).unwrap();
-        for id in ["sgr.strike", "DEC-1049", "ADR-1310 D10", "ADR-1004 D14"] {
+        for id in [
+            "sgr.strike",
+            "DEC-1049",
+            "ADR-1310 D10",
+            "ADR-1004 D14",
+            "ADR-1011 D1",
+        ] {
             assert_eq!(known.refuses(id), None, "{id}");
         }
         for (id, why) in [

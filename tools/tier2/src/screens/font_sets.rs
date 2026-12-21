@@ -50,6 +50,16 @@ pub(super) const FONT_SET_CASES: &[Case] = &[
         ),
     },
     Case {
+        screen: Screen {
+            font: FontKind::Ink {
+                takes: &[Take::at(16)],
+                spacing: None,
+                fonts: InkFonts::AnsiVga,
+            },
+            ..Screen::new("ansi-ibm-vga-9x16", VGA_DESC, VGA, 39, 5)
+        },
+    },
+    Case {
         screen: PROPORTIONAL_SCREEN,
     },
     Case {
@@ -220,6 +230,23 @@ pub(super) const fn scripts(
         ..Screen::new(name, desc, bytes, cols, rows)
     }
 }
+
+/// Single and double lines cross in each combination. The viewer's VGA
+/// face repeats the eighth pixel in the ninth column of horizontal lines.
+///
+/// References:
+/// - ADR-1010 D8: the picture of VGA shades and line drawing.
+/// - ADR-1011 D1: the viewer's Classic font sets.
+const VGA: &[u8] = concat!(
+    "┌───┬───┐ ╔═══╦═══╗ ╒═══╤═══╕ ╓───╥───╖\r\n",
+    "│░░░│▒▒▒│ ║░░░║▒▒▒║ │░░░│▒▒▒│ ║░░░║▒▒▒║\r\n",
+    "├───┼───┤ ╠═══╬═══╣ ╞═══╪═══╡ ╟───╫───╢\r\n",
+    "│▓▓▓│███│ ║▓▓▓║███║ │▓▓▓│▐█▌│ ║▓▓▓║▀█▄║\r\n",
+    "└───┴───┘ ╚═══╩═══╝ ╘═══╧═══╛ ╙───╨───╜",
+)
+.as_bytes();
+
+const VGA_DESC: &str = "Px437 IBM VGA draws four boxes in 9×16 cells. The single and double lines join across every cell boundary. The three shades show progressively more dots of the foreground color.";
 
 /// The block fill screens' text, 40 by 5 cells: full blocks stacked
 /// three rows high beside text with accents and descenders, upper and
@@ -533,3 +560,22 @@ const FRIT_CJK_KR: &[u8] = concat!(
 .as_bytes();
 
 const FRIT_CJK_KR_DESC: &str = "The shipped font set cjk-kr at 32 pixels of text, with no line spacing, 48 by 6 cells: ten Han characters whose forms differ by region, 直 骨 刃 写 角 次 化 今 令 器, in Noto Sans CJK KR's Korean forms, then Korean in Hangul syllables, Hangul letters and Han, the start of Article 1 of the Universal Declaration of Human Rights in Korean, and Latin letters with descenders and accented capitals from Noto Sans Mono beside Hangul and Han on one baseline, each wide character across two cells, inside a box of light lines whose left side joins from row to row.";
+
+#[test]
+fn the_vga_screen_fits_every_cp437_shade_line_and_block() {
+    let screen = FONT_SET_CASES
+        .iter()
+        .map(|case| &case.screen)
+        .find(|s| s.name == "ansi-ibm-vga-9x16")
+        .expect("a screen for the viewer's VGA font set");
+    let sample = std::str::from_utf8(screen.bytes).expect("UTF-8");
+    assert_eq!(sample.lines().count(), screen.rows);
+    for line in sample.lines() {
+        assert_eq!(line.chars().count(), screen.cols);
+    }
+    // The three rows from B0 through DF contain the whole set.
+    let table = include_str!("../../../../crates/vtium-ansi/src/cp437.txt");
+    for ch in table.lines().skip(11).take(3).flat_map(str::chars) {
+        assert!(sample.contains(ch), "missing {ch}");
+    }
+}
