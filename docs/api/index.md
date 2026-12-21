@@ -10,6 +10,7 @@ Each crate's reference is generated from its doc comments by [rustdoc](https://d
 
 | Crate | What it does | Main types |
 |---|---|---|
+| [vtium-spectrum](https://vtium.github.io/vtium/api/vtium_spectrum/) | Draws a multilingual console card and exports ANSI pictures. | `Grid` |
 | [vtium-parse](https://vtium.github.io/vtium/api/vtium_parse/) | Reads the bytes a program writes and turns them into terminal actions, which it hands to a consumer. | `Parser`, `Consumer`, `Params` |
 | [vtium-term](https://vtium.github.io/vtium/api/vtium_term/) | Keeps the terminal's state: the screen, its lines and cells, the scrollback, the modes and the replies. It produces the frames a renderer reads. | `Terminal`, `Screen`, `Line`, `Cell`, `Frame` |
 | [vtium-render](https://vtium.github.io/vtium/api/vtium_render/) | Turns frames into pixels on the CPU, or on the GPU behind the `gpu` feature. | `Renderer`, `Target`, `Canvas` |

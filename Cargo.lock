@@ -2154,11 +2154,21 @@ dependencies = [
  "vtium-font-helper",
  "vtium-render",
  "vtium-settings",
+ "vtium-spectrum",
  "vtium-term",
  "vtium-testcases",
  "vtium-testfont",
  "vtium-tier2",
  "vtium-unapproved",
+]
+
+[[package]]
+name = "vtium-spectrum"
+version = "0.1.0-alpha.17"
+dependencies = [
+ "rustix",
+ "vtium-ansi",
+ "vtium-term",
 ]
 
 [[package]]
