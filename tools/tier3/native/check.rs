@@ -143,6 +143,60 @@ fn saved_look(lines: &[&str]) -> Result<usize, String> {
     Ok(start + SAVED.len())
 }
 
+fn shell_row(rows: &[&str], getty: bool) -> Result<usize, String> {
+    let vt = if getty {
+        "foreground tty1"
+    } else {
+        "foreground tty3"
+    };
+    if rows.first() != Some(&vt) {
+        return Err(format!("expected {vt}"));
+    }
+    position(rows, "tester login shell", |s| {
+        let fields = s.split_whitespace().collect::<Vec<_>>();
+        let ["tester", p, _, tty, "-bash"] = fields.as_slice() else {
+            return false;
+        };
+        let on_terminal = if getty {
+            *tty == "tty1"
+        } else {
+            tty.strip_prefix("pts/")
+                .is_some_and(|n| n.parse::<u32>().is_ok())
+        };
+        pid(p) && on_terminal
+    })
+}
+
+#[derive(PartialEq)]
+struct Login<'a> {
+    console: &'a str,
+    login: &'a str,
+    shell: &'a str,
+    tty: &'a str,
+}
+
+// Every console can have a login process. Follow the parent IDs from
+// the shell to login and from login to the console that owns tty3.
+fn login<'a>(rows: &[&'a str], user: usize) -> Result<Login<'a>, String> {
+    let fields = rows[user].split_whitespace().collect::<Vec<_>>();
+    let (shell, login, tty) = (fields[1], fields[2], fields[3]);
+    let row = position(rows, "tester login process", |s| {
+        matches!(s.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["root", p, _, _, "login", "--", "tester"] if *p == login && pid(p))
+    })?;
+    let console = rows[row].split_whitespace().nth(2).unwrap_or_default();
+    position(rows, "tty3 console for tester", |s| {
+        matches!(s.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["root", p, _, _, "/usr/bin/vtium", "--vt=tty3", ..] if *p == console && pid(p))
+    })?;
+    Ok(Login {
+        console,
+        login,
+        shell,
+        tty,
+    })
+}
+
 fn verify(
     os: &str,
     phase: &str,
@@ -170,6 +224,9 @@ fn verify(
     }
     if phase == "live" {
         expected.push("A18-UPGRADED");
+    }
+    if phase == "remove" {
+        expected.push("A18-REMOVED");
     }
     expected.push("A18-PASS");
     if text.contains("A18-FAIL")
@@ -203,26 +260,18 @@ fn verify(
             pair.transaction(os, phase, &lines[..at(&pair.upstream)?])
         }
         "remove" => {
-            let boot = &lines[id + 1..];
+            let end = at("A18-REMOVED")?;
+            if end + 1 != at("A18-PASS")? || end <= id {
+                return Err("missing final unit check".into());
+            }
+            let boot = &lines[id + 1..end];
             pair.transaction(os, phase, &boot[saved_look(boot)?..])
         }
         "live" | "login" | "getty" => {
             let ready = at("A18-READY")?;
             let shell = at("A18-SHELL")?;
             let rows = &lines[ready + 1..shell];
-            let user = position(rows, "tester login shell", |s| {
-                let fields = s.split_whitespace().collect::<Vec<_>>();
-                let ["tester", p, _, tty, "-bash"] = fields.as_slice() else {
-                    return false;
-                };
-                let on_terminal = if phase == "getty" {
-                    *tty == "tty1"
-                } else {
-                    tty.strip_prefix("pts/")
-                        .is_some_and(|n| n.parse::<u32>().is_ok())
-                };
-                pid(p) && on_terminal
-            })?;
+            let user = shell_row(rows, phase == "getty")?;
             if phase == "live" || (phase == "login" && run.ends_with("-upgrade")) {
                 if id >= ready {
                     return Err("missing guest identity before login".into());
@@ -244,17 +293,21 @@ fn verify(
                     return Err("wrong keyboard, terminal size, or saved look".into());
                 }
             }
-            if phase != "live" {
-                let unit = if phase == "getty" {
-                    "getty@tty1.service"
-                } else {
-                    "vtium@tty3.service"
-                };
-                position(&lines[..ready], unit, |s| {
-                    s.split_whitespace()
-                        .take(4)
-                        .eq([unit, "loaded", "active", "running"])
-                })?;
+            let unit = if phase == "getty" {
+                "getty@tty1.service"
+            } else {
+                "vtium@tty3.service"
+            };
+            position(&lines[..ready], unit, |s| {
+                s.split_whitespace()
+                    .take(4)
+                    .eq([unit, "loaded", "active", "running"])
+            })?;
+            if phase == "getty" {
+                return Ok(());
+            }
+            let session = login(rows, user)?;
+            if phase == "login" {
                 return Ok(());
             }
             let before = position(&lines, "before upgrade", |s| {
@@ -272,18 +325,16 @@ fn verify(
             if lines[keep + 1..upgraded] != SAVED {
                 return Err("saved look missing or changed after upgrade".into());
             }
-            let console = position(rows, "tty3 console", |s| {
-                matches!(s.split_whitespace().collect::<Vec<_>>().as_slice(),
-                    [_, p, _, _, "/usr/bin/vtium", "--vt=tty3", ..] if pid(p))
-            })?;
-            let process = |n: usize| rows[n].split_whitespace().nth(1).unwrap_or_default();
+            let next = &lines[upgraded + 1..after];
             let ids = format!(
                 "upgrade console={} shell={}",
-                process(console),
-                process(user)
+                session.console, session.shell
             );
-            if lines[before] != format!("before {ids}") || lines[after] != format!("after {ids}") {
-                return Err("shell or console changed during upgrade".into());
+            if session != login(next, shell_row(next, false)?)?
+                || lines[before] != format!("before {ids}")
+                || lines[after] != format!("after {ids}")
+            {
+                return Err("login, shell, or console changed during upgrade".into());
             }
             // A revision-only upgrade reports the same upstream version twice.
             let transaction = &lines[before + 1..keep];

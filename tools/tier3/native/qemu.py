@@ -82,7 +82,11 @@ def boot(phase, work, disk, guest):
                 shot("running")
                 vm.type("echo $$ > /tmp/after\n")
         wait("A18-PASS", 900 if seed else 90)
-        vm.wait_exit(40)
+        status = vm.wait_exit(40)
+        if status is None:
+            raise RuntimeError("QEMU did not exit within 40 seconds of A18-PASS")
+        if status != 0:
+            raise RuntimeError(f"QEMU exited with status {status} after A18-PASS")
     except Exception:
         if vm.proc.poll() is None:
             shot("failed")

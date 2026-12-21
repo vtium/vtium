@@ -17,6 +17,13 @@ if [[ $guest == upgrade && $phase != old && $phase != getty ]]; then
     sha256sum --check /var/tmp/saved-look
 fi
 if command -v cargo || command -v rustc || command -v cc; then false; fi
+snapshot() {
+    local active
+    active=$(cat /sys/class/tty/tty0/active)
+    echo "foreground $active"
+    test "$active" = "$vt"
+    ps -eo user,pid,ppid,tty,cmd
+}
 case "$phase" in
 install|old)
     sha256sum vtium*
@@ -51,6 +58,18 @@ CONF
     systemctl is-enabled vtium@tty3.service
     ;;
 live|login|getty)
+    vt=tty3
+    unit=vtium@tty3.service
+    if [ "$phase" = getty ]; then
+        vt=tty1
+        unit=getty@tty1.service
+    fi
+    for _ in {1..10}; do
+        if systemctl is-active "$unit"; then break; fi
+        sleep 1
+    done
+    systemctl is-active "$unit"
+    systemctl list-units "$unit"
     if [ "$phase" = live ]; then
         vtium --version
         expect_pair "$previous"
@@ -60,17 +79,13 @@ live|login|getty)
         expect_pair "$candidate"
         vtium check-config
         vtium console status
-        systemctl list-units 'vtium*'
     else
-        systemctl list-units "getty*"
-        systemctl list-unit-files "vtium*" || true
-        for _ in {1..10}; do if systemctl is-active getty@tty1; then break; fi; sleep 1; done
         systemctl status getty@tty1 --no-pager
         if command -v vtium; then false; fi
     fi
     echo A18-READY
     timeout 50 bash -c 'until test -f /tmp/proof; do sleep 0.5; done'
-    ps -eo user,pid,ppid,tty,cmd
+    snapshot
     if [[ $guest == upgrade && $phase != old && $phase != getty ]]; then
         grep -Fx '"' /tmp/layout
         grep -Fx '32 102' /tmp/size
@@ -92,13 +107,24 @@ live|login|getty)
         timeout 20 bash -c 'until test -s /tmp/after; do sleep 0.2; done'
         cmp /tmp/before /tmp/after
         test "$(systemctl show vtium@tty3 -p MainPID --value)" = "$pid"
+        snapshot
         echo "after upgrade console=$pid shell=$shell"
     fi
     ;;
 remove)
     expect_pair "$candidate"
     remove_pair
-    test -z "$(systemctl list-unit-files --no-legend 'vtium*')"
+    # Some versions of systemctl also return an error when a filter
+    # matches nothing. Check the full list and match the names here.
+    units=$(systemctl list-unit-files --no-legend --no-pager --plain)
+    test -n "$units"
+    while read -r name _; do
+        if [[ $name == vtium* ]]; then
+            echo "Unit $name remains after removal."
+            false
+        fi
+    done <<< "$units"
+    echo A18-REMOVED
     ;;
 *) exit 2 ;;
 esac
