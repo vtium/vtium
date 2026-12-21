@@ -14,6 +14,10 @@ basis:
 agent:
   name: Codex
   model: GPT-6
+considered:
+  - operator: aaronsb
+    said: "could we capture it on padnoir instead?"
+    via: The maintainer asks for a screenshot of the web demo greeting and shell prompt on the About page, 2026-12-21
 status: proposed
 date: 2026-12-21
 deciders:
@@ -26,7 +30,7 @@ related: []
 ## Summary
 
 - **Decision.** Give About VTium a short introduction, a browser trial, and direct links to project resources.
-- **Trade-off.** Seeing a screenshot takes one more click.
+- **Trade-off.** The gallery takes one more click.
 - **Reversibility.** Moving menu entries leaves the addresses of their pages intact.
 - **Probes.** Can a phone user try the console, find the source, and check which packages are available? Can a reader find the screenshots from Features?
 - **Inversion.** A reader who already knows vtium can go straight to a task from any page.
@@ -41,7 +45,7 @@ ADR-1509 D8 gives the README and the website the same outline. The website now h
 
 ### D1. Give About one page
 
-Keep the eight tabs of ADR-1529 D1. About explains where vtium runs and what you can do there. It names the alpha release and links to the demo, installation guide, downloads, Arch packages, source repository, and Rust library. The docs own those links so the website build can use the page as written.
+Keep the eight tabs of ADR-1529 D1. About opens with a capture of the demo greeting and shell prompt on a Linux console. The page explains where vtium runs and what you can do there. It names the alpha release and links to the demo, installation guide, downloads, Arch packages, source repository, and Rust library. The docs own those links so the website build can use the page as written.
 
 Install includes the demo guide and Where to find VTium. Features includes Screenshots, Why VTium, VTium in depth, and Concepts, including The suite. Existing bookmarks to the old home page sections lead to the corresponding guides.
 

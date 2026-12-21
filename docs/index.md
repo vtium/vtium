@@ -5,18 +5,27 @@ hide:
   - toc
 ---
 
+<div class="welcome" markdown="1">
+
+![Welcome to vtium. The Linux console displays Earth beside greetings in twelve languages, with a shell prompt and block cursor below.](figures/welcome.png){ width="1024" height="648" }
+
+<div markdown="1">
+
 # VTium
 
-**vtium is a terminal for the Linux console.** It runs on the text screens you reach with Ctrl+Alt and a function key, from the login prompt to your shell.
+**vtium is a terminal for the Linux console.** It runs on the text screens you reach with Ctrl+Alt and a function key.
 
-Even without a desktop, you can preview images in a file manager, use a mouse in your editor, and run tmux in 24-bit color.
+You can preview images, use a mouse in your editor, and run tmux in 24-bit color, even without a desktop.
 
 [Try in your browser](try-in-browser.md){ .md-button .md-button--primary } [Install VTium](install.md){ .md-button }
 
+</div>
+</div>
+
 ## Project resources
 
-- [Source code on GitHub](https://github.com/vtium/vtium)
-- [Arch Linux package on the AUR](https://aur.archlinux.org/packages/vtium)
+- [GitHub repository](https://github.com/vtium/vtium)
+- [Arch Linux (AUR)](https://aur.archlinux.org/packages/vtium)
 - [VM and source downloads](https://packages.vtium.org/)
 - [Rust library guide](https://lib.vtium.org/)
 
