@@ -25,6 +25,12 @@ considered:
   - operator: aaronsb
     said: "once we have consistent sets of pages in github pages, I think thats when we can figure out how to publish onto one vtium.org page"
     via: Alpha 18 library documentation discussion, 2026-12-20
+  - operator: aaronsb
+    said: "github will hold artifacts for us, we don't want to bear the cost of egress on our websites"
+    via: Alpha 18 hosting discussion, 2026-12-20
+  - operator: aaronsb
+    said: "I think that github ultimately is responsible for holding downloadable artifacts, from a trust perspective and our vtium.org domains and subdomains point downloadable resources there. (the domains are where we keep static content at) - I think that we might end up with a repository in the vtium org for the website(s) too, so all builds and releases are ci pipelines"
+    via: Alpha 18 hosting discussion, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -55,7 +61,7 @@ The project names `vtium.org` as its main domain. The proposed web aliases are `
 
 ### D2. The library and distribution repositories
 
-The proposed address `lib.vtium.org/` takes a developer to the embedding guide at `vtium.org/api/getting-started/`. A path such as `lib.vtium.org/vtium_term/struct.Terminal.html` goes to the same path under `vtium.org/api/`. The Rust reference and guide come from the same revision. The library keeps its own entry point if the documentation moves.
+The proposed address `lib.vtium.org/` serves the standalone library site from D4. Keep short links such as `lib.vtium.org/vtium_term/struct.Terminal.html` working with a redirect to `/api/vtium_term/struct.Terminal.html` on that host. The Rust reference and guide come from the same revision. The library keeps its own entry point if the documentation moves.
 
 Reserve `packages.vtium.org` for distribution repositories. The website does not answer package requests or hold publishing keys. A package manager needs a repository layout, a verification policy, and a tested upgrade path before the project offers an installation command. Reserving the name leaves the decision on when to publish indexes open.
 
@@ -70,6 +76,22 @@ Use GitHub Pages for the console, demo and library while their navigation and co
 The library reference identifies its feature set. A revision under development can differ from the console site's main branch. Keep links between the guide, reference and source inside the selected revision. The console's Docs workflow continues to publish its own revision under `/api/`.
 
 Check the three sites together before choosing how to serve them under `vtium.org`. Keep the library's internal links relative so that it can move under a different path. Leave DNS and the cloud project unchanged during this step.
+
+### D5. GitHub serves the downloads
+
+Each repository attaches its downloadable files to a [GitHub Release](https://docs.github.com/en/repositories/releasing-projects-on-github/about-releases). These include the console sources, demo images, packages, signatures, and checksums. The website links directly to the owner's release asset at a specific tag. Download traffic goes from GitHub to the client. The website never stores, proxies, or caches the files.
+
+For subscriptions, `packages.vtium.org` serves small signed indexes and HTTP redirects. Each packager generates exact redirects from the verified release manifest. For example, an APT request for a file under `pool/` gets a redirect to that file on the Debian packager's release. Keep the package path and the GitHub asset name as separate fields. Use the published download URL. A temporary URL that GitHub returns during a download can expire. Reject unknown paths and retain older mappings while clients can still use their indexes.
+
+The packager checks each uploaded file against the approved digest before adding its route. Test the redirects with the native client, including any detached signatures. The client must still enforce ADR-1524. Offer only direct downloads for a target whose client cannot follow the redirects. A proxy would put every downloaded byte on the project's hosting bill.
+
+In a private HTTPS trial, APT followed two redirects and installed both packages. Pacman 7.1 appended `.sig` to the final URL's query and failed to fetch the signature. The trial passed with an external downloader, which changes downloads for every repository. Keep the default client as the test for a public subscription.
+
+### D6. Separate site deployment from artifact publication
+
+The proposed `vtium/website` repository owns the shared static pages, navigation, and routing configuration. Its CI workflow checks links against the selected releases and previews the site before deployment. Each project keeps its own build and release workflow. The website needs read access to published releases and no package signing keys or release permissions.
+
+A separate deployment job validates the packagers' signed metadata and route lists before switching the active package index. Retain the previous working snapshot on failure. Keep the existing Pages sites in D4 until the maintainer reviews the combined preview. The repository name, hosting service, and DNS switch remain open.
 
 ## Consequences
 

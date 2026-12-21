@@ -119,6 +119,8 @@ The approval mechanism remains open. One option is for the maintainer to sign th
 
 Each distribution, architecture, upstream version, and revision together identify one release in the packaging repository. Only a complete set of tested files, checksums, and attestations can go public. A retry first checks for an existing release. An identical set needs no action. A digest mismatch stops publication. A failed target keeps its last working release available while other targets and the upstream project proceed. A test with a broken installation script must show that publication stops.
 
+The packager stages the complete set in a draft GitHub Release. Use [immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) so that publication locks the tag and assets. A correction gets a new native revision and tag. Download the published assets and compare their digests with the tested files before advertising them. ADR-1523 D5 describes how the website and package managers reach those assets.
+
 ### D5. List the installation routes a user can use
 
 The project's release notes distinguish two ways to get binaries. A download supplies the console and its matching terminfo package for manual installation. A subscription to a signed repository under `packages.vtium.org` also delivers updates. Either route can become available before the other. For each route list the target, architecture, package revision, and instructions once a clean client has obtained and installed that revision from the advertised location. Leave unpublished builds, local rehearsals, and terminfo alone off the list of available consoles. The project can add a route after the upstream release.
