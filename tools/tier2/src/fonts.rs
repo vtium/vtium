@@ -176,6 +176,24 @@ const NOTO_SANS_BENGALI: Pinned = Pinned {
     color: false,
 };
 
+/// VileR's Ultimate Oldschool PC Font Pack 2.2, the archive that
+/// vtium-fonts uses for the VGA face.
+const PC_FONTS: Archive = Archive {
+    file: "oldschool_pc_font_pack_v2.2_linux.zip",
+    url: "https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip",
+    sha256: "b30dc3ecc9931ad2dd8be7517dd01813c8834a1911b582ab7643191b41a3d759",
+};
+
+/// The ANSI viewer's default VGA face, with nine pixels per column.
+pub const VGA: Pinned = Pinned {
+    file: "Px437_IBM_VGA_9x16.ttf",
+    sha256: "6e28fafe0d5d85a4697eeb34c3a408c96cda863a7350ef5d05df76878c030184",
+    origin: Origin::Member(&PC_FONTS, "ttf - Px (pixel outline)/Px437_IBM_VGA_9x16.ttf"),
+    style: FritStyle::Regular,
+    cover: &[],
+    color: false,
+};
+
 /// Iosevka Term 34.9.1's TrueType release archive, a zip.
 pub const IOSEVKA: Archive = Archive {
     file: "PkgTTF-IosevkaTerm-34.9.1.zip",
@@ -612,6 +630,21 @@ pub fn check_shipped(dir: &Path) -> Result<(), String> {
         )),
         None => Ok(()),
     }
+}
+
+/// The viewer's Classic font set with its Unifont fallback.
+pub(crate) fn ansi_vga(dir: &Path) -> Result<String, String> {
+    if let Some(why) = fault(dir, VGA.file, VGA.sha256) {
+        return Err(format!(
+            "{why}; `make tier2-fonts` fetches the pinned fonts"
+        ));
+    }
+    let text = include_str!("../../../crates/vtium-ansi/frits/ansi-ibm-vga-9x16.vtfrit");
+    Ok(vtium_font::set::layer::expand(
+        text,
+        &mut |name| Ok((name == "unifont").then(unifont_layer)),
+    )
+    .text)
 }
 
 /// The scripts frit's text, its sources the fonts in `dir`: each of

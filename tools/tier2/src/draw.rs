@@ -203,6 +203,9 @@ pub enum InkFonts {
     /// Bengali and Arabic, the showcase's fonts for those scripts
     /// ([`crate::fonts::SCRIPT_FONTS`]).
     Scripts,
+    /// The ANSI viewer's Classic VGA font set, including its policy for
+    /// drawing shades, blocks and box lines from the font.
+    AnsiVga,
     /// A font set vtium ships for a script that needs room, as it ships,
     /// its fonts found by family among the fonts [`crate::fonts`] fetches
     /// ([`crate::fonts::SHIPPED_FONTS`]), and its rows made taller by its
@@ -1021,6 +1024,11 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
                     let text = crate::fitfont::frit_text(&fetched, symbols, percent, extra);
                     ("tier2-merged", text, fetched.as_path())
                 }
+                InkFonts::AnsiVga => (
+                    "ansi-ibm-vga-9x16",
+                    crate::fonts::ansi_vga(&fetched)?,
+                    fetched.as_path(),
+                ),
                 InkFonts::Shipped(frit) => {
                     crate::fonts::check_shipped(&fetched)?;
                     (frit.name, frit.spliced(), fetched.as_path())
