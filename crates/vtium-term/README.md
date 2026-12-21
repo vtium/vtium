@@ -99,11 +99,26 @@ These parts are in place:
 | `src/unicode/bidi/level_overflow.txt` | The input attached to the `unicode-bidi` crate's report of a level overflow (https://github.com/servo/unicode-bidi/issues/145), which a guard test resolves. |
 | `gen-unicode/` | The generator of the Unicode tables, its own workspace: see its README. |
 | `fuzz/` | The cargo-fuzz target feeding `vtium-parse` into the screen, its own workspace: see its README. |
+| [`examples/headless.rs`](examples/headless.rs) | A host that reads a recording and prints the last screen as text. |
 | `examples/write_bench.rs` | The write benchmarks: the CPU time the terminal takes to interpret output, with no renderer (ADR-1009). |
 | `src/bounds.rs` | Every bound, with its value, what happens past it and its citation: the one source for the constants and for the table below. |
 | `tests/` | The integration tests: see its README. |
 
 `cargo test -p vtium-term` runs every test. The bounds table below is generated from `src/bounds.rs`. The test `readme_table_matches_bounds` fails when the table drifts from that file. `VTIUM_TERM_BLESS=1 cargo test -p vtium-term readme_table` rewrites the table. `docs/modes.md` and `docs/modes.tsv` are generated from the mode table. The test `generated_documents_match_the_table` fails when they drift from the table. `VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents` rewrites them.
+
+## Drive a terminal without a display
+
+Run this example from the workspace root. The carriage return moves the cursor to the first column, where the second word replaces the first.
+
+```sh
+printf 'ready\r\033[32mgreen\033[0m\n' | cargo run -q -p vtium-term --example headless
+```
+
+The example reads bytes from standard input and prints the last screen of 80 columns and 24 rows. It discards replies because a recording has no program to read them. It leaves image handlers off and declines requests to change the host.
+
+For a live connection, pass each buffer to `Terminal::input_step`. Keep the bytes after `InputStep::consumed` and act on `InputStep::stop` even if the terminal consumed the last byte. For example, present the completed frame at `InputStop::SyncEnd`. Call `Terminal::input_blocked` to see what still prevents the next read.
+
+Take only as many bytes with `Terminal::drain_replies` as you can keep until the program reads them. If a write sends only part of the bytes, send the rest first on the next write. A hold can fill the queue with no bytes ready to send. Settle the size and release the hold to make those replies available.
 
 ## Behaviour
 

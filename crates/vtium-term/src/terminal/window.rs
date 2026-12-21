@@ -60,6 +60,6 @@ impl State {
         });
         // The input call returns here, so the host resizes before the next
         // byte, and a size report that follows answers the new size.
-        self.pause = true;
+        self.pause = Some(super::InputStop::Grid);
     }
 }
