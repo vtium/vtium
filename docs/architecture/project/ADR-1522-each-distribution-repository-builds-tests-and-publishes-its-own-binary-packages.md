@@ -48,6 +48,9 @@ considered:
   - operator: aaronsb
     said: "if the alpine distro format and structure differs significantly than other linux distros, we could carve out the repo but defer that work until later."
     via: Alpha 18 packaging discussion, 2026-12-20
+  - operator: aaronsb
+    said: "you can release main alpha once all reviews and cehcks pass. I just want to hold off on publishing to vtium.org - but get everything to the point where we can simulate it through ngix - you're aware of the pattern we can borrow from our other sites right?"
+    via: Alpha 18 review discussion, 2026-12-20
 status: proposed
 date: 2026-12-20
 deciders:
@@ -101,6 +104,8 @@ Each packaging repository chooses how it vendors dependencies. It can consume th
 3. Disable networking for the build. Until upstream supplies an attested fonts archive, build the Cullet Mono faces and verify them against the release's pins. Arch's `makepkg` builds the commit named by the signed tag. Debian's `dpkg-buildpackage` builds the release source archive. Both use the vendored crates. A missing input fails the build.
 4. Use `make install-build` to link against the distribution's own libraries. Stage each package with `make install` or `make install-terminfo`. The separate `make install-tree` target uses a pinned sysroot for tier 3.
 5. Record each package's digest and pass the same files through lint, installation, and publication.
+
+Each packager records any compiler profile change with the recipe. The RPM trial uses ThinLTO for the minspec build. On Fedora, full link-time optimization fails in the renderer's `doubled_glyph` with Rust 1.94.1 and 1.100.1. Keep the upstream profile and the other builders unchanged. A successful build still needs a login under the distribution's default security policy.
 
 ### D3. Exercise both installation paths
 
