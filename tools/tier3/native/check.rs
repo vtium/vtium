@@ -129,6 +129,20 @@ fn pid(s: &str) -> bool {
     s.parse::<u32>().is_ok_and(|n| n > 1)
 }
 
+const SAVED: [&str; 2] = [
+    "/etc/vtium/vtium.conf: OK",
+    "/etc/vtium/fonts/trial-glass.vtfrit: OK",
+];
+
+// The guest checks both saved files before it exercises an upgraded system.
+fn saved_look(lines: &[&str]) -> Result<usize, String> {
+    let start = position(lines, "saved configuration", |s| s == SAVED[0])?;
+    if !lines[start..].starts_with(&SAVED) {
+        return Err("missing or changed font set".into());
+    }
+    Ok(start + SAVED.len())
+}
+
 fn verify(
     os: &str,
     phase: &str,
@@ -143,6 +157,12 @@ fn verify(
         .map(|l| l.strip_prefix("\x1b[?25h").unwrap_or(l))
         .filter(|l| !l.is_empty())
         .collect();
+    if lines
+        .iter()
+        .any(|s| s.starts_with("/etc/vtium/") && s.contains(": FAILED"))
+    {
+        return Err("saved look checksum failed".into());
+    }
     let run_marker = format!("A18-RUN {run} {phase}");
     let mut expected = vec!["A18-SETUP", &run_marker];
     if matches!(phase, "login" | "live" | "getty") {
@@ -182,7 +202,10 @@ fn verify(
             }
             pair.transaction(os, phase, &lines[..at(&pair.upstream)?])
         }
-        "remove" => pair.transaction(os, phase, &lines),
+        "remove" => {
+            let boot = &lines[id + 1..];
+            pair.transaction(os, phase, &boot[saved_look(boot)?..])
+        }
         "live" | "login" | "getty" => {
             let ready = at("A18-READY")?;
             let shell = at("A18-SHELL")?;
@@ -200,6 +223,27 @@ fn verify(
                 };
                 pid(p) && on_terminal
             })?;
+            if phase == "live" || (phase == "login" && run.ends_with("-upgrade")) {
+                if id >= ready {
+                    return Err("missing guest identity before login".into());
+                }
+                saved_look(&lines[id + 1..ready])?;
+                // After ps the guest prints Shift+2, stty size and both checksum results.
+                // The first driver printed both keyboard and size results twice.
+                let mut probe = &rows[user + 1..];
+                while let [row, rest @ ..] = probe {
+                    if row.split_whitespace().nth(4).is_none() {
+                        break;
+                    }
+                    probe = rest;
+                }
+                if !matches!(
+                    probe.strip_suffix(&SAVED),
+                    Some(["\"", "32 102"] | ["\"", "32 102", "\"", "32 102"])
+                ) {
+                    return Err("wrong keyboard, terminal size, or saved look".into());
+                }
+            }
             if phase != "live" {
                 let unit = if phase == "getty" {
                     "getty@tty1.service"
@@ -224,6 +268,9 @@ fn verify(
                 || !(shell < before && before < keep && keep < upgraded && upgraded < after)
             {
                 return Err("wrong upgrade order, version, or configuration".into());
+            }
+            if lines[keep + 1..upgraded] != SAVED {
+                return Err("saved look missing or changed after upgrade".into());
             }
             let console = position(rows, "tty3 console", |s| {
                 matches!(s.split_whitespace().collect::<Vec<_>>().as_slice(),

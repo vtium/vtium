@@ -61,10 +61,12 @@ Print `sha256sum` output from the directory containing the exact files about to 
 
 In login and getty, list the active units with `systemctl list-units` before announcing readiness. In all three interactive phases, print `A18-READY` and wait for the driver to log in and enter a command. Print `ps -eo user,pid,ppid,tty,cmd`, including the tester account's login shell (`-bash`), followed by `A18-SHELL`.
 
+In the upgrade guest, the live, login, and remove phases check the saved configuration and font set at boot. Record both lines from `sha256sum --check` in order, `/etc/vtium/vtium.conf: OK` and `/etc/vtium/fonts/trial-glass.vtfrit: OK`. In live and login, follow the process list with the double quote from Shift+2 and the terminal size `32 102` on separate lines. Repeat the checksum check before `A18-SHELL`.
+
 For the live transaction, a guest service reads the console's MainPID and the shell's PID supplied by a command in that shell.
 
 1. Print `before upgrade console=C shell=S`, with the two process IDs in place of C and S.
-2. Print the candidate digests, upgrade both packages, and print the new version. Read back the preserved configuration line and emit `A18-UPGRADED`.
+2. Print the candidate digests, upgrade both packages, and print the new version. Read back the preserved configuration line, check both saved files again, and emit `A18-UPGRADED`.
 3. Have the driver enter another command in the same shell. Read both IDs again and print `after upgrade console=C shell=S` with the observed values.
 
 Emit `A18-FAIL` on any failed guest check. End a successful log with `A18-PASS`. The checker exits nonzero at the first missing or inconsistent phase. See [the fixtures](tests.rs) for example lines.

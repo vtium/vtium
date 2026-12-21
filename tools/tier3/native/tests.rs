@@ -25,23 +25,26 @@ fn check(phase: &str, text: &str) -> Result<(), String> {
     )
 }
 
+const LOOK: &str = "/etc/vtium/vtium.conf: OK\n/etc/vtium/fonts/trial-glass.vtfrit: OK\n";
+const GRID: &str = "\"\n32 102\n";
+
 fn live() -> String {
     format!(
         "A18-SETUP
 A18-RUN job-42 live
 ID=arch
-vtium 0.2.0
+{LOOK}vtium 0.2.0
 A18-READY
 root 101 1 ? /usr/bin/vtium --vt=tty3 --no-switchvt
 tester 111 109 pts/0 -bash
-A18-SHELL
+{GRID}{LOOK}A18-SHELL
 before upgrade console=101 shell=111
 {}(1/2) upgrading vtium-terminfo      [#] 100%\r
 (2/2) upgrading vtium [#] 100%\r
 \x1b[?25hvtium 0.3.0
 features bidi
 # keep this on upgrade
-A18-UPGRADED
+{LOOK}A18-UPGRADED
 after upgrade console=101 shell=111
 A18-PASS
 ",
@@ -160,13 +163,73 @@ A18-PASS
         .replace("tty1 -bash", "pts/0 -bash");
     check("login", &login).unwrap();
     assert!(check("login", &login.replace("vtium@tty3", "vtium@tty2")).is_err());
-    let remove = "A18-SETUP
+    let remove = format!(
+        "A18-SETUP
 A18-RUN job-42 remove
 ID=arch
-(1/2) removing vtium [#] 100%
+{LOOK}(1/2) removing vtium [#] 100%
 (2/2) removing vtium-terminfo [#] 100%
 A18-PASS
-";
-    check("remove", remove).unwrap();
+"
+    );
+    check("remove", &remove).unwrap();
+    assert!(check("remove", &remove.replace(LOOK, "")).is_err());
     assert!(check("remove", &remove.replace("vtium-terminfo", "vtium")).is_err());
+}
+
+#[test]
+fn checks_the_saved_look_at_each_upgrade_step() {
+    let login = format!(
+        "A18-SETUP
+A18-RUN job-42-upgrade login
+ID=arch
+{LOOK}vtium@tty3.service loaded active running
+A18-READY
+tester 111 109 pts/0 -bash
+{GRID}{LOOK}A18-SHELL
+A18-PASS
+"
+    );
+    for (phase, text) in [
+        ("live", live().replace("job-42", "job-42-upgrade")),
+        ("login", login),
+    ] {
+        let run = |log: &str| {
+            verify(
+                "arch",
+                phase,
+                "job-42-upgrade",
+                &pair("arch", "0.2.0-1"),
+                &pair("arch", "0.3.0-2"),
+                log,
+            )
+        };
+        run(&text).unwrap();
+        for (offset, _) in text.match_indices(LOOK) {
+            for replacement in [
+                "",
+                &LOOK.replacen("OK", "FAILED", 1),
+                &format!("/etc/vtium/vtium.conf: FAILED\n{LOOK}"),
+                &LOOK.replace("vtfrit: OK", "vtfrit: FAILED"),
+            ] {
+                let mut bad = text.clone();
+                bad.replace_range(offset..offset + LOOK.len(), replacement);
+                assert!(
+                    run(&bad).is_err(),
+                    "{phase} accepted {replacement:?} at {offset}"
+                );
+            }
+        }
+        // The first guest printed the grid twice.
+        let twice = text.replace(GRID, &GRID.repeat(2));
+        run(&twice).unwrap();
+        for result in [&text, &twice] {
+            for (from, to) in [("32 102", "25 80"), ("\"\n32", "@\n32")] {
+                assert!(
+                    run(&result.replacen(from, to, 1)).is_err(),
+                    "{phase} accepted {to}"
+                );
+            }
+        }
+    }
 }
