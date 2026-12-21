@@ -1753,6 +1753,7 @@ name = "vtium-config"
 version = "0.1.0-alpha.17"
 dependencies = [
  "insta",
+ "nix",
  "proptest",
  "proptest-state-machine",
  "ratatui-core",
@@ -1775,6 +1776,7 @@ dependencies = [
  "vtium-platform",
  "vtium-script-samples",
  "vtium-settings",
+ "vtium-spectrum",
  "vtium-term",
  "vtium-testfont",
  "vtium-testscript",

@@ -219,7 +219,7 @@ impl<'a> Raw<'a> {
     /// it drops. The raw mode counts keys that the line mode before held
     /// back until a newline, so this asks after the mode is set. When the
     /// terminal cannot say, the input counts as waiting.
-    pub(crate) fn typed_ahead(&mut self) -> bool {
+    pub fn typed_ahead(&mut self) -> bool {
         self.keep = !matches!(ioctl_fionread(self.tty), Ok(0));
         self.keep
     }
