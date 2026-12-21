@@ -30,6 +30,7 @@ These tests check what vtium does with the sequences on this page.
 - [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
 - [tools/conformance/corpus/cases/sgr-blink-reset.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-blink-reset.bin)
 - [tools/conformance/corpus/cases/sgr-rapid-blink.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-rapid-blink.bin)
+- [tools/conformance/scenarios/view-ansi-print.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/view-ansi-print.scenario)
 
 ## Where to read more
 
