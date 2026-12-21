@@ -35,7 +35,10 @@ considered:
   - operator: aaronsb
     said: "my actual need is to publish static pages, but I don't want them on github pages"
     via: Hosting and domain review, 2026-12-21
-status: proposed
+  - operator: aaronsb
+    said: "I've gone through the ADRs and accept them"
+    via: Maintainer review of the eight outstanding Alpha 18 proposals, 2026-12-21
+status: accepted
 date: 2026-12-20
 deciders:
   - aaronsb
