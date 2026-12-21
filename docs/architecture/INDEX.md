@@ -125,3 +125,4 @@ _Process, harness and contributions - how vtium is built, tested and judged_
 | [ADR-1526](./project/ADR-1526-the-optional-ansi-showcase-uses-original-art-and-precomputed-frames.md) | The optional ANSI showcase uses original art and precomputed frames | proposed |
 | [ADR-1527](./project/ADR-1527-the-fedora-packager-confines-console-login-with-selinux.md) | The Fedora packager confines console login with SELinux | proposed |
 | [ADR-1528](./project/ADR-1528-the-tumbleweed-console-rpm-builds-and-tests-its-own-selinux-module.md) | The Tumbleweed console RPM builds and tests its own SELinux module | proposed |
+| [ADR-1529](./project/ADR-1529-the-documentation-menu-groups-pages-by-subject-and-keeps-their-addresses.md) | The documentation menu groups pages by subject and keeps their addresses | proposed |

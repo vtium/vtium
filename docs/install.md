@@ -4,6 +4,8 @@
 
 A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
 
+On Arch Linux, [install from the AUR](#arch-linux). On other distributions, [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
+
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
 You can also [test signed packages in a disposable guest](signed-packages.md).
