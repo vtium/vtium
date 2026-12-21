@@ -21,7 +21,10 @@ considered:
   - operator: aaronsb
     said: "my rationale is that this is how kmscon works too"
     via: Fedora policy discussion, specifically kmscon on Fedora, 2026-12-20
-status: proposed
+  - operator: aaronsb
+    said: "I accept adr 1527."
+    via: Alpha 18 review of Fedora and Tumbleweed SELinux policy, 2026-12-21
+status: accepted
 date: 2026-12-20
 deciders:
   - aaronsb
