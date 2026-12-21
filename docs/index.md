@@ -29,4 +29,4 @@ You can preview images, use a mouse in your editor, and run tmux in 24-bit color
 - [VM and source downloads](https://packages.vtium.org/)
 - [Rust library guide](https://lib.vtium.org/)
 
-[Alpha 17](releases/0.1.0-alpha.17.md) is the latest release.
+[Alpha 18](releases/0.1.0-alpha.18.md) adds an [ANSI art viewer](ansi-art.md), Spectrum, and a [Rust guide](api/getting-started.md).

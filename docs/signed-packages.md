@@ -1,13 +1,13 @@
 # Test a signed package repository
 
-You can try vtium packages in a disposable guest before you change a login console. The public package repositories and signing fingerprints are still pending. The examples below use local snapshots. The [Arch User Repository build](install.md#arch-linux) compiles from source.
+You can try vtium packages in a disposable guest before you change a login console. The examples below use local snapshots and disposable keys. Check [downloads](https://packages.vtium.org/) for published builds. The [Arch User Repository build](install.md#arch-linux) compiles from source.
 
 | System | Packaging project | What you can test |
 |---|---|---|
 | Arch Linux | [Arch builder](https://github.com/vtium/vtium-arch/tree/feat/a18-arch-signing) | pacman installs the console and terminfo from a signed local database. |
 | Debian 13 | [Debian builder](https://github.com/vtium/vtium-debian/tree/feat/a18-apt-signing) | apt installs both packages from a signed trixie snapshot on amd64. |
-| Ubuntu | [Debian family](https://github.com/vtium/vtium-debian/issues/3) | Each Ubuntu release needs its own build and suite. |
-| Fedora and openSUSE | [RPM builder](https://github.com/vtium/vtium-rpm) | Start with terminfo. The console still needs distribution-specific build and boot checks. |
+| Ubuntu | [Ubuntu trial](https://github.com/vtium/vtium-debian/blob/f6f3385230ecaf3899d54537b835a9feb13935e4/ubuntu.md) | Ubuntu 24.04 and 26.04 each use a separate build and suite. |
+| Fedora and openSUSE | [RPM trial](https://github.com/vtium/vtium-rpm/blob/e13d0d124a8a3f0b6a79ab10cdd971d54379698e/CONSOLE.md) | Test login, an upgrade, and removal with SELinux enforcing in a disposable guest. |
 
 The packages have individual names. The console package `vtium` depends on `vtium-terminfo` in the Arch and Debian trials. Installing terminfo alone teaches programs about the terminal and leaves the login service alone.
 
