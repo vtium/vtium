@@ -76,22 +76,24 @@ impl Options {
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, words::TOO_LARGE))
     }
 
-    fn describe(&self, picture: &Picture) {
+    fn describe(&self, picture: &Picture) -> io::Result<()> {
+        let mut err = io::stderr().lock();
         if let Some(field) = picture.malformed {
-            eprintln!("{}", words::malformed(field));
+            writeln!(err, "{}", words::malformed(field))?;
         }
         if picture.truncated() {
-            eprintln!("{}", words::LIMIT);
+            writeln!(err, "{}", words::LIMIT)?;
         }
         if let Some(s) = &picture.sauce
             && self.font.is_none()
             && s.font_set().is_none()
         {
-            eprintln!("{}", words::unknown(&s.font));
+            writeln!(err, "{}", words::unknown(&s.font))?;
         }
         if self.verbose {
-            eprintln!("{}", words::details(picture));
+            writeln!(err, "{}", words::details(picture))?;
         }
+        Ok(())
     }
 
     fn run(&self) -> io::Result<()> {
@@ -105,8 +107,10 @@ impl Options {
             .filter(|&n| n > 0)
             .unwrap_or(WIDTH_MAX);
         for path in &self.files {
-            let picture = self.read(path).inspect_err(|_| eprintln!("{path:?}"))?;
-            self.describe(&picture);
+            let picture = self
+                .read(path)
+                .map_err(|e| io::Error::new(e.kind(), words::cannot_read(path, &e)))?;
+            self.describe(&picture)?;
             for y in 0..picture.height() {
                 picture.row(&mut out, y, 0, width)?;
                 out.write_all(b"\r\n")?;
@@ -140,7 +144,10 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     if let Err(err) = opts.run() {
-        eprintln!("{}", words::failure(&err));
+        // A timed-out terminal may also be the destination for errors.
+        if err.kind() != io::ErrorKind::TimedOut || !rustix::termios::isatty(io::stderr()) {
+            let _ = writeln!(io::stderr(), "{}", words::failure(&err));
+        }
         return ExitCode::FAILURE;
     }
     ExitCode::SUCCESS

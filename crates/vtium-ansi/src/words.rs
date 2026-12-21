@@ -36,6 +36,12 @@ pub fn details(picture: &vtium_ansi::Picture) -> String {
 }
 /// Full-screen mode needs one interactive terminal.
 pub const TERMINAL: &str = "Run the viewer in a terminal or use --print.";
+/// Entering an active alternate screen would erase the caller's work.
+pub const ALTERNATE: &str = "The alternate screen is in use. Leave it before opening a picture.";
+/// The terminal stops accepting commands before cleanup finishes.
+pub fn cannot_restore(error: &std::io::Error) -> String {
+    format!("Cannot restore the screen. {error}")
+}
 /// The next picture cannot be opened.
 pub fn cannot_read(path: &std::path::Path, error: &std::io::Error) -> String {
     format!("Cannot read {path:?}. {error}")
