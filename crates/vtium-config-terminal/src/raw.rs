@@ -122,28 +122,32 @@ pub struct Timed<'a> {
 }
 
 impl<'a> Timed<'a> {
-    /// A read of `tty` that ends at `deadline`, and writes that go to
-    /// `tty` as they are.
+    /// Read until the deadline. On a nonblocking terminal, a write that
+    /// has to wait for room shares the same deadline.
     pub fn new(tty: BorrowedFd<'a>, deadline: Instant) -> Timed<'a> {
         Timed { tty, deadline }
+    }
+
+    fn ready(&self, events: PollFlags) -> io::Result<bool> {
+        loop {
+            let left = self.deadline.saturating_duration_since(now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
+            let mut fds = [PollFd::new(&self.tty, events)];
+            match poll(&mut fds, Some(&left)) {
+                Ok(n) => return Ok(n != 0),
+                Err(Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 }
 
 impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let left = self.deadline.saturating_duration_since(now());
-            if left.is_zero() {
-                return Ok(0);
-            }
-            let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
-            let mut fds = [PollFd::new(&self.tty, PollFlags::IN)];
-            match poll(&mut fds, Some(&left)) {
-                Ok(0) => return Ok(0),
-                Ok(_) => {}
-                Err(Errno::INTR) => continue,
-                Err(e) => return Err(e.into()),
-            }
+        while self.ready(PollFlags::IN)? {
             return match rustix::io::read(self.tty, &mut *buf) {
                 Ok(0) if !buf.is_empty() => Err(io::ErrorKind::UnexpectedEof.into()),
                 Ok(n) => Ok(n),
@@ -151,12 +155,19 @@ impl Read for Timed<'_> {
                 Err(e) => Err(e.into()),
             };
         }
+        Ok(0)
     }
 }
 
 impl Write for Timed<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        Ok(rustix::io::write(self.tty, buf)?)
+        loop {
+            match rustix::io::write(self.tty, buf) {
+                Err(Errno::AGAIN) if self.ready(PollFlags::OUT)? => continue,
+                Err(Errno::AGAIN) => return Err(io::ErrorKind::TimedOut.into()),
+                result => return Ok(result?),
+            }
+        }
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
