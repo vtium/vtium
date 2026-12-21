@@ -10,11 +10,15 @@ basis:
     via: "Documentation review, 2026-12-21. The maintainer listed the sections he finds useful, including Install, Configuration, Linux, Features, Terminal API (VT), and Help."
   - precedent: ADR-1502
   - precedent: ADR-1507
-  - evidence: "The current menu puts configuring vtium under How-to guides, configuration keys under Reference, and display groups under Explanation."
+  - evidence: "The previous menu put configuring vtium under How-to guides, configuration keys under Reference, and display groups under Explanation."
 agent:
   name: Codex
   model: GPT-6
-status: proposed
+considered:
+  - operator: aaronsb
+    said: "this makes more sense and I'd like to adopt it"
+    via: Review of the desktop and mobile documentation menu, 2026-12-21
+status: accepted
 date: 2026-12-21
 deciders:
   - aaronsb
@@ -25,7 +29,7 @@ related: []
 
 ## Summary
 
-- **Proposal.** Group the public menu by subject. Keep the four kinds of page from ADR-1502 D1 and the existing page addresses.
+- **Decision.** Group the public menu by subject. Keep the four kinds of page from ADR-1502 D1 and the existing page addresses.
 - **Trade-off.** Readers can find related instructions and reference material together. Readers looking for every tutorial in one place lose that tab.
 - **Reversibility.** The menu can change without moving a file.
 - **Probes.** Can a reader find a configuration key, recover a console, and look up a CSI sequence from the first screen? Do the same routes work in the mobile menu?
