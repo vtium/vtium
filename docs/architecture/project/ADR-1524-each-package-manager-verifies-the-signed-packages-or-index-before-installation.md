@@ -17,7 +17,10 @@ considered:
   - operator: aaronsb
     said: "1. yes 2. yes 3. yes. let's also ensure we have branch protection enabeld"
     via: 21 December 2026. Items 2 and 3 cover separate offline signing keys per package family and immutable releases on the three packaging repositories.
-status: proposed
+  - operator: aaronsb
+    said: "I've gone through the ADRs and accept them"
+    via: Maintainer review of the eight outstanding Alpha 18 proposals, 2026-12-21
+status: accepted
 date: 2026-12-20
 deciders:
   - aaronsb
