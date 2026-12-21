@@ -21,7 +21,10 @@ considered:
   - operator: aaronsb
     said: "1. yes 2. yes 3. yes. let's also ensure we have branch protection enabeld"
     via: 21 December 2026. Item 1 approves the Tumbleweed sys_admin rule for the draft RPM and enforcing guest tests, with no worker capabilities.
-status: proposed
+  - operator: aaronsb
+    said: "adr 1528 is acceptable too; my observation is that these distros are relatively tight in their integration of certain packages it seems."
+    via: Alpha 18 review of Fedora and Tumbleweed SELinux policy, 2026-12-21
+status: accepted
 date: 2026-12-21
 deciders:
   - aaronsb
