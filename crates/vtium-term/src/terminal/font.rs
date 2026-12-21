@@ -214,7 +214,7 @@ impl State {
                 // The input call returns here, so the host takes the
                 // request before the next byte, and a `trial:?` that
                 // follows reads the trial it started.
-                self.pause = true;
+                self.pause = Some(super::InputStop::LookTrial);
             }
             return;
         }
@@ -232,7 +232,7 @@ impl State {
             self.font_request = core::str::from_utf8(pt).ok().map(str::to_owned);
             // The input call returns here, so the host switches before
             // the next byte, and a query that follows names the new font.
-            self.pause = true;
+            self.pause = Some(super::InputStop::Font);
         }
     }
 }

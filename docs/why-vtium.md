@@ -8,6 +8,10 @@ Switch to a Linux virtual terminal (VT) with Ctrl+Alt and a function key. On a V
 
 The [Arch packages](install.md) support images through sixel, the kitty graphics protocol, and iTerm2 inline images. For example, a file manager can show image previews next to filenames. See [Features](features.md) and the [release notes](https://github.com/vtium/vtium/releases).
 
+![A shell session on a Linux console in a smooth monospaced font: a colored prompt, a directory listing, a git log with a branch graph, a row of six images with their file names, greetings in several languages and scripts with emoji, and a line of underline and text styles.](showcase/hero.png)
+
+[More screenshots](showcase/README.md)
+
 vtium renders directly through the kernel's KMS/DRM graphics interface or the older fbdev framebuffer. You can use it before a desktop starts, alongside a desktop on another VT, or on a machine with no desktop at all.
 
 ## Built for the console

@@ -1,0 +1,106 @@
+# The guest setup unit starts this after the local test disc is copied.
+test "${VTIUM_TEST_GUEST-}" = 1 && test -r /run/a18/phase && test -e /dev/disk/by-label/T3PKG || exit 2
+exec >/dev/ttyS1 2>&1
+set -euo pipefail
+trap 'echo A18-FAIL' ERR
+cd /run/a18
+export LC_ALL=C.UTF-8
+# shellcheck disable=SC1091
+source ./packages
+previous=$(cat previous)
+candidate=$(cat candidate)
+guest=$(cat guest)
+phase=$(cat phase)
+echo "A18-RUN $(cat runid) $phase"
+cat /etc/os-release
+if [[ $guest == upgrade && $phase != old && $phase != getty ]]; then
+    sha256sum --check /var/tmp/saved-look
+fi
+if command -v cargo || command -v rustc || command -v cc; then false; fi
+case "$phase" in
+install|old)
+    sha256sum vtium*
+    install_pair "$phase" "$candidate" "$previous"
+    vtium --version
+    if [ "$phase" = old ]; then
+        expect_pair "$previous"
+        sed -e "s/^name=cullet-mono/name=trial-glass/" -e "/^layer=nerd-symbols/d" -e "/^layer=noto-emoji/d" /etc/vtium/fonts/console/cullet-mono.vtfrit >/etc/vtium/fonts/trial-glass.vtfrit
+        cat >> /etc/vtium/vtium.conf <<'CONF'
+# keep this on upgrade
+version = 1
+xkb-layout = gb
+[look spectrum]
+font-name = trial-glass
+cell = 10x24
+palette = nord
+
+[head console]
+look = spectrum
+[rules]
+display * -> console
+input class:keyboard -> roaming
+input class:mouse -> roaming
+input * -> ignore
+CONF
+        vtium check-config
+        sha256sum /etc/vtium/vtium.conf /etc/vtium/fonts/trial-glass.vtfrit >/var/tmp/saved-look
+    else
+        expect_pair "$candidate"
+    fi
+    vtium console status
+    systemctl is-enabled vtium@tty3.service
+    ;;
+live|login|getty)
+    if [ "$phase" = live ]; then
+        vtium --version
+        expect_pair "$previous"
+        pid=$(systemctl show vtium@tty3 -p MainPID --value)
+        test "$pid" -gt 1
+    elif [ "$phase" = login ]; then
+        expect_pair "$candidate"
+        vtium check-config
+        vtium console status
+        systemctl list-units 'vtium*'
+    else
+        systemctl list-units "getty*"
+        systemctl list-unit-files "vtium*" || true
+        for _ in {1..10}; do if systemctl is-active getty@tty1; then break; fi; sleep 1; done
+        systemctl status getty@tty1 --no-pager
+        if command -v vtium; then false; fi
+    fi
+    echo A18-READY
+    timeout 50 bash -c 'until test -f /tmp/proof; do sleep 0.5; done'
+    ps -eo user,pid,ppid,tty,cmd
+    if [[ $guest == upgrade && $phase != old && $phase != getty ]]; then
+        grep -Fx '"' /tmp/layout
+        grep -Fx '32 102' /tmp/size
+        sha256sum --check /var/tmp/saved-look
+    fi
+    echo A18-SHELL
+    if [ "$phase" = live ]; then
+        shell=$(cat /tmp/before)
+        test "$(stat -c %U /tmp/before)" = tester
+        test "$(cat "/proc/$shell/comm")" = bash
+        echo "before upgrade console=$pid shell=$shell"
+        sha256sum vtium*
+        install_pair "$phase" "$candidate" "$previous"
+        vtium --version
+        expect_pair "$candidate"
+        grep "keep this on upgrade" /etc/vtium/vtium.conf
+        sha256sum --check /var/tmp/saved-look
+        echo A18-UPGRADED
+        timeout 20 bash -c 'until test -s /tmp/after; do sleep 0.2; done'
+        cmp /tmp/before /tmp/after
+        test "$(systemctl show vtium@tty3 -p MainPID --value)" = "$pid"
+        echo "after upgrade console=$pid shell=$shell"
+    fi
+    ;;
+remove)
+    expect_pair "$candidate"
+    remove_pair
+    test -z "$(systemctl list-unit-files --no-legend 'vtium*')"
+    ;;
+*) exit 2 ;;
+esac
+echo A18-PASS
+systemctl poweroff

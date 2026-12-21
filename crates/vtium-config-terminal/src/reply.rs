@@ -174,6 +174,8 @@ pub enum Heard {
     /// DA1's reply, with its parameters: the conformance level first, then
     /// the features, 22 among them for color.
     Attributes(Vec<u16>),
+    /// A DEC private mode number and its reported status (DECRPM).
+    Mode(u16, u8),
     /// An XTGETTCAP reply, with the names it says the terminal has.
     Capabilities(Vec<String>),
 }
@@ -248,6 +250,19 @@ fn front(bytes: &[u8]) -> Front {
     }
 }
 
+/// A private mode report, CSI ? MODE ; STATUS $ y, with the final y
+/// already consumed. Keep the status as reported, including unknown (0).
+fn mode_report(params: &[u8]) -> Option<Heard> {
+    let [b'?', mode @ .., b';', status @ b'0'..=b'4', b'$'] = params else {
+        return None;
+    };
+    if !mode.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let number = std::str::from_utf8(mode).ok()?.parse().ok()?;
+    Some(Heard::Mode(number, status.checked_sub(b'0')?))
+}
+
 /// A control sequence after `ESC [`: parameters, intermediates, then a
 /// final byte from `@` to `~`. An ESC before the final byte cancels the
 /// sequence, and any other C0 control there is dropped while the sequence
@@ -271,6 +286,7 @@ fn csi(body: &[u8]) -> Front {
         .collect();
     let whole = end.saturating_add(3);
     let reply = match body.get(end) {
+        Some(b'y') => mode_report(&params),
         Some(b'c') => attributes(&params).map(Heard::Attributes),
         Some(b't') => text_area(&params).map(|wh| Heard::Reply(Reply::TextArea(wh))),
         _ => None,

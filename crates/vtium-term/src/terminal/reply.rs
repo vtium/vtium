@@ -20,6 +20,59 @@ const REGISTERS_MIN: u32 = 2;
 use crate::screen::Extent;
 use crate::style::{Attrs, Color, Rgb, Script, UnderlineStyle};
 
+/// The ready bytes stay contiguous so the host can borrow them as a
+/// slice. A short drain advances the head. Moving the remainder only
+/// when at least half the bytes are gone keeps one-byte drains linear.
+#[derive(Clone, Default)]
+pub(super) struct Queue {
+    bytes: Vec<u8>,
+    first: usize,
+}
+
+// The buffer can hold typed or pasted text even after a short drain.
+impl core::fmt::Debug for Queue {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "Queue({} bytes)", self.ready().len()) // not on screen: the Debug form of a reply queue
+    }
+}
+
+impl PartialEq for Queue {
+    fn eq(&self, other: &Self) -> bool {
+        self.ready() == other.ready()
+    }
+}
+
+impl Queue {
+    pub(super) fn ready(&self) -> &[u8] {
+        self.bytes.get(self.first..).unwrap_or_default()
+    }
+
+    pub(super) fn extend_from_slice(&mut self, bytes: &[u8]) {
+        self.bytes.extend_from_slice(bytes);
+    }
+
+    pub(super) fn drain(&mut self, limit: usize) -> Vec<u8> {
+        if limit >= self.ready().len() {
+            let mut all = core::mem::take(self);
+            all.compact();
+            return all.bytes;
+        }
+        let taken = self.ready().get(..limit).unwrap_or_default().to_vec();
+        self.first = self.first.saturating_add(taken.len());
+        if self.first >= self.ready().len() {
+            self.compact();
+        }
+        taken
+    }
+
+    fn compact(&mut self) {
+        if self.first != 0 {
+            self.bytes.drain(..self.first);
+            self.first = 0;
+        }
+    }
+}
+
 macro_rules! queries {
     (
         $($(#[$doc:meta])* $name:ident,)*
@@ -223,6 +276,7 @@ impl State {
     /// [`REPLIES_PENDING_MAX`](crate::REPLIES_PENDING_MAX) bounds.
     pub(super) fn pending(&self) -> usize {
         self.out
+            .ready()
             .len()
             .saturating_add(self.hold.as_ref().map_or(0, Hold::weight))
     }
@@ -557,6 +611,15 @@ pub(super) fn decimal(text: &[u8]) -> Option<u32> {
 mod tests {
     use super::*;
     use crate::{Termcap, Terminal};
+
+    #[test]
+    fn queue_debug_shows_only_the_ready_byte_count() {
+        let mut t = Terminal::new(10, 5, 0);
+        t.paste(b"ABCDE");
+        assert_eq!(t.drain_replies(2), b"AB");
+        assert_eq!(format!("{:?}", t.state.out), "Queue(3 bytes)");
+        assert_eq!(t.take_replies(), b"CDE");
+    }
 
     // A held size report weighs at least what it takes in the hold and
     // what the longest report it becomes takes, two numbers of 20 digits.

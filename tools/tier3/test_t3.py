@@ -113,6 +113,15 @@ SCRIPTS = {
 }
 
 
+class NativePackagesTest(unittest.TestCase):
+    def test_serial_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "native-tests")
+            source = os.path.join(t3_common.HERE, "native", "check.rs")
+            subprocess.run(["rustc", "--edition=2021", "--test", source, "-o", binary], check=True)
+            subprocess.run([binary], check=True)
+
+
 class ScreenTextTest(unittest.TestCase):
     def test_real_screens(self):
         self.assertTrue(t3_evaluate.screen_text("sgr", LOG)[2]

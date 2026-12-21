@@ -121,6 +121,10 @@ The image helper (`/usr/bin/vtium-image`) opens image files and decodes PNG, JPE
 
 When an image changes, vtium redraws only the cells it covers. Tier 3's `img-tmux-pane` screen measures this on a tmux grid of sixel panes, with one pane playing through mpv's sixel output. In that test, vtium redrew a mean of 58,101 pixels a frame. That is 83.1 percent of the 69,888 pixels of the playing pane, and 18.9 percent of the screen.
 
+## ANSI art
+
+You can [view ANSI art](ansi-art.md) with the optional `vtium-ansi` program. It reads DOS text and cursor commands and lets you scroll through pictures wider than the screen.
+
 ## The terminal
 
 - vtium supports 24-bit color and the 256-color palette. Text styles include bold, italic, faint, strike, overline, blink, reverse, concealed, superscript, and subscript. Underlines can be single, double, curly, dotted, or dashed, with an independent color. They leave a small gap around descenders such as the tail of a lowercase g.

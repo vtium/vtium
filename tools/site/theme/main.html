@@ -10,6 +10,25 @@
 -#}
 {% extends "base.html" %}
 {% block extrahead %}
+  {% if page.meta and page.meta.about %}
+  <link rel="stylesheet" href="{{ 'assets/about.css' | url }}">
+  <script>
+    // Keep bookmarks to the sections that used to appear on About.
+    const guides = new Map([
+      ["#what-vtium-does", "features/"],
+      ["#where-to-start", "install/"],
+      ["#configure-your-console", "configure/"],
+      ["#if-something-goes-wrong", "troubleshooting/"],
+      ["#guides-and-reference", "#project-resources"]
+    ]);
+    function followBookmark() {
+      const guide = guides.get(location.hash);
+      if (guide) location.replace(guide);
+    }
+    window.addEventListener("hashchange", followBookmark);
+    followBookmark();
+  </script>
+  {% endif %}
   {%- set card = config.extra.social_image %}
   {%- if page.meta and page.meta.title %}
     {%- set title = page.meta.title %}

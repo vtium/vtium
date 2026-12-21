@@ -1,0 +1,187 @@
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use rustix::process::{Pid, PidfdFlags, Signal, kill_process, pidfd_open};
+use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+use rustix::termios::{Winsize, tcgetattr, tcsetwinsize};
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::process::{Child, Command, Stdio};
+use vtium_term::Terminal;
+
+// A pty runs the viewer. The engine at the other end supplies the
+// actual version, font and device replies.
+struct ChildGuard(Child);
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+enum Action {
+    Navigate,
+    Terminate,
+    Interrupt(&'static [u8]),
+    NextFifo,
+}
+
+fn exercise(native: bool, action: Action) {
+    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
+    grantpt(&master).unwrap();
+    unlockpt(&master).unwrap();
+    let name = ptsname(&master, Vec::new()).unwrap();
+    let slave = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .custom_flags(rustix::fs::OFlags::NOCTTY.bits() as i32)
+        .open(name.to_str().unwrap())
+        .unwrap();
+    let mut master = File::from(master);
+    tcsetwinsize(
+        &slave,
+        Winsize {
+            ws_col: 4,
+            ws_row: 2,
+            ws_xpixel: 0,
+            ws_ypixel: 0,
+        },
+    )
+    .unwrap();
+    let mut terminal = Terminal::new(4, 2, 0);
+    terminal.set_font_ops(true);
+    assert!(terminal.set_font_name("terminus"));
+    if !native {
+        terminal.set_version("other").unwrap();
+    }
+    let before = tcgetattr(&slave).unwrap();
+    let mut first = tempfile::NamedTempFile::new().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let second = directory.path().join("second.ans");
+    first.write_all(b"ABCDE\r\n12345\r\nFGHIJ").unwrap();
+    if matches!(action, Action::NextFifo) {
+        rustix::fs::mkfifoat(rustix::fs::CWD, &second, rustix::fs::Mode::RUSR).unwrap();
+    } else {
+        std::fs::write(&second, b"Next").unwrap();
+    }
+    let mut child = ChildGuard(
+        Command::new(env!("CARGO_BIN_EXE_vtium-ansi"))
+            .args(["--font", "ibm-vga", "--width", "6"])
+            .arg(first.path())
+            .arg(second)
+            .stdin(
+                OpenOptions::new()
+                    .read(true)
+                    .custom_flags(rustix::fs::OFlags::NOCTTY.bits() as i32)
+                    .open(name.to_str().unwrap())
+                    .unwrap(),
+            )
+            .stdout(slave.try_clone().unwrap())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap(),
+    );
+    let pid = Pid::from_raw(child.0.id() as i32).unwrap();
+    let pidfd = pidfd_open(pid, PidfdFlags::empty()).unwrap();
+    let timeout = Timespec {
+        tv_sec: 2,
+        tv_nsec: 0,
+    };
+    let mut seen = Vec::new();
+    let mut switched = Vec::new();
+    let mut step = 0;
+    let steps: [(&[u8], &[u8]); 5] = [
+        (b"ABCD", b"\x1b[C"),
+        (b"BCDE", b"\x1b[B"),
+        (b"GHIJ", b"n"),
+        (b"Next", b"p"),
+        (b"ABCD", b"q"),
+    ];
+    let mut offset = 0;
+    for _ in 0..80 {
+        let mut pollfd = [PollFd::new(&master, PollFlags::IN)];
+        assert_eq!(
+            poll(&mut pollfd, Some(&timeout)).unwrap(),
+            1,
+            "no output at {step}, {seen:?}"
+        );
+        let mut buf = [0; 4096];
+        let n = master.read(&mut buf).unwrap();
+        seen.extend_from_slice(&buf[..n]);
+        let mut part = &buf[..n];
+        while !part.is_empty() {
+            let consumed = terminal.input(part);
+            assert!(consumed > 0);
+            part = &part[consumed..];
+            if let Some(font) = terminal.take_font_request() {
+                assert!(terminal.set_font_name(&font));
+                switched.push(font);
+            }
+            master.write_all(&terminal.take_replies()).unwrap();
+        }
+        if seen.ends_with(b"\x1b[?1049l") {
+            break;
+        }
+        if let Some((expected, key)) = steps.get(step)
+            && seen[offset..]
+                .windows(expected.len())
+                .any(|s| s == *expected)
+        {
+            offset = seen.len();
+            match action {
+                Action::Navigate => {
+                    master.write_all(key).unwrap();
+                    step += 1;
+                    continue;
+                }
+                Action::Terminate => kill_process(pid, Signal::TERM).unwrap(),
+                Action::Interrupt(bytes) => master.write_all(bytes).unwrap(),
+                Action::NextFifo => master.write_all(b"n").unwrap(),
+            }
+            step = steps.len();
+        }
+    }
+    assert!(seen.ends_with(b"\x1b[?1049l"));
+    assert_eq!(step, steps.len());
+    let mut exited = [PollFd::new(&pidfd, PollFlags::IN)];
+    assert_eq!(poll(&mut exited, Some(&timeout)).unwrap(), 1);
+    let status = child.0.wait().unwrap();
+    assert_eq!(
+        status.code(),
+        Some(i32::from(matches!(action, Action::NextFifo)))
+    );
+    assert_eq!(tcgetattr(&slave).unwrap().local_modes, before.local_modes);
+    if native {
+        assert_eq!(switched.first().unwrap(), "ibm-vga");
+        assert_eq!(switched.last().unwrap(), "terminus");
+    } else {
+        assert!(!seen.windows(4).any(|s| s == b"\x1b]50"));
+    }
+}
+
+#[test]
+fn navigation_returns_to_original_font() {
+    exercise(true, Action::Navigate);
+}
+#[test]
+fn interrupt_restores_screen_and_terminal() {
+    exercise(true, Action::Terminate);
+}
+#[test]
+fn another_terminal_receives_no_font_commands() {
+    exercise(false, Action::Navigate);
+}
+
+#[test]
+fn ctrl_c_interrupts_a_partial_cursor_key() {
+    exercise(true, Action::Interrupt(b"\x1b[\x03"));
+}
+
+#[test]
+fn ctrl_backslash_interrupts_a_partial_cursor_key() {
+    exercise(true, Action::Interrupt(b"\x1bO\x1c"));
+}
+
+#[test]
+fn unopened_fifo_restores_the_terminal_without_waiting_for_a_writer() {
+    exercise(true, Action::NextFifo);
+}

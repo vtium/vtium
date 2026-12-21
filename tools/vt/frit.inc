@@ -9,9 +9,9 @@
 frit_files() {
 	local line value d s found
 	while IFS= read -r line || [ -n "$line" ]; do
-		[[ $line =~ ^source=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
-		value=${BASH_REMATCH[2]}
-		if [ "${BASH_REMATCH[1]}" != kbd ]; then
+		[[ $line =~ ^(source|script-source|strike)=(outline|file|bdf|hex|kbd):(.+)$ ]] || continue
+		value=${BASH_REMATCH[3]}
+		if [ "${BASH_REMATCH[2]}" != kbd ]; then
 			printf '%s\n' "$value"
 			continue
 		fi

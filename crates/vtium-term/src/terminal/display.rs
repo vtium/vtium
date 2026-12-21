@@ -44,7 +44,7 @@ impl State {
             // The input call returns here, so the host takes this request
             // before the next byte, and a second one in the same write is
             // taken in its own turn.
-            self.pause = true;
+            self.pause = Some(super::InputStop::Display);
         }
         true
     }

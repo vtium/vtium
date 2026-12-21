@@ -4,12 +4,13 @@ vtium's engine is split into crates, and each crate has an interface of its own.
 
 Each crate's reference is generated from its doc comments by [rustdoc](https://doc.rust-lang.org/rustdoc/), the tool that turns a Rust crate's doc comments into HTML pages. The reference has a page for each public item, and rustdoc's own search finds items across every crate. The site's search does not reach these pages.
 
-[Getting started](getting-started.md) feeds bytes to vtium-term and reads the screen back. [Conventions](conventions.md) gives the rules every crate's interface follows, and says what is stable. Until vtium decides which interfaces it keeps, any interface may change in any release.
+[Embed the terminal engine in Rust](getting-started.md) shows how libvtium handles input, screen updates, and replies. [Conventions](conventions.md) gives the rules every crate's interface follows, and says what is stable. Until vtium decides which interfaces it keeps, any interface may change in any release.
 
 ## The crates
 
 | Crate | What it does | Main types |
 |---|---|---|
+| [vtium-spectrum](https://vtium.github.io/vtium/api/vtium_spectrum/) | Draws a multilingual console card and exports ANSI pictures. | `Grid` |
 | [vtium-parse](https://vtium.github.io/vtium/api/vtium_parse/) | Reads the bytes a program writes and turns them into terminal actions, which it hands to a consumer. | `Parser`, `Consumer`, `Params` |
 | [vtium-term](https://vtium.github.io/vtium/api/vtium_term/) | Keeps the terminal's state: the screen, its lines and cells, the scrollback, the modes and the replies. It produces the frames a renderer reads. | `Terminal`, `Screen`, `Line`, `Cell`, `Frame` |
 | [vtium-render](https://vtium.github.io/vtium/api/vtium_render/) | Turns frames into pixels on the CPU, or on the GPU behind the `gpu` feature. | `Renderer`, `Target`, `Canvas` |
@@ -36,6 +37,7 @@ Each crate's reference is generated from its doc comments by [rustdoc](https://d
 | [vtium-config-tui](https://vtium.github.io/vtium/api/vtium_config_tui/) | The shell of vtium-config's TUI: the App that holds the six tabs as trait objects, the one navigation module, the update loop, the frame around the open tab, and the File and Actions menus. | `run`, `App`, `Nav`, `drive` |
 | [vtium-config-tab-looks](https://vtium.github.io/vtium/api/vtium_config_tab_looks/) | The Looks tab of vtium-config's TUI: the looks, font sets, color schemes and pointer themes, the highlighted look's card beside them, each card line's choices in the list box, and the fonts a look has not activated. | `Looks`, the modules `card`, `list` and `missing` |
 | [vtium-config-tab-fonts](https://vtium.github.io/vtium/api/vtium_config_tab_fonts/) | The Fonts tab of vtium-config's TUI: the fonts found on this system with their filters and search, each font's mark, the highlighted font's facts beside the list, a font's detail, Space and Activate needed fonts. | `Fonts`, the modules `states`, `list` and `facts` |
+| [vtium-ansi](https://vtium.github.io/vtium/api/vtium_ansi/) | Reads a BBS picture in code page 437, plays its commands into a grid and writes rows of colored text. | `Picture`, `Sauce` |
 | [vtium-clipboard](https://vtium.github.io/vtium/api/vtium_clipboard/) | The program `vtium-clipboard`, also installed as `vticlip`, which copies text from a script or a pipe to the console's clipboard through OSC 52. | `sequence`, `answers`, `run`, `Exit` |
 | [vtium](https://vtium.github.io/vtium/api/vtium/) | The console program's logic: its configuration and command line, heads and consoles, the session's command and environment, and the on-screen display. | the modules `app`, `head` and `console` |
 | [vtium-config-tab-flow](https://vtium.github.io/vtium/api/vtium_config_tab_flow/) | vtium-config's Flow tab: the configuration drawn as paths from the displays to the inputs, with NEW PATH and PARTS, on one page that scrolls. | `FlowTab`, the modules `page`, `paths`, `parts` and `inputs` |

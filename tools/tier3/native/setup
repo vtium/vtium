@@ -1,0 +1,8 @@
+# Guest boot hook. Refuse a direct invocation outside the test VM.
+test "${1-}" = /run/t3pkg && test -r /run/t3pkg/phase && test -e /dev/disk/by-label/T3PKG || exit 2
+set -eu
+exec >/dev/ttyS1 2>&1
+echo A18-SETUP
+mkdir -p /run/a18
+cp "$1"/* /run/a18/
+systemd-run --setenv=VTIUM_TEST_GUEST=1 --no-block --property=After=systemd-user-sessions.service /bin/bash /run/a18/check

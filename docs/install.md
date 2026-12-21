@@ -4,9 +4,15 @@
 
 A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
 
+On Arch Linux, [install from the AUR](#arch-linux). On other distributions, [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
+
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
+You can also [test signed packages in a disposable guest](signed-packages.md).
+
 ## Arch Linux
+
+**The Arch console package enables vtium on every free VT.** Without a display manager, this includes VT 1. Each VT switches to vtium the next time it starts. You can [try vtium on one VT](tutorial-try-vtium.md) first. See [What the install does to your VTs](#what-the-install-does-to-your-vts).
 
 Arch Linux users can install vtium from the Arch User Repository (AUR). Each package has a build recipe called a `PKGBUILD`. The [packaging repository](https://github.com/vtium/vtium-arch) also includes recipes for smaller systems.
 
@@ -85,8 +91,6 @@ The packages install these files:
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
 
 You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
-
-Installation enables vtium on every free VT. Each VT switches to vtium the next time it starts. See [What the install does to your VTs](#what-the-install-does-to-your-vts).
 
 ### Build minspec, the smallest build
 
@@ -169,8 +173,6 @@ With both `libseat` and `logind` in `FEATURES`, `make install` also stages a sec
 `make install-tree` stages the programs, helpers, systemd units, terminfo entry, example configuration, and font sets under `target/install-tree`. You need `tic` to compile the terminfo entry. The VM tests use this tree. The default target is `x86_64-unknown-linux-gnu`. For ARM64, run `make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu`.
 
 ## What the install does to your VTs
-
-Installation enables vtium on every free VT. Each VT switches to vtium the next time it starts. See [What the install does to your VTs](#what-the-install-does-to-your-vts).
 
 - On a machine with no display manager, vtium runs on VT 1 from the next boot, in place of its getty. VT 1 is where the kernel shows the boot messages. So vtium takes over the screen where the boot appeared.
 - On a machine with a display manager, VT 1 stays the display manager's. vtium takes only the other free VTs.
