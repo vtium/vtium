@@ -14,6 +14,7 @@ basis:
     said: "I also think we need a cool ansi graphic for ourselves, maybe we build a couple versions, one for 80x25, then up to a much more modern capable cell resolution."
     via: "the same discussion"
   - evidence: "The existing About banner handles narrow screens and noninteractive output. A recorded Ray pendant loop supplies 98 physically rendered poses including reflected light and dispersion."
+  - evidence: On vtium, entering mode 1049 clears the alternate screen even when active. A paused output queue can block a frame while the raw input guard holds termination signals.
 agent:
   name: Codex
   model: GPT-6
@@ -86,6 +87,8 @@ For a native still, preserve the exact UTF-8 frame. Append the same kind of SAUC
 ### D6. Play one cycle before the About banner
 
 Run Spectrum only on an explicit `vtium-config --help about` or `vtium-config help about` request. Keep the banner and version from ADR-1407 D7. Play only when the banner would draw, the existing terminal probe identifies vtium, the session sets `TERM_PROGRAM=vtium`, and `NO_COLOR` is absent. Use 160×50 when it fits and 80×25 on smaller screens that fit it.
+
+Before entering the alternate screen, ask the native console which screen is active and whether the cursor is visible. Play only when the console confirms the main screen and reports cursor visibility. Leave a caller's alternate screen and saved cursor visibility alone. Bound the wait for replies and for room to write, so a paused reader cannot keep the terminal in raw mode.
 
 Play the four pages once on the alternate screen. Stop on a key or when the grid no longer fits. Restore the terminal before printing the banner. Leave the active font alone. A user who wants plain text can pipe the output or set `NO_COLOR=1`. The Help tab stays static.
 
