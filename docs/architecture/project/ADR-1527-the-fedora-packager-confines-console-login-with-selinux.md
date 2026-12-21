@@ -10,6 +10,7 @@ basis:
     via: "Fedora packaging discussion, 2026-12-20"
   - precedent: ADR-1522
   - evidence: "The enforcing Fedora 44 guest denied a transition from unconfined_service_t when login executed Bash. The Fedora 44 policy headers lack the noatsecure interface in the Fedora 45 headers."
+  - evidence: A shared executable label blocked systemctl during recovery. The Fedora builder joined identical executables until the recipe limited duplicate detection to data files. Unloading the policy from a live console left processes with invalid labels.
 agent:
   name: Codex
   model: GPT-6
@@ -40,11 +41,17 @@ The packager labels the console executable and matches the installed unit paths.
 
 Keep the console’s process split, the service settings, and Fedora’s enforcement in place. Review permissions against the installed files and the guest’s audit log. Record grants that affect processes outside the service. Keep diagnostic denials visible.
 
+The service copy in `/usr/libexec/vtium/` has its own inode. The administrator command and emergency getty use the ordinary binary in `/usr/bin/`. This keeps service management out of the console domain.
+
+To preserve sessions across restarts, systemd holds open pseudo-terminal masters. Fedora checks the receiver as well as the sender. Allow PID 1 to read and write those descriptors. The rule affects the entire init domain. It gives no permission to open the device.
+
 ### D2. Test the policy with its RPM
 
 Build the policy from reviewed source in the RPM repository. Install the policy and check the labels before enabling the console on an enforcing machine. A failed policy setup must leave a recovery login available.
 
 Check a real shell after authentication and the labels of the running processes. Verify the live upgrade, removal, and return to getty. Keep the publication decision separate for each distribution and release.
+
+Refuse final removal while processes still use the domain. The administrator stops the consoles from a separate login after users have saved their work. An upgrade keeps the domain available.
 
 ## Consequences
 
