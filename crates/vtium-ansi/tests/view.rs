@@ -195,6 +195,9 @@ fn exercise(native: bool, action: Action) {
                     break;
                 }
                 Action::Stalled => {
+                    // Reading the first part of the frame can leave room for
+                    // the restore sequence. Keep output stopped through exit.
+                    tcflow(&slave, Flow::OOff).unwrap();
                     kill_process(pid, Signal::TERM).unwrap();
                     break;
                 }
@@ -209,14 +212,13 @@ fn exercise(native: bool, action: Action) {
     let status = child.0.wait().unwrap();
     assert_eq!(tcgetattr(&slave).unwrap().local_modes, before.local_modes);
     assert_eq!(rustix::fs::fcntl_getfl(&slave).unwrap(), flags);
-    let stopped = matches!(action, Action::Stopped);
+    let stopped = matches!(action, Action::Stalled | Action::Stopped);
     if stopped {
         tcflow(&slave, Flow::OOn).unwrap();
     }
-    let failed =
-        stalled || stopped || matches!(action, Action::NextFifo | Action::Alternate | Action::Full);
+    let failed = stopped || matches!(action, Action::NextFifo | Action::Alternate | Action::Full);
     assert_eq!(status.code(), Some(i32::from(failed)));
-    if stalled || stopped {
+    if stopped {
         assert!(seen.windows(4).any(|s| s == b"ABCD"));
         return;
     }
