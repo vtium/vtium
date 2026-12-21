@@ -26,7 +26,7 @@ The adapter directory supplies `image.sha256` with the image digest on the first
 
 ## Replay existing evidence
 
-You can also check a saved run without starting QEMU. Use the original manifests from the builder.
+You can also check a saved run without starting QEMU. Use the original manifests from the builder and the checker from the same revision as the guest driver. Earlier logs lack the foreground VT and the process list after the upgrade.
 
 Keep each build's trusted `SHA256SUMS` outside the guest. Each file contains the two lines from `sha256sum` on the console and terminfo packages, with bare filenames. The release and package revision come from the build. The distribution checks the upgrade order with its package manager.
 
@@ -59,7 +59,7 @@ Save a separate UTF-8 serial log as `GUEST/PHASE/events.log`. The two guest dire
 
 Print `sha256sum` output from the directory containing the exact files about to enter the transaction. Preserve pacman's progress lines or apt's dpkg output. Record the version with `vtium --version`. The install and old phases then print `systemctl is-enabled vtium@tty3.service`.
 
-In login and getty, list the active units with `systemctl list-units` before announcing readiness. In all three interactive phases, print `A18-READY` and wait for the driver to log in and enter a command. Print `ps -eo user,pid,ppid,tty,cmd`, including the tester account's login shell (`-bash`), followed by `A18-SHELL`.
+In each interactive phase, wait for the unit to become active and list it with `systemctl list-units`. Print `A18-READY` and wait for the driver to log in and enter a command. Read `/sys/class/tty/tty0/active` and print `foreground tty3` for vtium or `foreground tty1` for getty. Follow it with the output of `ps -eo user,pid,ppid,tty,cmd`. On tty3 the parent IDs must lead from the tester's shell through `login` to that console's vtium process. On tty1 the shell must use tty1 directly. End the login checks with `A18-SHELL`.
 
 In the upgrade guest, the live, login, and remove phases check the saved configuration and font set at boot. Record both lines from `sha256sum --check` in order, `/etc/vtium/vtium.conf: OK` and `/etc/vtium/fonts/trial-glass.vtfrit: OK`. In live and login, follow the process list with the double quote from Shift+2 and the terminal size `32 102` on separate lines. Repeat the checksum check before `A18-SHELL`.
 
@@ -67,9 +67,11 @@ For the live transaction, a guest service reads the console's MainPID and the sh
 
 1. Print `before upgrade console=C shell=S`, with the two process IDs in place of C and S.
 2. Print the candidate digests, upgrade both packages, and print the new version. Read back the preserved configuration line, check both saved files again, and emit `A18-UPGRADED`.
-3. Have the driver enter another command in the same shell. Read both IDs again and print `after upgrade console=C shell=S` with the observed values.
+3. Have the driver enter another command in the same shell. Record the foreground VT and process list again. Check that the console, login process, shell, and pseudo-terminal stay the same. Read both IDs again and print `after upgrade console=C shell=S` with the observed values.
 
-Emit `A18-FAIL` on any failed guest check. End a successful log with `A18-PASS`. The checker exits nonzero at the first missing or inconsistent phase. See [the fixtures](tests.rs) for example lines.
+After removing both packages, check that `systemctl list-unit-files --no-legend --no-pager --plain` succeeds and lists units. Check that no unit name begins with `vtium`. Only then print `A18-REMOVED`.
+
+Emit `A18-FAIL` on any failed guest check. End a successful log with `A18-PASS`. The driver waits up to 40 seconds for QEMU to exit successfully before it uses the disk again. The checker exits nonzero at the first missing or inconsistent phase. See [the fixtures](tests.rs) for example lines.
 
 ## Scope
 

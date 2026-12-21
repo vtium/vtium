@@ -28,16 +28,22 @@ fn check(phase: &str, text: &str) -> Result<(), String> {
 const LOOK: &str = "/etc/vtium/vtium.conf: OK\n/etc/vtium/fonts/trial-glass.vtfrit: OK\n";
 const GRID: &str = "\"\n32 102\n";
 
+const LOGIN: &str = "foreground tty3
+root 100 1 ? /usr/bin/vtium --vt=tty1 --no-switchvt
+root 101 1 ? /usr/bin/vtium --vt=tty3 --no-switchvt
+root 109 101 ? login -- tester
+tester 111 109 pts/0 -bash
+";
+
 fn live() -> String {
     format!(
         "A18-SETUP
 A18-RUN job-42 live
 ID=arch
-{LOOK}vtium 0.2.0
+{LOOK}vtium@tty3.service loaded active running
+vtium 0.2.0
 A18-READY
-root 101 1 ? /usr/bin/vtium --vt=tty3 --no-switchvt
-tester 111 109 pts/0 -bash
-{GRID}{LOOK}A18-SHELL
+{LOGIN}{GRID}{LOOK}A18-SHELL
 before upgrade console=101 shell=111
 {}(1/2) upgrading vtium-terminfo      [#] 100%\r
 (2/2) upgrading vtium [#] 100%\r
@@ -45,7 +51,7 @@ before upgrade console=101 shell=111
 features bidi
 # keep this on upgrade
 {LOOK}A18-UPGRADED
-after upgrade console=101 shell=111
+{LOGIN}after upgrade console=101 shell=111
 A18-PASS
 ",
         packages("arch", "0.3.0-2")
@@ -68,6 +74,25 @@ fn follows_the_live_shell_across_the_transaction() {
         &retry.replace("0.3.0-2", "0.3.0-1")
     )
     .is_err());
+}
+
+#[test]
+fn rejects_a_login_on_another_console_before_or_after_upgrade() {
+    let good = live();
+    for (offset, _) in good.match_indices(LOGIN) {
+        for (from, to) in [
+            ("109 101", "109 100"),
+            ("111 109", "111 100"),
+            ("foreground tty3", "foreground tty1"),
+            ("foreground tty3", ""),
+            ("login -- tester", "login -- guest"),
+            ("pts/0", "pts/2"),
+        ] {
+            let mut bad = good.clone();
+            bad.replace_range(offset..offset + LOGIN.len(), &LOGIN.replace(from, to));
+            assert!(check("live", &bad).is_err(), "accepted {to:?} at {offset}");
+        }
+    }
 }
 
 #[test]
@@ -150,6 +175,7 @@ A18-RUN job-42 getty
 ID=arch
   getty@tty1.service loaded active running Getty on tty1
 A18-READY
+foreground tty1
 tester 101 99 tty1 -bash
 A18-SHELL
 A18-PASS
@@ -160,19 +186,28 @@ A18-PASS
     let login = getty
         .replace("getty", "login")
         .replace("login@tty1", "vtium@tty3")
-        .replace("tty1 -bash", "pts/0 -bash");
+        .replace("foreground tty1\ntester 101 99 tty1 -bash\n", LOGIN);
     check("login", &login).unwrap();
     assert!(check("login", &login.replace("vtium@tty3", "vtium@tty2")).is_err());
+    assert!(check("login", &login.replace("109 101", "109 100")).is_err());
+}
+
+#[test]
+fn requires_a_successful_unit_check_after_removal() {
     let remove = format!(
         "A18-SETUP
 A18-RUN job-42 remove
 ID=arch
 {LOOK}(1/2) removing vtium [#] 100%
 (2/2) removing vtium-terminfo [#] 100%
+A18-REMOVED
 A18-PASS
 "
     );
     check("remove", &remove).unwrap();
+    for line in ["", "Failed to list unit files", "vtium@.service enabled"] {
+        assert!(check("remove", &remove.replace("A18-REMOVED", line)).is_err());
+    }
     assert!(check("remove", &remove.replace(LOOK, "")).is_err());
     assert!(check("remove", &remove.replace("vtium-terminfo", "vtium")).is_err());
 }
@@ -185,8 +220,7 @@ A18-RUN job-42-upgrade login
 ID=arch
 {LOOK}vtium@tty3.service loaded active running
 A18-READY
-tester 111 109 pts/0 -bash
-{GRID}{LOOK}A18-SHELL
+{LOGIN}{GRID}{LOOK}A18-SHELL
 A18-PASS
 "
     );
