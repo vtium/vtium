@@ -4,11 +4,17 @@
 
 A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
 
-On Arch Linux, [install from the AUR](#arch-linux). On other distributions, [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
+[Download signed packages](https://packages.vtium.org/#packages) for Arch Linux, Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, or openSUSE Tumbleweed. These x86-64 builds require Linux 6.12 or later. Check your kernel with `uname -r`.
+
+Choose your distribution and follow the release instructions to verify and install both packages. Compare the full [signing key fingerprint](https://packages.vtium.org/#signing-keys) before importing the key. Direct downloads do not subscribe you to updates.
+
+Try the packages in a disposable VM first. Keep a separate login available so you can [restore the console](get-a-usable-console-back.md). On Fedora and openSUSE, read the SELinux and removal notes before installing.
+
+You can also [install from the AUR](#arch-linux) on Arch Linux or [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
-You can also [test signed packages in a disposable guest](signed-packages.md).
+To test updates with a local repository, follow [Test a signed package repository](signed-packages.md).
 
 ## Arch Linux
 
