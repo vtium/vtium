@@ -20,6 +20,9 @@ considered:
   - operator: aaronsb
     said: "I've gone through the ADRs and accept them"
     via: Maintainer review of the eight outstanding Alpha 18 proposals, 2026-12-21
+  - operator: aaronsb
+    said: "I think the yubikey protected working vault is fine. it means that technically, the vault is rather portable - we should be careful with it, but when operations are ran from a trusted machine it's fine."
+    via: 22 December 2026. The maintainer approves the change to D1 for routine package signing on a trusted machine.
 status: accepted
 date: 2026-12-20
 deciders:
@@ -41,7 +44,17 @@ A project download, a project package repository, and a distribution archive hav
 
 ### D1. Verify the inputs and keep the tested bytes
 
-The builder records the upstream release, recipe revision, target, and approved package digests as proposed in ADR-1522. An isolated signer verifies the input list and signs only that set. Test keys are disposable. The maintainer controls a separate offline OpenPGP signing key for each family. Arch has one, Debian and Ubuntu share one, and Fedora and openSUSE share one. Each packaging repository pins only its own public keyring in a reviewed commit. Keep private keys and revocation certificates off the runners. The project publishes full fingerprints through a second authenticated channel before asking a user to install a key.
+The builder records the upstream release, recipe revision, target, and approved package digests as proposed in ADR-1522. The signer verifies the input list and signs only the files the maintainer approves. Test keys are disposable.
+
+The maintainer controls a separate OpenPGP signing key for each family. Arch has one, Debian and Ubuntu share one, and Fedora and openSUSE share one. Each packaging repository pins only its own public keyring in a reviewed commit. Keep private keys and revocation certificates off the runners. The project publishes full fingerprints through a second authenticated channel before asking a user to install a key.
+
+#### Amendment of 22 December 2026
+
+The earlier rule read “An isolated signer verifies the input list and signs only that set. Test keys are disposable. The maintainer controls a separate offline OpenPGP signing key for each family.” Moving private keys between machines for every release creates opportunities to copy them to the wrong place.
+
+For routine releases, the maintainer may keep working copies in a portable, encrypted LUKS2 vault. Move the vault only while locked. Unlock it only on a trusted release machine using the YubiKey's [FIDO2 PIN and touch](https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html). Keep the recovery copies and revocation certificates offline. The working vault has no separate password unlock. Each OpenPGP key keeps its own passphrase.
+
+The touch authorizes access to the vault. The maintainer still approves the package digests and reviews the drafts before publication. The signer rechecks the approved files, signs them, and verifies each signature against the pinned public key. On success, failure, or cancellation, stop the signing agent, unmount the filesystem, and close the encrypted volume. Report any failure to lock it.
 
 ### D2. Use each client's verification model
 
@@ -75,8 +88,10 @@ A key's expiry and an index's age are separate questions. Measure how the client
 
 ## Gaps
 
-Private repositories and disposable keys exercise the clients. Each family still needs a production public keyring, independent fingerprint distribution and a recovery rehearsal. APT also needs automatic renewal. Keep public indexes on hold until the client has verified the production packages and the update path.
+All three packaging repositories pin public keys. The [downloads page](https://packages.vtium.org/#signing-keys) lists the fingerprints. The maintainer signed the Alpha 18 packages and checksum lists with the working vault. Recovery from the offline backup still needs an independent test. APT needs a way to renew signed indexes before they expire. Check each public repository with its native client before offering automatic updates.
 
 ## Consequences
+
+The release machine can access all three key files while the vault is open. A compromised machine could copy them or misuse an unlocked key. Removing the YubiKey alone leaves an open volume accessible.
 
 Clients can install and update by name. Each repository needs ongoing signing, metadata maintenance, and recovery tests.

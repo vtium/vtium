@@ -128,6 +128,7 @@ nav = [
 # is made. The patterns are read as a .gitignore's are.
 exclude_docs = """
 /scripts/
+/signing/AGENTS.md
 /AGENTS.md
 /CLAUDE.md
 *.tsv
