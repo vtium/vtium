@@ -1,6 +1,10 @@
 # Where to find vtium
 
-[Try vtium in your browser](https://vtium.github.io/vtium-demo/) or [download a virtual machine](https://github.com/vtium/vtium-demo/releases) for QEMU or VirtualBox. Log in as `demo` with no password. Run `vtium-demo-help` to see what you can try.
+[Try vtium in your browser](https://vtium.github.io/vtium-demo/) or [download a virtual machine](https://packages.vtium.org/) for QEMU or VirtualBox. Log in as `demo` with no password. Run `vtium-demo-help` to see what you can try.
+
+## Linux packages
+
+[Choose your distribution](https://packages.vtium.org/#packages) to download the console and terminfo packages for Arch Linux, Debian, Ubuntu, Fedora, or openSUSE. See [installation and recovery](install.md) before changing your login console.
 
 ## Projects using vtium
 
@@ -29,4 +33,4 @@ Each console package depends on a matching terminfo package and enables vtium on
 
 ## Building a package
 
-The [Arch packaging repository](https://github.com/vtium/vtium-arch) also has recipes for smaller systems. The [Debian packaging repository](https://github.com/vtium/vtium-debian) tracks work on packages for Debian 13 and later. For other distributions, see [how to build vtium from source](install.md#from-a-checkout).
+The [Arch packaging repository](https://github.com/vtium/vtium-arch) also has recipes for smaller systems. The [Debian and Ubuntu recipes](https://github.com/vtium/vtium-debian) build a separate package pair for each release. The [RPM recipes](https://github.com/vtium/vtium-rpm) cover Fedora and openSUSE. For other distributions, see [how to build vtium from source](install.md#from-a-checkout).
