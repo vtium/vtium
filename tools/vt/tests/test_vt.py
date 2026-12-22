@@ -321,6 +321,10 @@ CHECK_CONFIG = r"""for a; do
 	printf 'vtium-check %s\n' "$name" >>"$CALLS"
 	[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
 	frit=$frits/$name.vtfrit n=0 status=0
+	if [[ ${BIN_CHECK_TRUST:-} == refuse || ( ${BIN_CHECK_TRUST:-} && $frits != "$HOME/"* ) ]]; then
+		echo "vtium does not read the font set $name from $frit, because other users can change its directory." >&2
+		exit 6
+	fi
 	echo "each display uses the density it reports from its physical size for font sizes"
 	while IFS= read -r line || [ -n "$line" ]; do
 		n=$((n + 1))
@@ -550,6 +554,11 @@ class Stage:
         os.makedirs(os.path.dirname(self.holder_sock))
         self.holder_pid = os.path.join(tmp, "holder-pid")
         write(os.path.join(self.standins, "active"), "tty7\n", 0o644)
+        self.font_root = os.path.join(self.standins, "font-root")
+        for files in self.frit_fonts().values():
+            for path in files:
+                os.makedirs(os.path.dirname(self.font_root + path), exist_ok=True)
+                write(self.font_root + path, "", 0o644)
         self.home = os.path.join(tmp, "home")
         os.mkdir(self.home)
         self.login_shell = os.path.join(tmp, "login-shell")
@@ -582,6 +591,13 @@ class Stage:
         self.holds = os.path.join(tmp, "holds")
         self.bin_hold = os.path.join(tmp, "bin-hold")
 
+    def frit_fonts(self):
+        """Each font set of tools/vt/sections/frits by name, with the font files it names by path."""
+        d = os.path.join(VT, "sections", "frits")
+        return {f[:-len(".vtfrit")]: re.findall(r"^(?:source|script-source|strike)=(?:file|bdf|hex|outline):(/\S+)",
+                                                read(os.path.join(d, f)), re.M)
+                for f in sorted(os.listdir(d)) if f.endswith(".vtfrit")}
+
     def env(self, **extra):
         env = dict(os.environ)
         # An enclosing make's command line, such as make test-tools
@@ -595,6 +611,7 @@ class Stage:
         env.update(
             PATH=self.standins + os.pathsep + env["PATH"],
             VTIUM_VT_STANDINS=self.standins,
+            BIN_FONT_ROOT=self.font_root,
             # the specimens binary, which make vt-accept names to vt.sh for
             # the acceptance pass; make sets its own for every vt target
             VTIUM_VT_SPECIMENS=self.specimens,
@@ -700,9 +717,9 @@ class Case(unittest.TestCase):
                               capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
                               start_new_session=True)
 
-    def vt_sh(self, *args, timeout=WAIT_BOUND, **env):
+    def vt_sh(self, *args, timeout=WAIT_BOUND, answer=None, **env):
         return subprocess.run(["bash", VT_SH, *args], env=self.s.env(VTIUM_VT_BIN=self.s.bin, **env),
-                              capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
+                              input=answer, capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
                               start_new_session=True)
 
     def wait_ready(self):
@@ -1967,24 +1984,15 @@ class VtSh(Case):
     DEJAVU = "/usr/share/fonts/TTF/DejaVuSansMono.ttf"
     JETBRAINS = "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"
 
-    def frit_fonts(self):
-        """Each font set of tools/vt/sections/frits by name, with the font files it names by path."""
-        d = os.path.join(VT, "sections", "frits")
-        return {f[:-len(".vtfrit")]: re.findall(r"^(?:source|script-source|strike)=(?:file|bdf|hex|outline):(/\S+)",
-                                                read(os.path.join(d, f)), re.M)
-                for f in sorted(os.listdir(d)) if f.endswith(".vtfrit")}
-
     def fonts(self, lacking=(), untrusted=(), absent=()):
         """The stand-in check's machine: every font file the font sets name,
         under a font root of the test's own but those in `absent`, and a
         batch that lists each of them but those in `lacking`. The files in
         `untrusted` fail the trust rule."""
-        root = os.path.join(self.s.tmp, "font-root")
-        paths = sorted({p for ps in self.frit_fonts().values() for p in ps})
-        for p in paths:
-            if p not in absent:
-                os.makedirs(os.path.dirname(root + p), exist_ok=True)
-                write(root + p, "", 0o644)
+        root = self.s.font_root
+        paths = sorted({p for ps in self.s.frit_fonts().values() for p in ps})
+        for path in absent:
+            os.unlink(root + path)
         batch = os.path.join(self.s.tmp, "batch.conf")
         write(batch, "".join(p + "\n" for p in paths if p not in lacking), 0o644)
         env = dict(BIN_FONT_ROOT=root, BIN_BATCH=batch)
@@ -2007,7 +2015,7 @@ class VtSh(Case):
         # judge vtium's built-in font, so vt.sh refuses the run, names each
         # font and font set, and says how to activate the fonts.
         env = self.fonts(lacking=(self.DEJAVU, self.JETBRAINS))
-        users = [n for n, ps in self.frit_fonts().items() if self.DEJAVU in ps]
+        users = [n for n, ps in self.s.frit_fonts().items() if self.DEJAVU in ps]
         self.assertIn("acceptance-outline", users)
         for dry in ("1", ""):
             with self.subTest(dry_run=dry):
@@ -2026,6 +2034,46 @@ class VtSh(Case):
                 self.assertEqual(self.s.calls_of("sudo"), [])
                 self.assertFalse(os.path.exists(self.s.bin_args), "vtium started")
 
+    def test_missing_fonts_offer_to_stop_before_sudo(self):
+        cjk = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
+        small = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz"
+        # The script card shows 中文 in normal text, superscript and subscript.
+        # Neither size of Terminus has those characters.
+        unifont = "/usr/share/vtium/fonts/unifont_all-17.0.03.hex"
+        env = self.fonts(absent=(cjk, small, unifont))
+        for answer in ("", "\n", "n\n"):
+            with self.subTest(answer=answer):
+                p = self.vt_sh(answer=answer, **env)
+                self.refused(p, "Continue with skipped pages?")
+                self.assertIn(f"acceptance-outline: {cjk}", p.stderr)
+                self.assertIn(f"script-terminus: {small}", p.stderr)
+                self.assertIn(f"script-terminus: {unifont}", p.stderr)
+                self.assertEqual(self.s.calls_of("sudo"), [])
+        p = self.vt_sh(answer="y\n", **env)
+        # The fake console exits without writing a pass.
+        self.refused(p, "no pass from this run")
+        self.assertEqual(self.s.calls_of("sudo")[0], "-v")
+        self.assertTrue(os.path.exists(self.s.bin_args))
+
+    def test_a_private_copy_lets_the_check_read_a_font_set_under_tmp(self):
+        env = self.fonts(lacking=(self.JETBRAINS,))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", BIN_CHECK_TRUST="1", **env)
+        self.refused(p, f"{self.JETBRAINS} is not active")
+        self.assertEqual(self.s.calls_of("sudo"), [])
+
+    def test_an_unreadable_font_set_cannot_silently_pass_the_check(self):
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", BIN_CHECK_TRUST="refuse")
+        self.refused(p, "cannot check the fonts in ligatures-jetbrains")
+        self.assertEqual(os.listdir(self.s.caller_home), [])
+
+    def test_missing_fonts_on_a_dry_run_are_listed_only_for_selected_pages(self):
+        env = self.fonts(absent=(self.DEJAVU, self.JETBRAINS))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", **env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"ligatures-jetbrains: {self.JETBRAINS}", p.stderr)
+        self.assertNotIn(self.DEJAVU, p.stderr)
+        self.assertNotIn("Continue with skipped pages?", p.stderr)
+
     def test_the_pass_starts_when_every_font_is_active(self):
         # A font file that does not exist is the pass's own to report, as a
         # page it cannot show, so only a file that is there and not active
@@ -2037,7 +2085,7 @@ class VtSh(Case):
         self.assertEqual(sorted(self.s.calls_of("vtium-check")), self.PASS_FRITS)
 
     def test_only_the_font_sets_of_the_pages_named_are_checked(self):
-        env = self.fonts(lacking=tuple(p for ps in self.frit_fonts().values() for p in ps))
+        env = self.fonts(lacking=tuple(p for ps in self.s.frit_fonts().values() for p in ps))
         # A page with no font set needs no active font.
         p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", **env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)

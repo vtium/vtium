@@ -2,6 +2,19 @@
 
 When a shell prints a colored prompt, it sends a short instruction before the text to select a color. It sends another to restore the previous style or reset the attributes. These instructions are escape sequences. Editors use them to move the cursor, update one line, or clear the screen.
 
+[Look up a sequence](../sequences/index.md) by its first bytes or by what the program does.
+
+| Starts with | Reference | Example |
+|---|---|---|
+| A single byte | [Control characters](../sequences/index.md#control-characters) | Ring the bell with `BEL`. |
+| `ESC` | [ESC sequences](../sequences/index.md#esc-sequences) | Save the cursor position with `ESC 7`. |
+| `ESC [` | [CSI sequences](../sequences/index.md#csi-sequences) | Set text colors or move the cursor. |
+| `ESC ]` | [OSC strings](../sequences/index.md#osc-strings) | Start a hyperlink with `OSC 8`. |
+| `ESC P` | [DCS strings](../sequences/index.md#dcs-strings) | Request a setting or display a sixel image. |
+| `ESC _` | [APC strings](../sequences/index.md#apc-strings) | Send an image with the kitty graphics protocol. |
+
+## Try a color sequence
+
 ![A console screen of color swatches: the 6 by 6 by 6 color cube and the gray ramp of the 256-color palette, the 16 numbered standard colors, smooth gradients through every hue and from black to white, and nine rows of 16 swatches, one row for each of vtium's named palettes.](../showcase/color.png)
 
 You can try this in a shell. The first sequence selects bold blue text and the second resets the attributes.
@@ -10,7 +23,7 @@ You can try this in a shell. The first sequence selects bold blue text and the s
 printf '\033[1;34mHello\033[0m\n'
 ```
 
-See [Color examples](../showcase/color.md) and the [escape sequence reference](../sequences/index.md).
+See [Color examples](../showcase/color.md).
 
 ## How vtium interprets a sequence
 

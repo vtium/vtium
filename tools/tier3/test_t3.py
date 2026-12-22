@@ -113,6 +113,75 @@ SCRIPTS = {
 }
 
 
+class NativePackagesTest(unittest.TestCase):
+    def test_requires_clean_vm_shutdown_after_pass(self):
+        from pathlib import Path
+        from native import qemu
+        with mock.patch.object(qemu, "Qemu") as machine, mock.patch.object(qemu, "make_iso"):
+            vm = machine.return_value
+            for status in (0, 1, None):
+                with self.subTest(status=status):
+                    vm.reset_mock()
+                    vm.wait_exit.return_value = status
+                    with self.assertRaises(RuntimeError) if status != 0 else contextlib.nullcontext():
+                        qemu.boot("install", Path(_RUN.name), "disk", "clean")
+                    vm.wait_exit.assert_called_once_with(40)
+                    vm.stop.assert_called_once()
+
+    def guest_commands(self, phase, stubs):
+        # Run only the unit checks with an empty search path and fake services.
+        with open(os.path.join(t3_common.HERE, "native", "check")) as source:
+            body = source.read()
+        if phase == "remove":
+            commands = body.split("\nremove)\n", 1)[1].split(";;", 1)[0]
+        else:
+            commands = body.split("\nlive|login|getty)\n", 1)[1].split("echo A18-READY", 1)[0]
+        return subprocess.run(["/bin/bash", "-ec", stubs + commands], capture_output=True, text=True,
+                              env={"phase": phase, "candidate": "test", "PATH": "/nonexistent"})
+
+    def test_failed_unit_enumeration_stops_removal(self):
+        unrelated = "getty@.service enabled"
+        for status, unit in [(1, ""), (1, unrelated), (0, ""), (0, unrelated),
+                             (0, unrelated + "\nvtium@.service disabled")]:
+            with self.subTest(status=status, unit=unit):
+                result = self.guest_commands("remove", f"""
+                    expect_pair() {{ :; }}
+                    remove_pair() {{ :; }}
+                    systemctl() {{
+                        test "$1" = list-unit-files
+                        echo '{unit}'
+                        return {status}
+                    }}
+                """)
+                self.assertEqual(result.returncode == 0, status == 0 and unit == unrelated)
+                self.assertEqual("A18-REMOVED" in result.stdout, result.returncode == 0)
+
+    def test_unit_snapshot_follows_readiness(self):
+        for phase, unit in [("getty", "getty@tty1"), ("login", "vtium@tty3")]:
+            with self.subTest(phase=phase):
+                result = self.guest_commands(phase, """
+                    expect_pair() { :; }
+                    vtium() { :; }
+                    command() { return 1; }
+                    sleep() { ready=yes; }
+                    systemctl() {
+                        case "$1" in
+                        is-active) test "$ready" = yes ;;
+                        list-units) echo "$ready $2" ;;
+                        esac
+                    }
+                """)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("yes " + unit, result.stdout)
+
+    def test_serial_evidence(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(tmp, "native-tests")
+            source = os.path.join(t3_common.HERE, "native", "check.rs")
+            subprocess.run(["rustc", "--edition=2021", "--test", source, "-o", binary], check=True)
+            subprocess.run([binary], check=True)
+
+
 class ScreenTextTest(unittest.TestCase):
     def test_real_screens(self):
         self.assertTrue(t3_evaluate.screen_text("sgr", LOG)[2]

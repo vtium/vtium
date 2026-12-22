@@ -3,7 +3,7 @@
 <p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo/vtium-logo-blink-on-dark-128.gif"><img src="docs/assets/logo/vtium-logo-blink-on-light-128.gif" alt="The VTium logo: vt in white character cells with an amber block cursor that blinks, on blue-green glass with red, green and blue subpixels" width="128" height="128"></picture></p>
 
 [![CI](https://github.com/vtium/vtium/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vtium/vtium/actions/workflows/ci.yml)
-[![Docs](https://github.com/vtium/vtium/actions/workflows/docs.yml/badge.svg?branch=main)](https://vtium.github.io/vtium/)
+[![Docs](https://github.com/vtium/vtium/actions/workflows/docs.yml/badge.svg?branch=main)](https://vtium.org/)
 [![Release](https://img.shields.io/github/v/release/vtium/vtium?include_prereleases&label=release)](https://github.com/vtium/vtium/releases)
 [![Platform](https://img.shields.io/badge/platform-Linux%20console%20(KMS%2FDRM%2C%20fbdev)-informational)](docs/features.md#displays)
 [![Architectures](https://img.shields.io/badge/arch-x86__64%20%7C%20aarch64%20%7C%20armv7-informational)](docs/features.md#small-machines)
@@ -14,24 +14,28 @@
 
 **vtium is a terminal for the Linux console.** You can use a mouse in your editor, view images at the command line, and run tmux in 24-bit color, even without a desktop.
 
-[Try vtium in your browser](https://vtium.github.io/vtium-demo/) or [read the documentation](https://vtium.github.io/vtium/). The demo boots a small Linux system in a browser tab. The first visit downloads about 52 MB.
+[Try vtium in your browser](https://vtium.github.io/vtium-demo/) or [read the documentation](https://vtium.org/). The demo boots a small Linux system in a browser tab. The first visit downloads about 52 MB.
 
 Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On that screen, vtium can replace getty, the program that normally displays the login prompt. You log in with your usual username and password. vtium uses [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the Linux graphics interface, to render on the CPU or GPU.
 
-**Before you install** — vtium is alpha software. The latest release is 0.1.0-alpha.17. The Arch package enables vtium on **every free VT**. Each VT starts using vtium the next time it opens. Without a display manager, this includes VT 1, where you see the boot messages. To limit your first trial to one screen, follow [Try vtium on one VT](docs/tutorial-try-vtium.md).
+**Before you install** — vtium is alpha software. The Arch package enables vtium on **every free VT**. Each VT starts using vtium the next time it opens. Without a display manager, this includes VT 1, where you see the boot messages. To limit your first trial to one screen, follow [Try vtium on one VT](docs/tutorial-try-vtium.md).
 
 [![Nine parts of vtium's showcase screens, in three rows of three. The first row shows lines of letters and digits in double width and double height, rows of color emoji with skin tones, flags and keycaps, and the Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt above a gallery of pictures, and three cubes of the 256 colors. The third row shows Rust code with programming ligatures and four boxes drawn in light, heavy, double and round lines. Last comes one sentence in Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.](docs/showcase/grid.png)](docs/showcase/README.md)
 
 *Parts of nine showcase screens rendered by vtium, each cropped at full size with no scaling. [The showcase](docs/showcase/README.md) has the whole screens and explains how they were captured.*
 
+## New in [Alpha 18](docs/releases/0.1.0-alpha.18.md)
+
+[View ANSI art](docs/ansi-art.md), play [Spectrum](crates/vtium-spectrum/README.md) with `vtium-config --help about`, or [run the terminal engine from Rust](docs/api/getting-started.md).
+
 ## What vtium does
 
-- **Read and write in several languages.** Mix Arabic, English, and emoji on one line. A [font set](https://vtium.github.io/vtium/home/text/) can pair bitmap letters with outline fonts for other scripts. vtium can render [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) even when your fonts lack them.
-- **Customize each screen.** A [look](https://vtium.github.io/vtium/concepts/looks/) combines a font set, size, color scheme, and effects. Try larger text on a laptop or a high-contrast palette on a projector.
-- **Share a machine.** Mirror a terminal on [multiple displays](https://vtium.github.io/vtium/home/displays/) or give each person a separate login with a dedicated [keyboard and mouse](https://vtium.github.io/vtium/home/input/).
-- **Preview files in the terminal.** File managers and plotting tools can show [inline images](https://vtium.github.io/vtium/home/images/) using sixel, kitty graphics, or iTerm2.
+- **Read and write in several languages.** Mix Arabic, English, and emoji on one line. A [font set](https://vtium.org/home/text/) can pair bitmap letters with outline fonts for other scripts. vtium can render [Symbols for Legacy Computing](https://arewelegacycomputingyet.com/) even when your fonts lack them.
+- **Customize each screen.** A [look](https://vtium.org/concepts/looks/) combines a font set, size, color scheme, and effects. Try larger text on a laptop or a high-contrast palette on a projector.
+- **Share a machine.** Mirror a terminal on [multiple displays](https://vtium.org/home/displays/) or give each person a separate login with a dedicated [keyboard and mouse](https://vtium.org/home/input/).
+- **Preview files in the terminal.** File managers and plotting tools can show [inline images](https://vtium.org/home/images/) using sixel, kitty graphics, or iTerm2.
 
-For application support, see [Escape sequences and protocols](https://vtium.github.io/vtium/home/language/) and [Links, clipboard, and panes](https://vtium.github.io/vtium/home/leaves-to-other-tools/). Before deploying vtium, check the [hardware requirements](https://vtium.github.io/vtium/home/where-it-runs/) and [permissions](https://vtium.github.io/vtium/home/security-and-system/).
+For application support, see [Escape sequences and protocols](https://vtium.org/home/language/) and [Links, clipboard, and panes](https://vtium.org/home/leaves-to-other-tools/). Before deploying vtium, check the [hardware requirements](https://vtium.org/home/where-it-runs/) and [permissions](https://vtium.org/home/security-and-system/).
 
 ## Where to start
 
@@ -68,7 +72,7 @@ Run `vtium status` to see how vtium assigned your devices. To match names to phy
 ## If something goes wrong
 
 - **Switch away.** Press Ctrl+Alt and the function key for your desktop or another VT. If the keyboard stops responding, [systemd's watchdog](docs/systemd.md#a-hung-vtium-and-the-watchdog) ends a hung vtium after 30 seconds. You can also connect over SSH from another machine.
-- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](https://vtium.github.io/vtium/home/security-and-system/#with-systemd-and-logind-and-without-them).
+- **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](https://vtium.org/home/security-and-system/#with-systemd-and-logind-and-without-them).
 - **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](docs/install.md#giving-vtium-a-vt).
 - **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
 - **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.

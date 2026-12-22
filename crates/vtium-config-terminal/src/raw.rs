@@ -39,6 +39,8 @@ pub struct Answers {
     pub replies: Vec<Reply>,
     /// DA1's parameters, or `None` when DA1's reply did not come.
     pub attributes: Option<Vec<u16>>,
+    /// DEC private mode numbers and statuses in reply order.
+    pub modes: Vec<(u16, u8)>,
     /// The capabilities XTGETTCAP's replies say the terminal has.
     pub capabilities: Vec<String>,
 }
@@ -81,6 +83,7 @@ pub fn ask(
                     answers.attributes = Some(params);
                     return Ok(answers);
                 }
+                Heard::Mode(number, status) => answers.modes.push((number, status)),
                 Heard::Reply(r) => answers.replies.push(r),
                 Heard::Capabilities(names) => answers.capabilities.extend(names),
             }
@@ -119,28 +122,32 @@ pub struct Timed<'a> {
 }
 
 impl<'a> Timed<'a> {
-    /// A read of `tty` that ends at `deadline`, and writes that go to
-    /// `tty` as they are.
+    /// Read until the deadline. On a nonblocking terminal, a write that
+    /// has to wait for room shares the same deadline.
     pub fn new(tty: BorrowedFd<'a>, deadline: Instant) -> Timed<'a> {
         Timed { tty, deadline }
+    }
+
+    fn ready(&self, events: PollFlags) -> io::Result<bool> {
+        loop {
+            let left = self.deadline.saturating_duration_since(now());
+            if left.is_zero() {
+                return Ok(false);
+            }
+            let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
+            let mut fds = [PollFd::new(&self.tty, events)];
+            match poll(&mut fds, Some(&left)) {
+                Ok(n) => return Ok(n != 0),
+                Err(Errno::INTR) => continue,
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 }
 
 impl Read for Timed<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let left = self.deadline.saturating_duration_since(now());
-            if left.is_zero() {
-                return Ok(0);
-            }
-            let left = Timespec::try_from(left).map_err(|_| io::ErrorKind::InvalidInput)?;
-            let mut fds = [PollFd::new(&self.tty, PollFlags::IN)];
-            match poll(&mut fds, Some(&left)) {
-                Ok(0) => return Ok(0),
-                Ok(_) => {}
-                Err(Errno::INTR) => continue,
-                Err(e) => return Err(e.into()),
-            }
+        while self.ready(PollFlags::IN)? {
             return match rustix::io::read(self.tty, &mut *buf) {
                 Ok(0) if !buf.is_empty() => Err(io::ErrorKind::UnexpectedEof.into()),
                 Ok(n) => Ok(n),
@@ -148,12 +155,19 @@ impl Read for Timed<'_> {
                 Err(e) => Err(e.into()),
             };
         }
+        Ok(0)
     }
 }
 
 impl Write for Timed<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        Ok(rustix::io::write(self.tty, buf)?)
+        loop {
+            match rustix::io::write(self.tty, buf) {
+                Err(Errno::AGAIN) if self.ready(PollFlags::OUT)? => continue,
+                Err(Errno::AGAIN) => return Err(io::ErrorKind::TimedOut.into()),
+                result => return Ok(result?),
+            }
+        }
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -219,7 +233,7 @@ impl<'a> Raw<'a> {
     /// it drops. The raw mode counts keys that the line mode before held
     /// back until a newline, so this asks after the mode is set. When the
     /// terminal cannot say, the input counts as waiting.
-    pub(crate) fn typed_ahead(&mut self) -> bool {
+    pub fn typed_ahead(&mut self) -> bool {
         self.keep = !matches!(ioctl_fionread(self.tty), Ok(0));
         self.keep
     }

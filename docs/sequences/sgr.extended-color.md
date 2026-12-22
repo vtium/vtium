@@ -36,6 +36,7 @@ These tests check what vtium does with the sequences on this page.
 - [tools/conformance/corpus/cases/sgr-color-semicolon-subparams.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-semicolon-subparams.bin)
 - [tools/conformance/corpus/cases/sgr-extended-color.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-extended-color.bin)
 - [tools/conformance/corpus/cases/sgr-subparam-overflow.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-subparam-overflow.bin)
+- [tools/conformance/scenarios/view-ansi-print.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/view-ansi-print.scenario)
 
 ## Where to read more
 

@@ -126,6 +126,45 @@ impl CursorStyle {
     }
 }
 
+/// Why the terminal returned control to the host. A pause can coincide
+/// with the final byte of the input buffer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InputStop {
+    /// The terminal read the entire buffer without pausing.
+    Complete,
+    /// Pending output reached [`REPLIES_PENDING_MAX`](crate::REPLIES_PENDING_MAX).
+    /// Drain the output. If the host holds replies, it may need to settle
+    /// the size and release the hold first.
+    RepliesFull,
+    /// A synchronized update ended. The host can present the frame.
+    SyncEnd,
+    /// Take the font request with [`Terminal::take_font_request`].
+    Font,
+    /// Take the trial request with [`Terminal::take_look_trial`].
+    LookTrial,
+    /// Take the size request with [`Terminal::take_grid_request`].
+    Grid,
+    /// Take the display request with [`Terminal::take_display_request`].
+    Display,
+    /// The terminal awaits an answer to an image request.
+    #[cfg(feature = "images")]
+    ImageRequest,
+    /// The call reached its image work limit. The host can yield before
+    /// continuing with a fresh budget.
+    #[cfg(feature = "images")]
+    ImageWork,
+}
+
+/// The result of one call to [`Terminal::input_step`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InputStep {
+    /// Bytes consumed from the start of the supplied buffer.
+    pub consumed: usize,
+    /// The event or condition that ended the call.
+    pub stop: InputStop,
+}
+
 /// A terminal: a parser and the state it drives.
 #[derive(Clone)]
 pub struct Terminal {
@@ -238,7 +277,7 @@ struct State {
     screen: Screen,
     /// Bytes the terminal writes to the program, in order: replies, and
     /// what keys, the pointer, focus and pastes send.
-    out: Vec<u8>,
+    out: reply::Queue,
     /// The replies the host holds, until it releases them.
     hold: Option<reply::Hold>,
     modes: Modes,
@@ -270,8 +309,8 @@ struct State {
     mouse_last: Option<(usize, usize)>,
     /// Mode 2026 holds that have ended, by any cause.
     sync_frames: u64,
-    /// The input call returns: a synchronized update just ended.
-    pause: bool,
+    /// An event the host can handle before the next input call.
+    pause: Option<InputStop>,
     dcs: Dcs,
     /// The cursor's blink interval, `CSI 16 ; Pn ]` (the Linux console's).
     cursor_blink_ms: Option<u32>,
@@ -311,7 +350,7 @@ impl Terminal {
     pub fn new(cols: usize, rows: usize, scrollback_cap: usize) -> Self {
         let mut state = State {
             screen: Screen::new(cols, rows, scrollback_cap),
-            out: Vec::new(),
+            out: reply::Queue::default(),
             hold: None,
             modes: Modes::INITIAL,
             host: HostSettings {
@@ -347,7 +386,7 @@ impl Terminal {
             bell: false,
             mouse_last: None,
             sync_frames: 0,
-            pause: false,
+            pause: None,
             dcs: Dcs::Ignored,
             cursor_blink_ms: None,
             blank: BlankRequest::default(),
@@ -372,29 +411,51 @@ impl Terminal {
         }
     }
 
-    /// Feeds bytes from the program, and returns how many the parser took:
-    /// fewer than all when a synchronized update ended, right after the
-    /// byte that ended it, so the host can present the frame; and while
-    /// the replies waiting for the host reach
-    /// [`REPLIES_PENDING_MAX`](crate::REPLIES_PENDING_MAX), until it takes
-    /// them: at the bound it takes nothing. In a build with images it also
-    /// stops right after a string whose handler asked the image helper,
-    /// taking nothing until the reply is handed back, and once the call's
-    /// image work reaches its bound (ADR-1100, D5 and D7).
+    /// Feeds bytes from the program and returns how many the parser took.
+    /// Use [`input_step`](Self::input_step) to learn why it stopped.
     pub fn input(&mut self, bytes: &[u8]) -> usize {
+        self.input_step(bytes).consumed
+    }
+
+    /// Feed a buffer from the program. Keep the suffix after the consumed
+    /// bytes and handle the stop even when the suffix is empty. A request
+    /// or frame gives the host a chance to act before the next byte.
+    /// [`input_blocked`](Self::input_blocked) reports what must clear
+    /// before the terminal can read more input.
+    ///
+    /// References:
+    /// - ADR-1100 D5: the limit on image work per input call.
+    /// - ADR-1100 D7: input waits for the helper to answer an image request.
+    pub fn input_step(&mut self, bytes: &[u8]) -> InputStep {
+        if let Some(stop) = self.input_blocked() {
+            return InputStep { consumed: 0, stop };
+        }
+        self.state.pause = None;
+        #[cfg(feature = "images")]
+        self.state.screen.take_image_work();
+        let consumed = self.parser.advance(&mut self.state, bytes);
+        self.state.screen.refresh_hover();
+        let stop = match self.state.pause.or_else(|| self.input_blocked()) {
+            Some(reason) => reason,
+            #[cfg(feature = "images")]
+            None if self.state.images_paused() => InputStop::ImageWork,
+            None => InputStop::Complete,
+        };
+        InputStep { consumed, stop }
+    }
+
+    /// What would keep the next call from consuming a byte. Check again
+    /// after draining output or answering an image request. Other stops
+    /// apply only to the call that reported them.
+    pub fn input_blocked(&self) -> Option<InputStop> {
         if self.replies_full() {
-            return 0;
+            return Some(InputStop::RepliesFull);
         }
         #[cfg(feature = "images")]
         if self.image_request_pending() {
-            return 0;
+            return Some(InputStop::ImageRequest);
         }
-        self.state.pause = false;
-        #[cfg(feature = "images")]
-        self.state.screen.take_image_work();
-        let taken = self.parser.advance(&mut self.state, bytes);
-        self.state.screen.refresh_hover();
-        taken
+        None
     }
 
     /// The host resets the terminal as RIS does: the screen and the
@@ -414,7 +475,7 @@ impl Terminal {
         self.abandon_image_request();
         self.parser = Parser::new();
         self.state.hard_reset();
-        self.state.out.clear();
+        self.state.out = reply::Queue::default();
         if self.state.hold.is_some() {
             self.state.hold = Some(reply::Hold::default());
         }
@@ -429,14 +490,22 @@ impl Terminal {
         &mut self.state.screen
     }
 
-    /// The bytes written to the program since the last
-    /// [`take_replies`](Self::take_replies).
+    /// Bytes ready to send to the program, in order.
     pub fn replies(&self) -> &[u8] {
-        &self.state.out
+        self.state.out.ready()
     }
 
+    /// Take up to `limit` bytes from the front of [`replies`](Self::replies).
+    /// A drain can split a reply. Keep any unwritten bytes ahead of the
+    /// next drain. Held replies stay in the hold, so a full queue can
+    /// yield no bytes until [`release_replies`](Self::release_replies).
+    pub fn drain_replies(&mut self, limit: usize) -> Vec<u8> {
+        self.state.out.drain(limit)
+    }
+
+    /// Take all bytes ready to send to the program.
     pub fn take_replies(&mut self) -> Vec<u8> {
-        core::mem::take(&mut self.state.out)
+        self.drain_replies(usize::MAX)
     }
 
     /// Holds the replies to the program's queries until
@@ -824,7 +893,7 @@ impl Terminal {
         }
         let mut rest = bytes;
         while !rest.is_empty() {
-            self.state.pause = false;
+            self.state.pause = None;
             let taken = self.parser.advance(&mut self.state, rest);
             if taken == 0 {
                 // The replies are at their bound: the rest of the echo is
@@ -1515,6 +1584,6 @@ impl Consumer for State {
         if self.images_paused() {
             return true;
         }
-        self.pause || self.pending() >= REPLIES_PENDING_MAX
+        self.pause.is_some() || self.pending() >= REPLIES_PENDING_MAX
     }
 }

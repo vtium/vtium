@@ -4,6 +4,7 @@ The figures of vtium's documentation pages outside the decision records, which k
 
 | Path | What it is | How it is made |
 |---|---|---|
+| `welcome.png` | [About VTium](../index.md) shows the Earth, greetings in twelve languages, and the waiting shell prompt. | VTium on a Linux console, captured over HDMI as described below. |
 | `concepts-pieces.svg` | [concepts/suite.md](../concepts/suite.md): vtium's suite, which pieces run as root, which as nobody and which as the user, the pty between vtium and the session, the two helpers that vtium starts, the font helper over two pipes and the image helper over a socket pair, and the one sudo of each install of vtium.conf or a frit | Written by hand; `rsvg-convert concepts-pieces.svg -o OUT.png` renders it to check |
 | `concepts-vt-handover.svg` | [concepts/start-up.md](../concepts/start-up.md): who holds the display and the input across a VT switch away and back; the showcase also shows it on its page displays and VTs, as `showcase-borrowed.tsv` lists | Written by hand, its claims in `concepts-vt-handover.claims.tsv`; `rsvg-convert concepts-vt-handover.svg -o OUT.png` renders it to check |
 | `concepts-works-processes.svg` | [concepts/how-vtium-works.md](../concepts/how-vtium-works.md): the processes that run with vtium, the user each runs as, the console's threads, the crates in each, and the channels between them | Written by hand, its claims in `concepts-works-processes.claims.tsv`; `rsvg-convert concepts-works-processes.svg -o OUT.png` renders it to check |
@@ -138,3 +139,18 @@ for p in save:save fresh-install:settings-typing cullet-mono-11:looks-card-list 
 done
 ```
 | `looks-crt-afterglow-btop.png` | [looks.md](../looks.md): btop on a 1920×1080 console under the `crt-afterglow` preset, on the GPU path of an Intel UHD 630 laptop, 2026-12-02 | Captured from the running console over ssh with ffmpeg's KMS grabber, detiled through VAAPI: `sudo ffmpeg -device /dev/dri/card1 -f kmsgrab -i - -frames:v 1 -vf "hwmap=derive_device=vaapi,scale_vaapi=format=nv12,hwdownload,format=nv12" shot.png`. NV12 halves the color resolution, so thin colored details are softer than on the screen. The capture shows no mouse arrow: the console it was taken from drew the arrow on the display's cursor plane, which the grabber does not read. |
+
+## The welcome on About VTium
+
+The screenshot comes from vtium 0.1.0-alpha.17 on a 1920×1080 Linux console. A temporary look uses Noto Sans Mono at 18 points and 112 DPI with the arabic, hebrew, indic, cjk-sc, and unifont layers. The cells measure 16×36 pixels. The Earth is NASA's Apollo 17 photograph from `tools/tier3/showcase-photos/whole-earth.png`.
+
+Run the [demo welcome script](https://github.com/vtium/vtium-demo/blob/4bc336ec0541379f53a1837b67b8a2509d564fb4/guest/usr/lib/vtium-demo/welcome) from the root of the vtium checkout. Use a script for the commands below so the shell prints only the final prompt. The first 27 lines of output include the title, space for the picture, and the greetings. The next command places the prompt below them.
+
+```sh
+bash /path/to/welcome tools/tier3/showcase-photos/whole-earth.png /dev/null | head -n 27
+printf '\033[17;3H\033[?12l\033[2 q'
+cd ~
+PS1='\W \$ ' bash --noprofile --norc -i
+```
+
+Start that shell in your home directory so its prompt shows `~`. Capture the top left 1024×648 pixels of the HDMI signal at native size with the cursor visible. Exit the shell when you finish.

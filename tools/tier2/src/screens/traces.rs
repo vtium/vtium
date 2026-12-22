@@ -1072,6 +1072,11 @@ const TRACES: &[Trace] = &[
         n(None, Some(FONT_SET), None),
     ),
     t(
+        "ansi-ibm-vga-9x16",
+        Verifies(&["ADR-1010 D8", "ADR-1011 D1"]),
+        n(None, Some(FONT_SET), None),
+    ),
+    t(
         "proportional",
         Verifies(&["ADR-1311 D1", "ADR-1302 D7"]),
         n(None, Some(FONT_SET), None),

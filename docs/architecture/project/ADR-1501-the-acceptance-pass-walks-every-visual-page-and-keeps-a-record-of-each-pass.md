@@ -59,6 +59,9 @@ considered:
   - operator: aaronsb
     said: "Accept it (Recommended)"
     via: steering session, 2026-11-12, at the question tool, after the maintainer walked the acceptance pass on both render paths (CPU 67 yes, GPU 68 yes; both committed under docs/acceptance/)
+  - operator: aaronsb
+    said: "we should probably add a test requirements check at the beginning of the session, so it can offer to exit early if fonts etc are missing"
+    via: Padnoir console review, 2026-12-21. The CPU pass skipped 21 pages for a missing CJK file and used a fallback for inactive Terminus files.
 status: accepted
 date: 2026-11-03
 deciders:
