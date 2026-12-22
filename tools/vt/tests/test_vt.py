@@ -2037,13 +2037,17 @@ class VtSh(Case):
     def test_missing_fonts_offer_to_stop_before_sudo(self):
         cjk = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
         small = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz"
-        env = self.fonts(absent=(cjk, small))
+        # The script card shows 中文 in normal text, superscript and subscript.
+        # Neither size of Terminus has those characters.
+        unifont = "/usr/share/vtium/fonts/unifont_all-17.0.03.hex"
+        env = self.fonts(absent=(cjk, small, unifont))
         for answer in ("", "\n", "n\n"):
             with self.subTest(answer=answer):
                 p = self.vt_sh(answer=answer, **env)
                 self.refused(p, "Continue with skipped pages?")
                 self.assertIn(f"acceptance-outline: {cjk}", p.stderr)
                 self.assertIn(f"script-terminus: {small}", p.stderr)
+                self.assertIn(f"script-terminus: {unifont}", p.stderr)
                 self.assertEqual(self.s.calls_of("sudo"), [])
         p = self.vt_sh(answer="y\n", **env)
         # The fake console exits without writing a pass.
