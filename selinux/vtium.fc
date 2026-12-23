@@ -1,5 +1,0 @@
-/usr/bin/vtium		--	gen_context(system_u:object_r:vtium_exec_t,s0)
-/usr/lib/system/vtium.\.* -- gen_context(system_u:object_r:vtium_unit_file_t,s0)
-/etc/vtium(/.*)?		gen_context(system_u:object_r:vtium_conf_t,s0)
-/run/vtium(/.*)?    gen_context(system_u:object_r:vtium_var_run_t,s0)
-/var/cache/vtium(/.*)? gen_context(system_u:object_r:vtium_cache_t,s0)

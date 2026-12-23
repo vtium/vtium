@@ -2130,8 +2130,4 @@ COMMIT ?= HEAD
 
 .PHONY: stage-check
 stage-check: ## Fetch main from origin and fail unless COMMIT (default HEAD) descends from it, before stage moves to COMMIT
-	@tools/stage/check '$(COMMIT)
-
-.PHONY: selinux
-selinux:
-	$(MAKE) -C selinux vtium.pp
+	@tools/stage/check '$(COMMIT)'
