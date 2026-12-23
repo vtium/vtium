@@ -41,7 +41,7 @@ The Fedora packager builds a local SELinux policy with Fedora’s development he
 
 In the Fedora 44 trial the service ran in the generic service domain. Authentication succeeded. SELinux refused the transition from that domain to the user’s shell. The audit log also recorded systemd access to the pseudo-terminal master.
 
-A contributor reported a working Fedora 45 configuration. The two Fedora releases supply different login interfaces. Each build needs to use interfaces available on its target.
+[auhsoj05](https://github.com/auhsoj05) reported a working Fedora 45 configuration and contributed the SELinux rules that made it work. The two Fedora releases supply different login interfaces. Each build needs to use interfaces available on its target.
 
 ## Decision
 
