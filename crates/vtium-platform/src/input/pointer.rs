@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 use super::{Button, PointerEvent};
 use crate::input::words;
 use crate::ioctl::{
-    ABS_X, ABS_Y, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_TOOL_DOUBLETAP, BTN_TOOL_TRIPLETAP,
-    BTN_TOUCH, REL_WHEEL, REL_X, REL_Y,
+    ABS_X, ABS_Y, BTN_LEFT, BTN_MIDDLE, BTN_RIGHT, BTN_TOUCH, REL_WHEEL, REL_X, REL_Y,
 };
 
 /// Two left presses closer than this are a double click.
@@ -137,7 +136,9 @@ impl Pointer {
     }
 
     /// `EV_KEY` for a button: press and release, a left press soon after
-    /// the last a double click, and a touch starting or ending.
+    /// the last a double click, and a touch starting or ending. A touchpad
+    /// also reports how many fingers touch it as keys. Those press no
+    /// button, since fingers that scroll or rest on the pad click nothing.
     pub(crate) fn button(&mut self, code: u16, value: i32, now: Instant) -> Option<PointerEvent> {
         if value > 1 {
             return None;
@@ -155,7 +156,7 @@ impl Pointer {
                 (Button::Left, double)
             }
             BTN_RIGHT => (Button::Right, false),
-            BTN_MIDDLE | BTN_TOOL_DOUBLETAP | BTN_TOOL_TRIPLETAP => (Button::Middle, false),
+            BTN_MIDDLE => (Button::Middle, false),
             BTN_TOUCH => {
                 self.touching = pressed;
                 if pressed {

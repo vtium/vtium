@@ -1114,6 +1114,85 @@ fn a_touchpad_moves_the_pointer_by_the_fingers_motion() {
     assert_eq!(xs, [0, 20, 20, 20, 25, 10]);
 }
 
+/// `BTN_TOOL_DOUBLETAP`, `linux/input-event-codes.h`: two fingers touch.
+const TWO_FINGERS: u16 = 0x14d;
+/// `BTN_TOOL_TRIPLETAP`, `linux/input-event-codes.h`: three fingers touch.
+const THREE_FINGERS: u16 = 0x14e;
+
+// The kernel reports how many fingers touch the pad with key codes of
+// their own. Fingers that scroll or rest there press nothing, so lifting
+// them pastes nothing.
+#[test]
+fn two_or_three_fingers_on_a_touchpad_press_no_button() {
+    for fingers in [TWO_FINGERS, THREE_FINGERS] {
+        let (mut input, node, id) = with_device(fake::touch(false));
+        feed(
+            &mut input,
+            &node,
+            id,
+            &[
+                ev(EV_KEY, BTN_TOUCH, 1),
+                ev(EV_KEY, fingers, 1),
+                ev(EV_ABS, ABS_Y, 400),
+                ev(EV_ABS, ABS_Y, 420),
+                ev(EV_KEY, fingers, 0),
+                ev(EV_KEY, BTN_TOUCH, 0),
+            ],
+        );
+        assert_eq!(
+            pointers(&mut input),
+            [
+                PointerEvent::Moved {
+                    x: 0,
+                    y: 0,
+                    held: None
+                },
+                PointerEvent::Moved {
+                    x: 0,
+                    y: 20,
+                    held: None
+                },
+            ],
+            "finger code {fingers:#x}"
+        );
+    }
+}
+
+// A clickpad pressed with one finger while a second lands and lifts: the
+// drag goes on with the left button until that button comes up.
+#[test]
+fn a_second_finger_leaves_the_button_a_drag_holds() {
+    let (mut input, node, id) = with_device(fake::touch(false));
+    feed(
+        &mut input,
+        &node,
+        id,
+        &[
+            ev(EV_KEY, BTN_TOUCH, 1),
+            ev(EV_KEY, BTN_LEFT, 1),
+            ev(EV_KEY, TWO_FINGERS, 1),
+            ev(EV_ABS, ABS_X, 400),
+            ev(EV_KEY, TWO_FINGERS, 0),
+            ev(EV_ABS, ABS_X, 420),
+            ev(EV_KEY, BTN_LEFT, 0),
+        ],
+    );
+    let button = |pressed| PointerEvent::Button {
+        button: Button::Left,
+        pressed,
+        double_click: false,
+    };
+    let moved = |x| PointerEvent::Moved {
+        x,
+        y: 0,
+        held: Some(Button::Left),
+    };
+    assert_eq!(
+        pointers(&mut input),
+        [button(true), moved(0), moved(20), button(false)]
+    );
+}
+
 // A button held across a VT switch is released on the other VT: the
 // devices' sleep lets it go, so the next move is no drag.
 #[test]
