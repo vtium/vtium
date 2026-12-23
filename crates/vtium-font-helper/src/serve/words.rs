@@ -402,10 +402,6 @@ pub fn no_strike_pixels(height: impl fmt::Display) -> String {
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub const BUILT_FONT_DRAWS_TEXT_PLACE_CHAR: &str = "The built-in font draws the text in its place, and the character cell comes from the configuration";
-
-/// An error or a note of the font helper about a font set it loads. The
-/// console logs it, and vtium-config shows it beside the font set.
 pub fn text_font_source_spelling(spelling: impl fmt::Display) -> String {
     format!("the text font source={spelling}")
 }
@@ -418,57 +414,39 @@ pub fn font_font_file_file(font: impl fmt::Display, file: impl fmt::Display) -> 
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub fn font_among_active_fonts_instead_activat(
-    font: impl fmt::Display,
-    instead: impl fmt::Display,
-    file: impl fmt::Display,
-) -> String {
+pub fn inactive_text_font(font: impl fmt::Display, file: impl fmt::Display) -> String {
     format!(
-        "{font} is not among the active fonts. {instead}. To activate the font file, run vtium-config activate {file} --install"
+        "{font} is not among the active fonts. To activate the font file, run vtium-config activate {file} --install"
     )
 }
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub fn font_counts_missing_because_because_instead(
-    font: impl fmt::Display,
-    because: impl fmt::Display,
-    instead: impl fmt::Display,
-) -> String {
-    format!("{font} counts as missing, because {because} {instead}")
+pub fn refused_text_font(font: impl fmt::Display, because: impl fmt::Display) -> String {
+    format!("{font} counts as missing because {because}")
 }
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub fn font_missing_instead(
-    font: impl fmt::Display,
-    trim_end_matches: impl fmt::Display,
-    instead: impl fmt::Display,
-) -> String {
-    format!("{font} is missing: {trim_end_matches}. {instead}")
+pub fn missing_text_font(font: impl fmt::Display, why: impl fmt::Display) -> String {
+    format!("{font} is missing: {why}")
 }
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub fn font_cannot_read_instead(
-    font: impl fmt::Display,
-    trim_end_matches: impl fmt::Display,
-    instead: impl fmt::Display,
-) -> String {
-    format!("{font} cannot be read: {trim_end_matches}. {instead}")
+pub fn unreadable_text_font(font: impl fmt::Display, why: impl fmt::Display) -> String {
+    format!("{font} cannot be read: {why}")
 }
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
 pub fn vtium_left_out_text_font_source(text: impl fmt::Display) -> String {
-    format!(
-        "vtium left out the text font source={text} after it made the font helper fail, so the built-in font draws the text in its place"
-    )
+    format!("vtium left out the text font source={text} after it made the font helper fail")
 }
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
-pub const FONT_SET_NO_FONT_OWN_ONLY: &str = "the font set has no font of its own, only layers, so the built-in font draws the text, and the cell comes from the configuration";
+pub const FONT_SET_NO_FONT_OWN_ONLY: &str = "the font set has no regular text font of its own";
 
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
@@ -531,7 +509,7 @@ pub const CONSOLE_READ_NO_FONT_VT_START: &str = "the console read no font from i
 /// An error or a note of the font helper about a font set it loads. The
 /// console logs it, and vtium-config shows it beside the font set.
 pub fn font_holds_no_face_family_family(family: impl fmt::Display) -> String {
-    format!("the font holds no face of family {family}")
+    format!("the font contains no faces in the {family} family")
 }
 
 /// An error or a note of the font helper about a font set it loads. The

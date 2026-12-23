@@ -62,8 +62,8 @@ impl Begun {
             .on_vt(vt)
             .outcome;
         vtium::getty::mark(dir, tty.as_deref(), outcome.policy);
-        // no live trial runs yet, so no grant of an earlier vtium's stands
-        vtium::trial_grant::clear_at_start(dir, tty.as_deref());
+        // no trial runs yet, so vtium never tries a candidate an earlier vtium left
+        vtium::candidate::clear_at_start(dir, tty.as_deref());
         if let Some(vt) = vt
             && let Err(e) = vtium::survive::hold::run_dir(&dir.join(format!("tty{vt}")))
         {

@@ -50,16 +50,11 @@ the first step; it is the start's frame when no step changes the screen.
 The case must pass: a case that fails writes no video, and its evidence
 stays where t3_use_cases keeps it.
 
-The use cases' test fonts draw every printable character as an outlined
-box, so that every glyph has ink, and a reader of the docs takes a screen
-of boxes for a fault. The recording draws each test font of its case in the
-regular strike of Terminus, which every vtium install tree carries, with
-the same character cell, so the console reads as text. The font keeps the
-test font's path and the font set keeps its name, so each of the case's
-checks reads what it reads in the ordinary run: the font set the console
-draws, its cell, its grid and its palette. A test font whose cell no
-strike has stays a test font. The ordinary run of the use cases keeps
-every test font.
+The use cases' test fonts contain printable ASCII from vtium's built-in
+font. For recordings, the demo substitutes the regular strike of Terminus
+with the same cell from the install tree, where one exists. This gives
+the demo a wider range of characters. The path and font set name stay
+the same, so the case can still check the font set, cell, grid and palette.
 
     t3_demo.py --case NAME [--mode steps|live] [--rate N] [--size WxH] [--out DIR]
                [--name NAME] [--tree-target TARGET | --tree DIR]
@@ -490,6 +485,8 @@ def recording(rec, variants):
     name = t3_use_cases.VARIANT
     plain = variants[name]
     variants[name] = t3_use_cases.variant(rec.size)
+    # The TUI queries the console for kitty graphics before drawing previews.
+    variants[name]["tree_features"].append("images")
     t3_use_cases.RECORDER = rec
     try:
         yield
@@ -518,7 +515,7 @@ def run(args, log):
     rec = Recorder(args.case, args.mode, os.path.join(RUNDIR, variant, "demo-video"), log,
                    rate=args.rate, tree=tree, size=args.size)
     t3_runner.raise_on_sigterm(log)
-    with t3_runner.run_lock():
+    with t3_runner.run_lock(), recording(rec, t3_scenario.VARIANTS):
         if args.tree:
             impl = t3_impl.tree(tree, features=t3.tree_features(None, [variant]))
         else:
@@ -530,8 +527,7 @@ def run(args, log):
         impl["fonts"] = t3.build_fonts([variant], log)
         impl["text_fonts"] = t3.text_fonts([variant], log)
         log("demo: the guest's displays at %dx%d" % args.size)
-        with recording(rec, t3_scenario.VARIANTS):
-            t3_scenario.variant_job(variant, impl, log)
+        t3_scenario.variant_job(variant, impl, log)
     if rec.result is not None:
         log("demo: %s did not pass, so no video is written: %s" % (args.case, rec.result))
         return 1

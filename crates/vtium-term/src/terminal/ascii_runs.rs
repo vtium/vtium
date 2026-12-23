@@ -163,9 +163,10 @@ fn a_print_never_pauses_the_terminal() {
         while !rest.is_empty() {
             // As `Terminal::input` starts each call, with the host having
             // taken each request.
-            watch.state.pause = false;
-            watch.state.out.clear();
+            watch.state.pause = None;
+            watch.state.out = super::reply::Queue::default();
             watch.state.font_request = None;
+            watch.state.look_trial = None;
             watch.state.display_request = None;
             watch.state.grid_request = None;
             let taken = t.parser.advance(&mut watch, rest);

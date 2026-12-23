@@ -1,0 +1,19 @@
+size 40x6
+cursor 24,5
+flags AUTO_WRAP
+row 0 |8;31      [hidden red]|
+attr 0 0-9 fg=8
+attr 0 11-20 fg=1
+row 1 |8;30;43   [on yellow]|
+attr 1 0-9 fg=8
+attr 1 11-19 fg=0 bg=3
+row 2 |8;7       [reversed]|
+attr 2 0-9 fg=8
+attr 2 11-18 inverse
+row 3 |8;4;9     [under, struck]|
+attr 3 0-9 fg=8
+attr 3 11-23 underline strike
+row 4 |8 wide    [中文 wide]|
+attr 4 0-9 fg=8
+row 5 |8, 28     [hidden shown]|
+attr 5 0-9 fg=8

@@ -1,0 +1,22 @@
+title: UTF-8: bytes, script; font shaping
+covers: text.grapheme, text.bidi, ADR-1004 D6
+expected: Each sample in its script, after its bytes a character: marks on their letters, Hebrew and Arabic right to left, and Arabic joined.
+fail: Marks beside their letters, Hebrew or Arabic left to right, or a box where the font set holds the script.
+size: 40x15
+fixture:
+1 \e[90m2 Latin     \x20
++ \e[ma\u{308}\u{327}\u{301} o\u{306}\u{324}\u{303} e\u{323}\u{302}\u{300} u\u{308}\u{301}\u{308} x\u{334}\u{335}\u{336}
+2 \e[90m2 Armenian   \e[mԲարեւ աշխարհ
+3 \e[90m2 Hebrew     \e[mשָׁלוֹם עוֹלָם
+4 \e[90m2 Arabic     \e[mمرحبا بالعالم
+5 \e[90m3 Polytonic  \e[mἀρχὴ ᾅδης ῥῆμα
+6 \e[90m3 Devanagari \e[mनमस्ते दुनिया
+7 \e[90m3 Tamil      \e[mவணக்கம் உலகம்
+8 \e[90m3 Thai       \e[mสวัสดีชาวโลก
+9 \e[90m3 Georgian   \e[mგამარჯობა
+10 \e[90m3 Ethiopic   \e[mሰላም ለዓለም
+11 \e[90m3 Jamo       \e[m\u{1112}\u{119e}\u{11ab} \u{1100}\u{119e}\u{11af} \u{110b}\u{119e}\u{11ab}
+12 \e[90m4 CJK Ext B  \e[m𠀀 𠀋 𡈽 𠀃 𠜎
+13 \e[90m4 Math       \e[m𝐀𝐁𝐂 𝑥𝑦𝑧 𝔄𝔅 𝕏𝕐 𝟘𝟙𝟚
+14 \e[90m4 Gothic     \e[m𐌲𐌿𐍄𐌹𐍃𐌺
+15 \e[90m4 Legacy     \e[m🯰🯱🯲🯳🯴🯵🯶🯷🯸🯹 🯀🯁🯂🯃

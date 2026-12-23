@@ -1,0 +1,23 @@
+size 40x10
+cursor 14,9
+flags AUTO_WRAP
+row 0 |Powerline segments, from a merged font:|
+attr 0 0-38 fg=8
+row 1 | vt  src    ok|
+attr 1 0-3 fg=0 bg=4
+attr 1 4-4 fg=4 bg=2
+attr 1 5-9 fg=0 bg=2
+attr 1 10-10 fg=2
+attr 1 14-14 fg=7
+attr 1 15-17 fg=0 bg=7
+row 2 ||
+row 3 |Icons:   home   src  gjpqy|
+attr 3 0-5 fg=8
+row 4 |Marks:  é ä ô q̣ Å ñ|
+attr 4 0-5 fg=8
+row 5 ||
+row 6 |Box drawing and blocks, drawn by vtium:|
+attr 6 0-38 fg=8
+row 7 |┌──┬──┐ ▀▄█ ││|
+row 8 |│  │  │ ███ ││|
+row 9 |└──┴──┘ ▄▀█ ││|

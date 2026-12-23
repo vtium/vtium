@@ -5,17 +5,17 @@ inaccessible	-	-	builtin	open	as-set	vtium.conf not used: running the built-in c
 trusted	unset	valid	file	open	as-set	-	rules	first-head	-	as-set	roaming	on	on	set|off	isolated
 trusted	unset	headless	no-head	open	as-set	-	rules	first-head	-	as-set	roaming	on	on	set|off	-
 trusted	unset	empty	builtin	open	as-set	-	rules	first-head	-	as-set	shipped	on	on	off	-
-trusted	unset	partly	survivors	open	forced	vtium.conf has errors: running the parts without errors.	rules	first-head	-	as-set	shipped	on	on	off	-
+trusted	unset	partly	survivors	open	forced	vtium.conf contains errors. vtium is using only the valid parts of the file.	rules	first-head	-	as-set	shipped	on	on	off	-
 trusted	unset	broken	builtin	open	as-set	vtium.conf not used: running the built-in configuration.	rules	first-head	-	as-set	shipped	on	on	off	-
 trusted	open	valid	file	open	as-set	-	rules	first-head	-	as-set	roaming	on	on	set|off	isolated
 trusted	open	headless	no-head	open	as-set	-	rules	first-head	-	as-set	roaming	on	on	set|off	-
 trusted	open	empty	builtin	open	as-set	-	rules	first-head	-	as-set	shipped	on	on	off	-
-trusted	open	partly	survivors	open	forced	vtium.conf has errors: running the parts without errors.	rules	first-head	-	as-set	shipped	on	on	off	-
+trusted	open	partly	survivors	open	forced	vtium.conf contains errors. vtium is using only the valid parts of the file.	rules	first-head	-	as-set	shipped	on	on	off	-
 trusted	open	broken	builtin	open	as-set	vtium.conf not used: running the built-in configuration.	rules	first-head	-	as-set	shipped	on	on	off	-
 trusted	closed	valid	file	closed	as-set	-	rules	notice-only	-	forever	ignore	off	off	set|on	unset,shared,isolated
 trusted	closed	headless	no-head	closed	as-set	-	rules	notice-only	-	forever	ignore	off	off	set|on	unset
 trusted	closed	empty	no-head	closed	as-set	-	rules	notice-only	-	forever	ignore	off	off	set|on	unset
-trusted	closed	partly	survivors	closed	sticky	vtium.conf has errors: running the parts without errors.	rules	notice-only	vtium.conf has errors: running the parts without errors.	forever	ignore	off	off	set|on	unset,shared,isolated
+trusted	closed	partly	survivors	closed	sticky	vtium.conf contains errors. vtium is using only the valid parts of the file.	rules	notice-only	vtium.conf contains errors. vtium is using only the valid parts of the file.	forever	ignore	off	off	set|on	unset,shared,isolated
 trusted	closed	broken	off	closed	as-set	vtium.conf has errors and counts as closed: all input is off.	notice	notice-only	vtium.conf has errors and counts as closed: all input is off.	forever	ignore	off	off	on	unset
 trusted	unreadable	valid	off	closed	as-set	vtium.conf has errors and counts as closed: all input is off.	notice	notice-only	vtium.conf has errors and counts as closed: all input is off.	forever	ignore	off	off	on	unset,shared,isolated
 trusted	unreadable	headless	off	closed	as-set	vtium.conf has errors and counts as closed: all input is off.	notice	notice-only	vtium.conf has errors and counts as closed: all input is off.	forever	ignore	off	off	on	unset

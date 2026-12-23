@@ -1,9 +1,9 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/strings", "tools/unused", "tools/use-cases", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/tui-review"]
+members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/testcases", "tools/strings", "tools/unused", "tools/use-cases", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/tui-review", "tools/unapproved"]
 
 [workspace.package]
-version = "0.1.0-alpha.15.1"
+version = "0.1.0-alpha.18"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -44,10 +44,18 @@ all = { level = "warn", priority = -1 }
 [profile.dev.package.vtium-font]
 opt-level = 2
 
-# vtium-config's scenario tests press every key in every state of the TUI,
-# about 77,000 transitions, and draw each node's frame at three grid sizes.
-# Built at opt-level 2, the scenarios binary runs in about 90 s instead of
-# 300 s.
+# The navigation walk replays the keys that reach a screen before it
+# tries each key there. Each replay runs ratatui's layout solver
+# (kasuari), draws frames and reads configuration sections.
+[profile.test.package.kasuari]
+opt-level = 2
+
+[profile.test.package.ratatui-core]
+opt-level = 2
+
+[profile.test.package.vtium-settings]
+opt-level = 2
+
 [profile.dev.package.vtium-config]
 opt-level = 2
 

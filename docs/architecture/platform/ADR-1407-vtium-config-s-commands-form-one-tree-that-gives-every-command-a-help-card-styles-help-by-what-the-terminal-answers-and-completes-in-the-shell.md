@@ -92,6 +92,8 @@ The section that follows records what exists today. The Decision then fits the r
 
 The gap-check read the code at integration 554742a26 (`basis`).
 
+> Note 2026-12-16: since this date vtium-config's words use the terms of ADR-1520's dictionary, so several words that this section, D1 and D3 quote have changed. The command `head` is `display-group`, with `add`, `set`, `rm` and `active`, and the library's `look`, `head` and `rule` are `look`, `display-group` and `rule`. The usage's groups read "Display groups, rules and looks:" and "Drafts and snapshots:". File › History's sheet offers Use this snapshot where it offered Use this version. For one release `vtium-config head` still runs, and it prints a warning that names `display-group` (ADR-1520 D8). ADR-1407-commands.tsv holds today's words.
+
 ### The commands
 
 `Command` in `crates/vtium-config-core/src/help/mod.rs` is one flat list of 29 words, in the order the usage prints them:

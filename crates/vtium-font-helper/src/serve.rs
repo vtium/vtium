@@ -111,7 +111,8 @@
 //!          above u32 and below u32); kind 6 a
 //!          bitmap frit's own cell (its width u32 and height u32); kind 10
 //!          an outline frit's cell at the height asked (its width u32 and
-//!          height u32); kind 7 no own cell (UTF-8 reason); kind 8 a stop
+//!          height u32); kind 7 no own cell or kind 22 no text font
+//!          (UTF-8 reason); kind 8 a stop
 //!          taken (its cell's width u32, height u32, and rows added above
 //!          u32 and below u32), one for each
 //!          stop; kind 9 a warning the frit's text gave as it was read,
@@ -285,14 +286,15 @@ pub use wire::{
     COVERAGE, DESCRIBE, DescribeAsk, FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE,
     FRAME_DESCRIPTION, FRAME_DONE, FRAME_DRAWS_NOTHING, FRAME_FAILED, FRAME_FILL, FRAME_FILLED,
     FRAME_GLYPHS, FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL, FRAME_NO_POINTER,
-    FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_READ, FRAME_READING, FRAME_SANDBOX,
-    FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, FritText, HELD_RANGES_MAX, LATIN_AND_BOX,
-    LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING, NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL,
-    POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG, POINTER_XCURSOR, PointerAsk, PointerFile,
-    PointerPicture, READING, REASON_BYTES_MAX, REQUEST_MAGIC, Request, SANDBOX_DOMAIN,
-    SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK, SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP,
-    Sandboxed, ServeRequest, cluster_width_code, doubled_code, read_request, script_baseline,
-    script_code, script_of, shape_code, shape_of, style_code, style_of, write_frame,
+    FRAME_NO_TEXT_FONT, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_READ,
+    FRAME_READING, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, FritText,
+    HELD_RANGES_MAX, LATIN_AND_BOX, LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING,
+    NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG,
+    POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, READING, REASON_BYTES_MAX,
+    REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
+    SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest,
+    cluster_width_code, doubled_code, read_request, script_baseline, script_code, script_of,
+    shape_code, shape_of, style_code, style_of, write_frame,
 };
 use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
 #[cfg(any(test, feature = "test-hooks"))]
@@ -623,18 +625,19 @@ impl Work<'_> {
                 self.fills.push_back(fill);
             }
             OWN_CELL => {
-                let own = match self.engine(&request.frit) {
-                    Ok(engine) => engine.own_cell(request.cell.height),
-                    Err(why) => Err(why.clone()),
+                let engine = match self.engine(&request.frit) {
+                    Ok(engine) => engine,
+                    Err(why) => return reason(out, FRAME_NO_TEXT_FONT, why),
                 };
-                return match own {
+                return match engine.own_cell(request.cell.height) {
                     Ok(OwnCell::Bitmap(cell)) => {
                         write_frame(out, FRAME_OWN_CELL, &cell_payload(cell))
                     }
                     Ok(OwnCell::Outline(cell)) => {
                         write_frame(out, FRAME_OUTLINE_CELL, &cell_payload(cell))
                     }
-                    Err(why) => reason(out, FRAME_NO_OWN_CELL, &why),
+                    Err(why) if engine.has_text_font() => reason(out, FRAME_NO_OWN_CELL, &why),
+                    Err(why) => reason(out, FRAME_NO_TEXT_FONT, &why),
                 };
             }
             COVERAGE => {

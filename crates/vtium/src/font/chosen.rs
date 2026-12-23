@@ -8,9 +8,7 @@ use crate::deferred::{DeferredFace, Shared};
 use crate::helper::{FritText, OwnCell};
 use crate::layout::Zoom;
 
-use super::frits::{
-    frit_cell_at, frit_layers_only, frit_name, frit_outline, frit_struck, points_under,
-};
+use super::frits::{frit_cell_at, frit_name, frit_outline, frit_struck, points_under, set_sources};
 use super::{
     BUILTIN_NAME, DisplayFace, FALLBACK_SIZE, GENERATED, auto_size, builtin_cell, builtin_in,
     frit_cell, frit_line_spacing, frit_size, points_to_pixels, whole_height,
@@ -41,6 +39,11 @@ pub enum Chosen {
     Frit {
         /// The name the font goes by, as it was given.
         name: String,
+        /// The key of the frit among the frits in use, which every head
+        /// drawing it shares with its helper and store: `name`, or for a
+        /// head that draws font files a trial of a look adds beside the
+        /// batch, `name` and those files (`app/look_fonts.rs`).
+        key: String,
         /// The frit as the helper is handed it, under a frit's name.
         frit: FritText,
         /// The look's `cell`, else the frit's `cell=` unless `font-size`
@@ -71,6 +74,8 @@ pub enum Chosen {
         /// font draws its text in the built-in font's own cell, and it
         /// asks the helper for no cell.
         layers_only: bool,
+        /// Only the helper can tell whether a family name resolves.
+        family: bool,
         /// `line-spacing=`, a whole percentage of the text's height
         /// (ADR-1302 D13), which vtium.conf's `font-line-spacing`
         /// overrides.
@@ -122,12 +127,19 @@ impl Chosen {
         let fits = std::sync::Arc::new(crate::deferred::FritFits::of(&frit.text));
         let outline = frit_outline(&frit.text);
         let struck = frit_struck(&frit.text);
-        let layers_only = frit_layers_only(&frit.text);
+        let (layers_only, family) = {
+            let mut sources = set_sources(&frit.text).peekable();
+            (
+                sources.peek().is_none(),
+                sources.any(|s| s.starts_with("font:")),
+            )
+        };
         let name = frit.name.clone();
         if !frit_name(&name) {
             GENERATED.clone_into(&mut frit.name);
         }
         Ok(Chosen::Frit {
+            key: name.clone(),
             name,
             outline,
             frit,
@@ -138,6 +150,7 @@ impl Chosen {
             struck,
             sized,
             layers_only,
+            family,
             line_spacing,
             fits,
             generated: Shared::default(),
@@ -152,8 +165,16 @@ impl Chosen {
         }
     }
 
+    /// Whether the set itself names a family. Only the helper knows
+    /// which of its sources supplies regular text, so let it decide
+    /// even when a style precedes the regular face.
+    pub fn names_family(&self) -> bool {
+        matches!(self, Chosen::Frit { family: true, .. })
+    }
+
     /// Whether the font is a frit that asks the helper for its first
-    /// source's cell at `height`: one that states no cell, and either an
+    /// source's cell at `height`. A family needs a lookup even with a stated
+    /// cell. Otherwise the frit must state no cell and be either an
     /// outline frit or a bitmap frit with strikes with no answer at
     /// `height` yet, whether or not a `font-size` is configured, or another
     /// bitmap frit with no answer yet and no `font-size` configured, which
@@ -170,6 +191,13 @@ impl Chosen {
     ///   font size and for each zoom step.
     pub fn wants_own_cell(&self, height: u32, sized: bool) -> bool {
         match self {
+            Chosen::Frit {
+                family: true,
+                cell: Some(_),
+                heights,
+                own,
+                ..
+            } => own.is_none() && !heights.contains_key(&height),
             Chosen::Frit {
                 layers_only: true, ..
             } => false,

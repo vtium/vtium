@@ -194,6 +194,7 @@ pub(crate) const STYLE_ITALIC: u8 = 2;
 pub(crate) const SOURCE_FONT: u8 = 0;
 pub(crate) const SOURCE_SPRITES: u8 = 1;
 pub(crate) const SOURCE_AUTO: u8 = 2;
+pub(crate) const SOURCE_NONE: u8 = 3;
 
 /// The bytes one glyph takes as stored, `cells` cells of `width` by
 /// `height` in `format`; `None` for an unknown format or past `u32`.

@@ -134,8 +134,7 @@ impl Geometry {
             ch: u32::try_from(l.ch).unwrap_or(1).max(1),
             slots: u32::try_from(l.max_rows)
                 .unwrap_or(u32::MAX)
-                .saturating_add(1)
-                .saturating_add(slide_slots(l)),
+                .saturating_add(RING_EXTRA_ROWS),
             screen,
             across,
             off,
@@ -530,23 +529,20 @@ fn range_before_scroll(frame: &Frame<'_>) -> bool {
     false
 }
 
-/// The slots the ring keeps beyond the screen's rows and the slot above
-/// them, so that a slide shows the rows that left the screen: the K rows
-/// of the overscan, which a slide's lag never passes.
+/// Rows beyond the visible grid. The pan buffer must reserve the same
+/// rows as the renderer, even when another crate enables smooth scrolling.
 ///
 /// References:
-/// - ADR-1310 D2: K rows beyond the screen, the bound `OVERSCAN_ROWS`.
-/// - ADR-1310 D3, rule 3: the lag never passes K rows.
-#[cfg(feature = "smooth-scroll")]
-fn slide_slots(_: &Layout) -> u32 {
-    u32::try_from(OVERSCAN_ROWS).unwrap_or(0)
-}
-
-/// A build without `smooth-scroll` keeps no slot for a slide.
-#[cfg(not(feature = "smooth-scroll"))]
-fn slide_slots(_: &Layout) -> u32 {
-    0
-}
+/// - ADR-1310 D2 and D6: one extra row, plus the overscan during a slide.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "the overscan is four rows and a const cannot call try_from"
+)]
+pub const RING_EXTRA_ROWS: u32 = if cfg!(feature = "smooth-scroll") {
+    1 + OVERSCAN_ROWS as u32
+} else {
+    1
+};
 
 /// How many of a ring's lines next to the window hold what an earlier
 /// window showed, on each side, in the rows' direction: the lines a slide

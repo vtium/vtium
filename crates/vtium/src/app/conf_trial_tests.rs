@@ -9,7 +9,7 @@
 //!
 //! References:
 //! - ADR-1401 D12: the candidate applies live, and vtium goes back to the configuration it ran before.
-//! - ADR-1401 D12, the control socket's table: `trial`, `preview` and `revert` and their answers, from root alone.
+//! - ADR-1401 D12, the control socket's table: `trial` and `preview` and their answers, from root alone.
 //! - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
 //! - ADR-1401 D12, "A closed candidate tried under an open policy goes back by a restart": exit status 100, and `no-supervisor` before anything applies.
 #![expect(
@@ -55,7 +55,7 @@ fn candidate() -> String {
 /// gives `app` a reader of a directory's vtium.conf with `check-config`'s
 /// reader, which skips the ownership check, as the reload's tests do.
 /// Returns the trial directory.
-fn stage(app: &mut App, dir: &Path, text: &str) -> std::path::PathBuf {
+pub(super) fn stage(app: &mut App, dir: &Path, text: &str) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let trial = dir.join("trial");
     std::fs::create_dir_all(&trial).unwrap();
@@ -223,7 +223,12 @@ fn served_with(dir: &Path, running: &str, candidate: &str) -> (Loop<App>, App, P
 
 /// [`served`], with `running` as the seat's vtium.conf and `candidate`
 /// staged.
-fn serve(dir: &Path, root: bool, running: &str, candidate: &str) -> (Loop<App>, App, PathBuf) {
+pub(super) fn serve(
+    dir: &Path,
+    root: bool,
+    running: &str,
+    candidate: &str,
+) -> (Loop<App>, App, PathBuf) {
     let (lp, mut app) = seat_on(dir, running, &[(1, "A"), (2, "B")]);
     let me = rustix::process::geteuid().as_raw();
     let who = Who::with(me.wrapping_add(1), Path::new("/proc"));
@@ -231,12 +236,12 @@ fn serve(dir: &Path, root: bool, running: &str, candidate: &str) -> (Loop<App>, 
     let path = dir.join("control");
     app.listen_control_for(crate::control::bind_at(&path).unwrap(), who);
     stage(&mut app, dir, candidate);
-    app.set_grants(dir.to_path_buf(), me);
+    app.set_run_dir(dir.to_path_buf(), me);
     (lp, app, path)
 }
 
 /// A connection to the control socket at `path` that has sent `line`.
-fn ask(path: &Path, line: &str) -> OwnedFd {
+pub(super) fn ask(path: &Path, line: &str) -> OwnedFd {
     let conn = rustix::net::socket(
         rustix::net::AddressFamily::UNIX,
         rustix::net::SocketType::SEQPACKET,
@@ -249,13 +254,13 @@ fn ask(path: &Path, line: &str) -> OwnedFd {
 }
 
 /// Sends `line` on `conn`.
-fn say(conn: &OwnedFd, line: &str) {
+pub(super) fn say(conn: &OwnedFd, line: &str) {
     rustix::net::send(conn, line.as_bytes(), SendFlags::empty()).unwrap();
 }
 
 /// Turns the seat's loop until `conn` holds a packet, each turn's end at
 /// `now`, and returns it as text; empty once vtium has closed it.
-fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> String {
+pub(super) fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> String {
     let mut bytes = [0_u8; 256];
     for _ in 0..100 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
@@ -268,7 +273,7 @@ fn heard(lp: &mut Loop<App>, app: &mut App, conn: &OwnedFd, now: Instant) -> Str
 }
 
 /// Turns the seat's loop a few times, each turn's end at `now`.
-fn turns(lp: &mut Loop<App>, app: &mut App, now: Instant) {
+pub(super) fn turns(lp: &mut Loop<App>, app: &mut App, now: Instant) {
     for _ in 0..5 {
         lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
         app.turn(now);
@@ -351,38 +356,35 @@ fn installed_after_kept_keeps_the_candidate() {
     assert_eq!(app.config.text(&keys::PALETTE), Some("nord"));
 }
 
-// `revert` with no trial running answers `error no-trial`. During a trial,
-// `revert` from a user logged in on a console, on a connection of its
-// own, goes back and answers `ok`, and the trial's connection hears
-// `error reverted`. Any other key than `k` goes back too.
+// `revert` is no request: on a connection of its own it gets `error
+// unknown-request` whether a trial runs or not, and on a trial's own
+// connection it gets the same and the trial goes on. A connection that
+// closes, or any other key than `k`, goes back.
 #[test]
-fn revert_goes_back_and_with_no_trial_answers_no_trial() {
+fn revert_is_no_request_and_the_trial_goes_on() {
     let dir = Scratch::new("conf-trial-revert");
     let (mut lp, mut app, path) = served(&dir, true);
     let legacy = Palette::named("legacy").unwrap();
+    let nord = Palette::named("nord").unwrap();
     let revert = ask(&path, "revert");
     assert_eq!(
         heard(&mut lp, &mut app, &revert, Instant::now()),
-        "error no-trial"
+        "error unknown-request"
     );
     let trial = ask(&path, "trial");
     assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
     let revert = ask(&path, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &revert, Instant::now()), "ok");
-    assert!(!app.trial_runs());
-    assert_eq!(drawn(&app), legacy.color(1));
+    assert_eq!(
+        heard(&mut lp, &mut app, &revert, Instant::now()),
+        "error unknown-request"
+    );
+    say(&trial, "revert");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
-        "error reverted"
+        "error unknown-request"
     );
-    // on the trial's own connection, and by a key
-    let trial = ask(&path, "trial");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
-    say(&trial, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
-    assert!(!app.trial_runs());
-    let trial = ask(&path, "trial");
-    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(app.trial_runs(), "the trial goes on");
+    assert_eq!(drawn(&app), nord.color(1));
     assert!(app.trial_answered(false), "another key");
     assert_eq!(
         heard(&mut lp, &mut app, &trial, Instant::now()),
@@ -391,31 +393,227 @@ fn revert_goes_back_and_with_no_trial_answers_no_trial() {
     assert_eq!(drawn(&app), legacy.color(1));
 }
 
-// A trial that nothing ends goes back by itself 30 s after its first `ok`,
-// and answers `error reverted`.
+// A `trial` whose candidate changes nothing that runs answers `runs`, and
+// vtium tries nothing: no trial runs, no banner shows, and the connection
+// closes. A look that no head draws runs nowhere, so a candidate that
+// adds one or changes one runs already too. A candidate that changes a
+// key that runs, or a look a head draws, is tried as before, and so is a
+// preview of a candidate that changes nothing.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: Save installs with no trial when the session already runs every change.
 #[test]
-fn a_trial_nothing_ends_goes_back_after_thirty_seconds() {
+fn a_trial_of_a_candidate_that_changes_nothing_that_runs_answers_runs() {
+    let unused = "[look spare]\npalette = nord\n";
+    for (candidate, answer) in [
+        (running(), "runs"),
+        (format!("{}{unused}", running()), "runs"),
+        (
+            format!("{}[look spare]\npalette = vga\n", running()),
+            "runs",
+        ),
+        (candidate(), "ok"),
+        (
+            format!("{}[look spare]\npalette = nord\n", running())
+                .replace("[display-group a]\n", "[display-group a]\nlook = spare\n"),
+            "ok",
+        ),
+    ] {
+        let dir = Scratch::new("conf-trial-runs");
+        let (mut lp, mut app, path) =
+            serve(&dir, true, &format!("{}{unused}", running()), &candidate);
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            answer,
+            "{candidate}"
+        );
+        if answer == "runs" {
+            assert!(!app.trial_runs(), "{candidate}");
+            assert!(
+                app.heads.iter().all(|h| h.notice().is_none()),
+                "{candidate}"
+            );
+            assert_eq!(
+                heard(&mut lp, &mut app, &trial, Instant::now()),
+                "",
+                "closed"
+            );
+        } else {
+            assert!(app.trial_runs(), "{candidate}");
+        }
+    }
+    let dir = Scratch::new("conf-trial-runs-preview");
+    let (mut lp, mut app, path) = serve(&dir, true, &running(), &running());
+    let _preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(app.trial_runs(), "a preview runs whatever it changes");
+}
+
+/// Writes `text` to `path`, readable by everyone and written by its owner
+/// alone, as the trust rule asks.
+fn write(path: &Path, text: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o644)).unwrap();
+}
+
+/// A batch file's text that activates the file `name` in `dir`.
+fn activates(dir: &Path, name: &str) -> String {
+    format!("{}\n", dir.join(name).display())
+}
+
+/// [`serve`] by root, with `candidate` staged, where vtium reads its batch
+/// from `dir`'s `batch.conf`, which holds `applied`, and trusts the test's
+/// user's files below `dir`, so that the staged batch counts as root's.
+/// Returns the installed batch file too.
+fn batched(dir: &Path, candidate: &str, applied: &str) -> (Loop<App>, App, PathBuf, PathBuf) {
+    use vtium_settings::Trust;
+    use vtium_settings::batch::Places;
+    use vtium_settings::cullet::Rule;
+    let (lp, mut app, path) = serve(dir, true, &running(), candidate);
+    let me = rustix::process::geteuid().as_raw();
+    app.set_font_sources(crate::font::Sources {
+        trust: Trust::owner(me).below(dir),
+        ..super::tests::no_fonts()
+    });
+    let installed = dir.join("batch.conf");
+    write(&installed, applied);
+    app.set_batch_places(
+        Places {
+            file: installed.clone(),
+            vconsole_conf: PathBuf::from("/dev/null"),
+            cmdline: PathBuf::from("/dev/null"),
+            ..Places::system()
+        },
+        Rule::new(Trust::owner(me)).below(dir),
+    );
+    (lp, app, path, installed)
+}
+
+// vtium answers `runs` only for the batch it applied, not for the batch
+// file on disk now. Root can write a batch file that vtium has not read:
+// by hand, with no reload, or by an apply whose batch file was written
+// and whose vtium.conf write then failed, so the trial went back. A
+// candidate that stages that new batch, or stages none and so runs the
+// installed file's, changes what runs, and is tried.
+#[test]
+fn a_batch_file_vtium_has_not_applied_is_tried() {
+    for staged in [true, false] {
+        let dir = Scratch::new("conf-trial-runs-unread");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, installed) = batched(&dir, &running(), &applied);
+        let new = activates(&dir, "new.palette");
+        // root's batch file, which vtium has not read
+        write(&installed, &new);
+        if staged {
+            write(&dir.join("trial").join("batch.conf"), &new);
+        }
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            "ok",
+            "a staged batch: {staged}"
+        );
+        assert!(app.trial_runs(), "a staged batch: {staged}");
+    }
+}
+
+// Each part of a candidate that runs is checked on its own: a candidate
+// that changes only its staged batch, only a head rule, or only the
+// policy is tried, though every key it sets runs. A staged batch that is
+// the one vtium applied, with nothing else changed, runs already.
+#[test]
+fn a_candidate_that_changes_only_its_batch_a_rule_or_the_policy_is_tried() {
+    let rule = running().replace("[rules]\n", "[rules]\ndisplay connector:mem/B -> a\n");
+    let policy = running().replace("version = 1\n", "version = 1\npolicy = closed\n");
+    for (what, candidate, staged, answer) in [
+        ("nothing", running(), "applied.palette", "runs"),
+        ("the batch", running(), "other.palette", "ok"),
+        ("a rule", rule, "applied.palette", "ok"),
+        ("the policy", policy, "applied.palette", "ok"),
+    ] {
+        let dir = Scratch::new("conf-trial-runs-parts");
+        let applied = activates(&dir, "applied.palette");
+        let (mut lp, mut app, path, _) = batched(&dir, &candidate, &applied);
+        // a closed policy is tried only where something starts vtium again
+        app.set_supervisor(Supervisor::Systemd);
+        write(
+            &dir.join("trial").join("batch.conf"),
+            &activates(&dir, staged),
+        );
+        let trial = ask(&path, "trial");
+        assert_eq!(
+            heard(&mut lp, &mut app, &trial, Instant::now()),
+            answer,
+            "{what}"
+        );
+        assert_eq!(app.trial_runs(), answer == "ok", "{what}");
+    }
+}
+
+// vtium counts the trial's countdown itself: a trial that nothing ends
+// goes back by itself 10 s after its first `ok`, when its notice's count
+// ends, and answers `error timed-out`, apart from a trial that a key sent
+// back.
+#[test]
+fn a_trial_nothing_ends_times_out_at_the_end_of_its_count() {
     let dir = Scratch::new("conf-trial-limit");
     let (mut lp, mut app, path) = served(&dir, true);
     let start = Instant::now();
     let trial = ask(&path, "trial");
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
-    turns(&mut lp, &mut app, start + Duration::from_secs(29));
-    assert!(app.trial_runs(), "within its 30 s");
+    turns(&mut lp, &mut app, start + Duration::from_millis(9900));
+    assert!(app.trial_runs(), "within its count");
     assert_eq!(
-        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(30)),
-        "error reverted"
+        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(10)),
+        "error timed-out"
     );
     assert!(!app.trial_runs());
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
 }
 
-// A preview answers once, at its end, and always goes back: after 10 s
-// with `error reverted`, on `k` with `ok`, and at a `revert` on its own
-// connection with `error reverted`. It shows the preview's
-// countdown and takes the keyboards' keys as a trial does.
+// Once `k` kept a trial, the count no longer ends it: vtium runs the
+// candidate while vtium-config installs it, until `installed`, and goes
+// back only 30 s after the notice was drawn, the recovery limit for an
+// install that never ends, with `error reverted`.
 #[test]
-fn a_preview_always_goes_back_and_k_answers_ok() {
+fn a_kept_trial_waits_for_installed_past_its_count() {
+    let dir = Scratch::new("conf-trial-kept-wait");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let start = Instant::now();
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "kept");
+    turns(&mut lp, &mut app, start + Duration::from_secs(20));
+    assert!(app.trial_runs(), "past the count, the candidate runs");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, start + TRIAL_LIMIT),
+        "error reverted"
+    );
+    assert!(!app.trial_runs());
+}
+
+/// The line that asks for a preview for the session shown on head `name`.
+fn preview_for(app: &App, name: &str) -> String {
+    let a = super::reload_tests::at(app, name);
+    format!("preview {name} {}", app.heads[a].console.id)
+}
+
+// A preview answers once, at its end. After 10 s with no key, and on any
+// other key than `k`, it goes back and answers `error reverted`; a preview
+// whose connection closes goes back at once. It shows the preview's
+// countdown and takes the keyboards' keys as a trial does. `k` answers
+// `ok`, and the candidate goes on running for the session that asked: a
+// reload keeps it, and once that session ends, vtium runs the installed
+// configuration again, which a reload then keeps.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, until the person logs out of that VT, through a reload.
+#[test]
+fn k_on_a_preview_keeps_the_candidate_until_the_session_that_asked_ends() {
+    use crate::head::chord::HeadChord;
     // the seat runs on past its 10 s with no display drawn anew, so it
     // waits for a display for ever
     const WAITS: &str = "display-wait = forever\n";
@@ -426,9 +624,15 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
         &format!("{WAITS}{}", candidate()),
     );
     let node = keyboard(&mut app);
-    let nord = Palette::named("nord").unwrap();
+    let (nord, legacy) = (
+        Palette::named("nord").unwrap(),
+        Palette::named("legacy").unwrap(),
+    );
     let start = Instant::now();
-    let preview = ask(&path, "preview");
+    let a = super::reload_tests::at(&app, "a");
+    assert!(app.open_console(a, start), "a second console on a");
+    turns(&mut lp, &mut app, start);
+    let preview = ask(&path, &preview_for(&app, "a"));
     turns(&mut lp, &mut app, start);
     assert!(app.trial_runs());
     assert!(app.trial_counts(), "its count runs from the drawn notice");
@@ -446,76 +650,633 @@ fn a_preview_always_goes_back_and_k_answers_ok() {
         "error reverted"
     );
     assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
-    let preview = ask(&path, "preview");
+    // the preview's connection closes: it goes back with no answer
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    rustix::net::shutdown(&preview, rustix::net::Shutdown::Write).unwrap();
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "");
+    assert!(!app.trial_runs());
+    assert_eq!(drawn(&app), legacy.color(1));
+    // k keeps the candidate
+    let preview = ask(&path, &preview_for(&app, "a"));
     turns(&mut lp, &mut app, start);
     app.device_input(node, press(0x6b, Mods::empty()), start);
     assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
     assert!(!app.trial_runs());
-    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
-    // `revert` on the preview's own connection: the preview's one line is
-    // its answer, so it says the preview went back
-    let preview = ask(&path, "preview");
+    assert_eq!(drawn(&app), nord.color(1), "kept");
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
     turns(&mut lp, &mut app, start);
-    say(&preview, "revert");
-    assert_eq!(heard(&mut lp, &mut app, &preview, start), "error reverted");
-    assert!(!app.trial_runs());
+    assert_eq!(drawn(&app), nord.color(1), "the reload kept it");
+    assert!(ids(&app, "a").contains(&2), "and the candidate's rule");
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawn(&app), legacy.color(1), "it went with its session");
+    assert!(!ids(&app, "a").contains(&2));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(drawn(&app), legacy.color(1), "and the reload keeps that");
 }
 
-// vtium tries a candidate only where root owns it and no one else can
-// write it: a staged vtium.conf or `trial/` that the group or others can
-// write, or no `trial/` at all, gets `error no-candidate`, and nothing
-// changes. A candidate that would not apply as a reload gets `error
-// candidate-invalid`.
+// Both groups have a console 1. When b logs out, the installed file puts a first again. Only b gets a new login.
+//
+// References:
+// - ADR-1406 D3: a rebuilt display group keeps each session by group name and console id.
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts until logout.
 #[test]
-fn a_candidate_others_can_write_or_none_gets_no_candidate() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = Scratch::new("conf-trial-unowned");
-    let (mut lp, mut app, path) = served(&dir, true);
-    let trial = dir.join("trial");
-    let mode = |p: &Path, m: u32| {
-        std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+fn logout_after_a_preview_reorders_groups_restarts_only_the_session_that_ended() {
+    use super::reload_tests::at;
+    let dir = Scratch::new("conf-preview-reorder");
+    let reversed = TWO.replace(
+        "[display-group a]\n[display-group b]",
+        "[display-group b]\n[display-group a]",
+    );
+    let (mut lp, mut app, path) = served_with(&dir, TWO, &reversed);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let before = both(&mut app);
+    assert_eq!(before[0].0, before[1].0);
+    let (_, (Some(pid), _)) = before[1] else {
+        panic!("b has no session");
     };
-    for (place, unsafe_mode, safe_mode) in [
-        (trial.join("vtium.conf"), 0o646, 0o644),
-        (trial.join("vtium.conf"), 0o664, 0o644),
-        (trial.clone(), 0o757, 0o755),
-        (dir.to_path_buf(), 0o775, 0o755),
-    ] {
-        mode(&place, unsafe_mode);
-        let conn = ask(&path, "trial");
-        assert_eq!(
-            heard(&mut lp, &mut app, &conn, Instant::now()),
-            "error no-candidate",
-            "{} {unsafe_mode:o}",
-            place.display()
-        );
-        mode(&place, safe_mode);
+    assert_eq!(at(&app, "a"), 0);
+    let preview = ask(&path, &preview_for(&app, "b"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(at(&app, "b"), 0);
+    assert_eq!(both(&mut app), before);
+
+    rustix::process::kill_process(
+        rustix::process::Pid::from_raw(i32::try_from(pid).unwrap()).unwrap(),
+        rustix::process::Signal::KILL,
+    )
+    .unwrap();
+    for _ in 0..1000 {
+        if at(&app, "a") == 0 {
+            break;
+        }
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        app.turn(start);
     }
-    // a batch file that others can write spoils the candidate too
-    std::fs::write(trial.join("batch.conf"), "").unwrap();
-    mode(&trial.join("batch.conf"), 0o666);
-    let conn = ask(&path, "trial");
-    assert_eq!(
-        heard(&mut lp, &mut app, &conn, Instant::now()),
-        "error no-candidate",
-        "the batch"
+    assert_eq!(at(&app, "a"), 0, "logout restores the installed order");
+    let after = both(&mut app);
+    assert_eq!(after[0], before[0], "a keeps its session and text");
+    let (_, (next, _)) = after[1];
+    assert!(next.is_some_and(|p| p != pid), "b starts a new login");
+}
+
+// A session that kept a preview logs out while another session's preview
+// counts down. `k` then keeps that other preview whole: the console draws
+// its candidate and its keys of the top level, over the installed file,
+// and the configuration the first session kept does not come back, at a
+// reload or once the second session ends.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, until the person logs out of that VT.
+#[test]
+fn k_on_a_preview_while_a_kept_preview_s_session_ends_keeps_the_new_one() {
+    use crate::head::chord::HeadChord;
+    const WAITS: &str = "display-wait = forever\n";
+    let dir = Scratch::new("conf-trial-preview-ended");
+    // a's candidate adds a rule for a display that is not there, so no
+    // display moves between the heads
+    let rule = "display connector:mem/C -> a\n";
+    let (mut lp, mut app, path) = served_with(
+        &dir,
+        &format!("{WAITS}{}", running()),
+        &format!("{WAITS}palette = nord\n{TWO}").replace("[rules]\n", &format!("[rules]\n{rule}")),
     );
-    std::fs::remove_file(trial.join("batch.conf")).unwrap();
-    conf(&trial, &format!("font-size = banana\n{}", candidate()));
-    let conn = ask(&path, "trial");
-    assert_eq!(
-        heard(&mut lp, &mut app, &conn, Instant::now()),
-        "error candidate-invalid"
+    let runs_rule = |app: &App| String::from_utf8_lossy(&app.running_file).contains(rule);
+    let node = keyboard(&mut app);
+    let (nord, legacy, solarized) = (
+        Palette::named("nord").unwrap(),
+        Palette::named("legacy").unwrap(),
+        Palette::named("solarized").unwrap(),
     );
-    std::fs::remove_dir_all(&trial).unwrap();
-    let conn = ask(&path, "trial");
+    let on_b = |app: &App| {
+        let b = super::reload_tests::at(app, "b");
+        app.heads[b]
+            .console
+            .session
+            .term()
+            .terminal
+            .palette()
+            .color(1)
+    };
+    let start = Instant::now();
+    let a = super::reload_tests::at(&app, "a");
+    assert!(app.open_console(a, start), "a second console on a");
+    turns(&mut lp, &mut app, start);
+    // the session on a keeps its preview
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), nord.color(1));
+    assert!(runs_rule(&app));
+    // the session on b previews its own candidate, made from the installed
+    // file, and the session on a logs out during its count
+    conf(
+        &dir.join("trial"),
+        &format!("{WAITS}palette = solarized\n{TWO}"),
+    );
+    let b = super::reload_tests::at(&app, "b");
+    let preview = ask(&path, &preview_for(&app, "b"));
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs());
+    app.chord(Some(a), HeadChord::CloseConsole, false, start);
+    turns(&mut lp, &mut app, start);
+    assert!(app.trial_runs(), "the preview of b still runs");
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), solarized.color(1), "b's candidate runs");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("solarized"));
+    assert!(!runs_rule(&app), "a's rule went with a");
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), solarized.color(1), "the reload kept b's");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("solarized"));
+    assert!(!runs_rule(&app), "and a's did not come back");
+    // the session on b logs out
+    let id = app.heads[b].console.id;
+    app.look_session_ended(b, id, start);
+    turns(&mut lp, &mut app, start);
+    assert_eq!(on_b(&app), legacy.color(1), "b's went with its session");
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert!(!runs_rule(&app), "and a's did not come back");
+}
+
+/// A seat whose session on head `a` kept a preview of [`candidate`],
+/// which changed `palette` and the rules, over the installed
+/// [`running`]; with its loop, the control socket's path, and the
+/// keyboard.
+fn kept_preview(dir: &Path) -> (Loop<App>, App, PathBuf, &'static Path) {
+    let (mut lp, mut app, path) = served(dir, true);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    (lp, app, path, node)
+}
+
+// The newer file wins over a kept preview. A Save of another route after
+// a preview was kept tries that route: the trial's file changed the
+// rules and `palette` since the kept candidate's base, so it keeps its
+// own, and the trial runs, in place of answering `runs` for the kept
+// candidate laid over it.
+//
+// References:
+// - The UI spec's rules on every screen, rule 5: Save installs with no trial only when the session already runs every change.
+#[test]
+fn a_save_of_another_route_after_a_kept_preview_tries_that_route() {
+    let dir = Scratch::new("conf-trial-kept-then-save");
+    let (mut lp, mut app, path, _) = kept_preview(&dir);
+    let other = "display connector:mem/C -> a\n";
+    let saved = format!("palette = nord\n{TWO}").replace("[rules]\n", &format!("[rules]\n{other}"));
+    conf(&dir.join("trial"), &saved);
+    let trial = ask(&path, "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(app.trial_runs(), "the saved route is tried");
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(runs.contains(other), "{runs}");
+    assert!(!runs.contains("mem/B -> a"), "{runs}");
+}
+
+// The newer file wins over a kept preview. Root removes a display group
+// that the kept candidate's rules name, with the rules that name it: a
+// reload applies root's file, since it changed the rules since the kept
+// candidate's base. The rules stay root's once root puts them back, since
+// they changed after `k`, and the kept color scheme stays.
+#[test]
+fn a_reload_that_removes_a_display_group_the_kept_rules_name_applies() {
+    let dir = Scratch::new("conf-trial-kept-group-gone");
+    let (mut lp, mut app, _, _) = kept_preview(&dir);
+    conf(
+        &dir,
+        "palette = legacy\nversion = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n",
+    );
+    // the display group goes once its sessions end
+    let ends = vec![(super::reload::Waits::SessionsEnd, "b".to_owned())];
+    assert_eq!(app.reload(), Ok(ends), "root's file applies");
+    turns(&mut lp, &mut app, Instant::now());
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(!runs.contains("[display-group b]"), "{runs}");
+    assert!(!ids(&app, "a").contains(&2), "the kept rule went");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    conf(&dir, &running());
+    assert_eq!(app.reload(), Ok(Vec::new()), "root's first file again");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!((ids(&app, "a"), ids(&app, "b")), (vec![1], vec![2]));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+}
+
+// A reload that leaves the kept candidate's parts as its base has them
+// keeps the candidate: its color scheme and its rule stay, beside the
+// reload's own change.
+#[test]
+fn a_reload_of_other_parts_keeps_the_kept_preview() {
+    let dir = Scratch::new("conf-trial-kept-other");
+    let (mut lp, mut app, _, _) = kept_preview(&dir);
+    conf(&dir, &format!("{}[look big]\nfont-size = 20\n", running()));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert!(ids(&app, "a").contains(&2), "the kept rule stays");
+    let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+    assert!(runs.contains("[look big]"), "{runs}");
+}
+
+/// The installed file of [`kept_route_of_c`]: [`TWO`] with a third
+/// display group, `c`, that no rule names.
+const THREE: &str = "palette = legacy\nversion = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> b\n";
+
+/// The rule that the route kept in [`kept_route_of_c`] adds: display C,
+/// which is not there, goes to `c`.
+const TO_C: &str = "display connector:mem/C -> c\n";
+
+/// A seat that runs [`THREE`], whose session on head `a` kept a preview
+/// that sets the nord color scheme and sends display C to `c`; with its
+/// loop.
+fn kept_route_of_c(dir: &Path) -> (Loop<App>, App) {
+    let candidate = THREE
+        .replace("legacy", "nord")
+        .replace("[rules]\n", &format!("[rules]\n{TO_C}"));
+    let (mut lp, mut app, path) = served_with(dir, THREE, &candidate);
+    let node = keyboard(&mut app);
+    let start = Instant::now();
+    let preview = ask(&path, &preview_for(&app, "a"));
+    turns(&mut lp, &mut app, start);
+    app.device_input(node, press(0x6b, Mods::empty()), start);
+    assert_eq!(heard(&mut lp, &mut app, &preview, start), "ok");
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    (lp, app)
+}
+
+// A kept route yields to an installed file that it no longer fits. Root
+// removes display group `c`, which only the kept rules name, and leaves
+// the rules as the kept route's base has them. Laid over root's file, the
+// kept rules would name a display group that is not there, and every
+// reload would be refused until the session ends. So the reload applies
+// root's file without the route, and the log says so in one line. The
+// route does not come back at the next reload.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload.
+#[test]
+fn a_reload_the_kept_route_no_longer_fits_runs_the_installed_file() {
+    let dir = Scratch::new("conf-trial-kept-unfit");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let console = app.heads[super::reload_tests::at(&app, "a")].console.id;
+    crate::getty::tests::logged();
+    let root = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &root);
+    assert!(app.reload().is_ok(), "root's file applies");
+    turns(&mut lp, &mut app, Instant::now());
     assert_eq!(
-        heard(&mut lp, &mut app, &conn, Instant::now()),
-        "error no-candidate",
-        "no trial folder"
+        String::from_utf8_lossy(&app.running_file),
+        root,
+        "root's file runs, without the route"
+    );
+    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    let yielded = super::words::route_yielded("a", console);
+    assert_eq!(
+        crate::getty::tests::logged()
+            .iter()
+            .filter(|l| **l == yielded)
+            .count(),
+        1,
+        "one line says the route went"
+    );
+    assert_eq!(app.reload(), Ok(Vec::new()), "the next reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(String::from_utf8_lossy(&app.running_file), root);
+}
+
+// Under the split, the root process checks root's file alone, which
+// applies, and orders the reload. The drawing process, which holds the
+// kept route, applies root's file without the route and answers that the
+// reload applied, so both processes run one file.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_a_reload_the_kept_route_no_longer_fits_applies() {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+    use vtium_broker_protocol::{ConfFile, Courier, Got, Link, Order, Reloaded, Request};
+    let dir = Scratch::new("conf-trial-kept-unfit-split");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    let file = THREE.replace("[display-group c]\n", "");
+    conf(&dir, &file);
+    let (conf, fd) = ConfFile::file(file.as_bytes()).unwrap().unwrap();
+    root.order(&Order::Reload(conf), Some(fd.as_fd())).unwrap();
+    let mut answer = None;
+    for _ in 0..1000 {
+        lp.dispatch(Some(Duration::from_millis(10)), &mut app)
+            .unwrap();
+        while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+            if let Request::Reloaded(reloaded) = request {
+                answer = Some(reloaded);
+            }
+        }
+        if answer.is_some() {
+            break;
+        }
+    }
+    assert!(
+        matches!(answer, Some(Reloaded::Applied { .. })),
+        "{answer:?}"
+    );
+    assert_eq!(String::from_utf8_lossy(&app.running_file), file);
+}
+
+// A file that does not apply without the kept route either is refused as
+// before, and the route stays, since the route is not what refused it:
+// root's rules name a display group that is not there. The next file
+// that applies keeps the route.
+#[test]
+fn a_file_refused_without_the_kept_route_keeps_the_route() {
+    let dir = Scratch::new("conf-trial-kept-refused");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    crate::getty::tests::logged();
+    let refused = THREE.replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
+    conf(&dir, &refused);
+    assert_eq!(app.reload(), Err(super::reload::Refused::Invalid));
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
+}
+
+/// The candidate of a Save that removes display group `c`, which only the
+/// rules that [`kept_route_of_c`] kept name: [`THREE`] without `c`.
+fn without_c() -> String {
+    THREE.replace("[display-group c]\n", "")
+}
+
+/// How many lines of the log since the last call say that the route of
+/// [`kept_route_of_c`] went at a kept trial.
+fn yields_logged(app: &App) -> usize {
+    let console = app.heads[super::reload_tests::at(app, "a")].console.id;
+    let yielded = super::words::route_yielded_to_trial("a", console);
+    crate::getty::tests::logged()
+        .iter()
+        .filter(|l| **l == yielded)
+        .count()
+}
+
+// A Save's trial that the kept route no longer fits runs the candidate on
+// its own. The candidate removes display group `c`, which only the kept
+// rules name: laid over it, the kept rules would name a display group
+// that is not there, and the Save could not be tried until the session
+// ends. `k` keeps the candidate, and once vtium-config has installed it,
+// the route goes, which the log says in one line. A reload of the
+// installed candidate does not bring the route back.
+//
+// References:
+// - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload.
+// - The UI spec's rules on every screen, rule 5: a Save is tried, and `k` keeps it.
+#[test]
+fn a_save_the_kept_route_no_longer_fits_is_tried_and_k_drops_the_route() {
+    let dir = Scratch::new("conf-trial-kept-unfit-save");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let saved = without_c();
+    conf(&dir.join("trial"), &saved);
+    yields_logged(&app);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert_eq!(
+        String::from_utf8_lossy(&app.running_file),
+        saved,
+        "the candidate runs on its own"
+    );
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "kept");
+    say(&trial, "installed");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "",
+        "closed"
     );
     assert!(!app.trial_runs());
-    assert_eq!(app.config.text(&keys::PALETTE), Some("legacy"));
+    assert_eq!(yields_logged(&app), 1, "one line says the route went");
+    conf(&dir, &saved);
+    assert_eq!(
+        app.reload(),
+        Ok(Vec::new()),
+        "a reload of the installed file"
+    );
+    turns(&mut lp, &mut app, Instant::now());
+    assert_eq!(String::from_utf8_lossy(&app.running_file), saved);
+    assert_eq!(drawn(&app), Palette::named("legacy").unwrap().color(1));
+}
+
+// A Save's trial that ran without the kept route goes back to what ran
+// before, the route included, on any key other than `k` and at the end
+// of its count. The route then lasts through a reload as before, and no
+// line says it went.
+#[test]
+fn a_save_the_kept_route_no_longer_fits_goes_back_with_the_route() {
+    let dir = Scratch::new("conf-trial-kept-unfit-back");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let saved = without_c();
+    conf(&dir.join("trial"), &saved);
+    yields_logged(&app);
+    let runs_route = |app: &App| {
+        let runs = String::from_utf8_lossy(&app.running_file).into_owned();
+        runs.contains(TO_C) && runs.contains("[display-group c]")
+    };
+    let nord = Palette::named("nord").unwrap().color(1);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, Instant::now()), "ok");
+    assert!(!runs_route(&app), "the candidate runs on its own");
+    assert!(app.trial_answered(false), "another key");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "error reverted"
+    );
+    assert!(runs_route(&app), "the route runs again");
+    assert_eq!(drawn(&app), nord);
+    let start = Instant::now();
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
+    assert!(!runs_route(&app), "the candidate runs on its own");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, start + Duration::from_secs(10)),
+        "error timed-out"
+    );
+    assert!(runs_route(&app), "the route runs again");
+    assert_eq!(drawn(&app), nord);
+    assert_eq!(app.reload(), Ok(Vec::new()), "a reload");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(runs_route(&app), "the route stays");
+    assert_eq!(yields_logged(&app), 0, "no line says the route went");
+}
+
+// A Save's candidate that is refused on its own, as well as with the kept
+// route laid over it, is refused as before, and the route stays, since
+// the route is not what refused it: root's rules name a display group
+// that is not there. The next file that applies keeps the route.
+#[test]
+fn a_save_refused_without_the_kept_route_is_refused() {
+    let dir = Scratch::new("conf-trial-kept-unfit-refused");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let refused = without_c().replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n");
+    conf(&dir.join("trial"), &refused);
+    yields_logged(&app);
+    let trial = ask(&dir.join("control"), "trial");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, Instant::now()),
+        "error candidate-invalid"
+    );
+    assert!(!app.trial_runs());
+    assert!(String::from_utf8_lossy(&app.running_file).contains(TO_C));
+    assert_eq!(drawn(&app), Palette::named("nord").unwrap().color(1));
+    assert_eq!(yields_logged(&app), 0, "no line says the route went");
+    conf(&dir, &format!("{THREE}[look big]\nfont-size = 20\n"));
+    assert_eq!(app.reload(), Ok(Vec::new()), "a file that applies");
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(
+        String::from_utf8_lossy(&app.running_file).contains(TO_C),
+        "the route stays"
+    );
+}
+
+// Under the split, the root process checks a Save's candidate on its own,
+// which applies, and orders its trial. The drawing process, which holds
+// the kept route, decides the route's fate as vtium in one process does:
+// it tries the candidate on its own and answers that it applied, so both
+// processes run one file. The order to go back brings the route back; a
+// candidate refused on its own as well is not tried; and the order to
+// keep the candidate drops the route, with one line in the log.
+#[cfg(feature = "split")]
+#[test]
+fn under_the_split_a_save_the_kept_route_no_longer_fits_is_tried_on_its_own() {
+    use std::os::fd::AsFd;
+    use std::rc::Rc;
+    use vtium_broker_protocol::{
+        Candidate, ConfFile, Courier, Got, Link, NotTried, Order, Request, TrialAnswer, TrialKind,
+    };
+    let dir = Scratch::new("conf-trial-kept-unfit-save-split");
+    let (mut lp, mut app) = kept_route_of_c(&dir);
+    let (root, theirs) = Link::pair().unwrap();
+    app.set_broker(Rc::new(Courier::new(Link::passed(theirs).unwrap())))
+        .unwrap();
+    yields_logged(&app);
+    let order = |trial: u32, text: &str| {
+        conf(&dir.join("trial"), text);
+        let (conf, fd) = ConfFile::file(text.as_bytes()).unwrap().unwrap();
+        let order = Order::Trial(Candidate {
+            trial,
+            kind: TrialKind::Trial,
+            conf,
+            batch: false,
+            session: None,
+        });
+        root.order(&order, Some(fd.as_fd())).unwrap();
+    };
+    let answer = |lp: &mut Loop<App>, app: &mut App| {
+        for _ in 0..100 {
+            lp.dispatch(Some(Duration::from_millis(10)), app).unwrap();
+            app.turn(Instant::now());
+            while let Got::Message(Ok(request)) = root.next_request().unwrap() {
+                if let Request::TrialAnswer { answer, .. } = request {
+                    return Some(answer);
+                }
+            }
+        }
+        None
+    };
+    let runs = |app: &App| String::from_utf8_lossy(&app.running_file).into_owned();
+    let saved = without_c();
+    order(1, &saved);
+    let applied = answer(&mut lp, &mut app);
+    assert!(
+        matches!(applied, Some(TrialAnswer::Ok { .. })),
+        "{applied:?}"
+    );
+    assert_eq!(runs(&app), saved, "the candidate runs on its own");
+    root.order(&Order::GoBack, None).unwrap();
+    assert_eq!(answer(&mut lp, &mut app), Some(TrialAnswer::Reverted));
+    assert!(runs(&app).contains(TO_C), "the route runs again");
+    order(
+        2,
+        &saved.replace("[rules]\n", "[rules]\ndisplay connector:mem/D -> d\n"),
+    );
+    assert_eq!(
+        answer(&mut lp, &mut app),
+        Some(TrialAnswer::NotTried(NotTried::CandidateInvalid))
+    );
+    assert!(runs(&app).contains(TO_C), "the route stays");
+    order(3, &saved);
+    let applied = answer(&mut lp, &mut app);
+    assert!(
+        matches!(applied, Some(TrialAnswer::Ok { .. })),
+        "{applied:?}"
+    );
+    assert!(app.trial_answered(true), "k");
+    assert_eq!(answer(&mut lp, &mut app), Some(TrialAnswer::Kept));
+    root.order(&Order::Keep, None).unwrap();
+    turns(&mut lp, &mut app, Instant::now());
+    assert!(!app.trial_runs(), "kept");
+    assert_eq!(runs(&app), saved);
+    assert_eq!(yields_logged(&app), 1, "one line says the route went");
+}
+
+// A preview names the session that asked for it, by its display group
+// and its console. A preview that names none, or a session vtium does not
+// run, gets `error no-session`, and nothing is tried.
+#[test]
+fn a_preview_for_a_session_vtium_does_not_run_gets_no_session() {
+    let dir = Scratch::new("conf-trial-preview-session");
+    let (mut lp, mut app, path) = served(&dir, true);
+    let id = app.heads[super::reload_tests::at(&app, "a")].console.id;
+    for line in [
+        "preview".to_owned(),
+        format!("preview a {}", id.wrapping_add(7)),
+        format!("preview c {id}"),
+    ] {
+        let conn = ask(&path, &line);
+        assert_eq!(
+            heard(&mut lp, &mut app, &conn, Instant::now()),
+            "error no-session",
+            "{line}"
+        );
+        assert!(!app.trial_runs(), "{line}");
+    }
+}
+
+// A preview of a candidate that closes the open policy gets `error
+// closes-policy` before anything applies, wherever a supervisor would
+// start vtium again: a kept closed policy would refuse every reload until
+// a restart.
+#[test]
+fn a_preview_that_closes_the_policy_gets_closes_policy() {
+    let dir = Scratch::new("conf-trial-preview-closes");
+    let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
+    app.set_supervisor(Supervisor::Init);
+    let conn = ask(&path, &preview_for(&app, "a"));
+    assert_eq!(
+        heard(&mut lp, &mut app, &conn, Instant::now()),
+        "error closes-policy"
+    );
+    assert!(!app.trial_runs());
+    assert_eq!(app.outcome.policy, vtium_settings::Policy::Open);
 }
 
 // vtium takes `trial` and `preview` from root alone: a user logged in on
@@ -544,7 +1305,7 @@ fn a_trial_from_a_user_other_than_root_is_not_allowed() {
 
 /// A press of the key whose keysym is `sym`, with `mods` held, as a
 /// keyboard sends it.
-fn press(sym: u32, mods: Mods) -> InputEvent {
+pub(super) fn press(sym: u32, mods: Mods) -> InputEvent {
     InputEvent::Key(KeyEvent {
         keycode: 30,
         ascii: 0,
@@ -560,7 +1321,7 @@ fn press(sym: u32, mods: Mods) -> InputEvent {
 
 /// The keyboard every test below types on, which roams under the open
 /// policy, so its keys reach the active head.
-fn keyboard(app: &mut App) -> &'static Path {
+pub(super) fn keyboard(app: &mut App) -> &'static Path {
     let node = Path::new("/dev/input/event7");
     let identity = vtium_settings::Identity::input().with_class(vtium_settings::Class::Keyboard);
     app.add_input(node, identity);
@@ -741,14 +1502,19 @@ fn the_first_ok_waits_until_the_vt_is_shown() {
     );
     assert!(app.trial_runs());
     super::tests::shown_at(&mut app, back + Duration::from_secs(6));
-    turns(&mut lp, &mut app, back + Duration::from_secs(29));
-    assert!(app.trial_runs(), "its 30 s count from the notice");
+    turns(&mut lp, &mut app, back + Duration::from_millis(9900));
+    assert!(app.trial_runs(), "its count runs from the notice");
+    assert_eq!(
+        heard(&mut lp, &mut app, &trial, back + Duration::from_secs(10)),
+        "error timed-out",
+        "its count of 10 s from the notice"
+    );
 }
 
 // The loop wakes by itself for the trial: on a seat where nothing else is
 // due, no blink, a steady cursor, the built-in font and no blank, the loop
-// wakes as the notice's seconds change, and at the bound, 30 s after the
-// notice was drawn, when the trial goes back.
+// wakes as the notice's seconds change, and at the end of the count, 10 s
+// after the notice was drawn, when the trial goes back.
 #[test]
 fn the_loop_wakes_for_the_trials_bound() {
     const QUIET: &str =
@@ -775,14 +1541,16 @@ fn the_loop_wakes_for_the_trials_bound() {
         "nothing else is due: {quiet:?}"
     );
     let _trial = counting(&mut lp, &mut app, &path, t);
-    let late = t + TRIAL_LIMIT - Duration::from_millis(300);
+    let late = t + Duration::from_millis(9700);
     turns(&mut lp, &mut app, late);
     assert!(app.trial_runs());
     assert_eq!(
         app.next_wake(late),
         Some(Duration::from_millis(300)),
-        "the loop wakes at the trial's bound"
+        "the loop wakes at the end of the count"
     );
+    turns(&mut lp, &mut app, t + Duration::from_secs(10));
+    assert!(!app.trial_runs(), "the count ended the trial");
 }
 
 // A trial wakes every display and holds off the blank until it ends: a
@@ -816,7 +1584,7 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
         !app.blank.blanked() && app.awake,
         "the trial woke the displays"
     );
-    turns(&mut lp, &mut app, t + Duration::from_secs(20));
+    turns(&mut lp, &mut app, t + Duration::from_secs(8));
     assert!(!app.blank.blanked(), "no blank after its timeout");
     let powered_down = |app: &mut App| {
         let video = app.videos.get_mut(Path::new("/dev/mem0")).unwrap();
@@ -825,15 +1593,15 @@ fn a_trial_wakes_the_displays_and_holds_off_the_blank() {
     };
     let before = powered_down(&mut app);
     app.order = Some(crate::blank::Order::Blank);
-    turns(&mut lp, &mut app, t + Duration::from_secs(21));
+    turns(&mut lp, &mut app, t + Duration::from_millis(8500));
     assert!(!app.blank.blanked(), "no blank from outside");
     assert_eq!(powered_down(&mut app), before, "no display went off");
-    say(&trial, "revert");
+    rustix::net::shutdown(&trial, rustix::net::Shutdown::Write).unwrap();
     assert_eq!(
-        heard(&mut lp, &mut app, &trial, t + Duration::from_secs(22)),
-        "ok"
+        heard(&mut lp, &mut app, &trial, t + Duration::from_secs(9)),
+        ""
     );
-    turns(&mut lp, &mut app, t + Duration::from_secs(28));
+    turns(&mut lp, &mut app, t + Duration::from_secs(15));
     assert!(app.blank.blanked(), "the blank after the trial");
 }
 
@@ -843,16 +1611,18 @@ fn closed() -> String {
     candidate().replace("version = 1\n", "version = 1\npolicy = closed\n")
 }
 
-// A trial or a preview of a candidate that closes the open policy, asked
-// for where vtium found no supervisor at its start, gets `error
-// no-supervisor` before anything applies: the color scheme and the policy
-// that ran stay, and no trial runs. Under init, the same trial applies.
+// A trial of a candidate that closes the open policy, asked for where
+// vtium found no supervisor at its start, gets `error no-supervisor`
+// before anything applies: the color scheme and the policy that ran stay,
+// and no trial runs. Under init, the same trial applies. A preview of it
+// gets `error closes-policy` (below).
 #[test]
 fn a_closed_candidate_under_open_with_no_supervisor_gets_no_supervisor() {
     let dir = Scratch::new("conf-trial-no-supervisor");
     let (mut lp, mut app, path) = served_with(&dir, &running(), &closed());
     let legacy = Palette::named("legacy").unwrap();
-    for request in ["trial", "preview"] {
+    {
+        let request = "trial";
         let conn = ask(&path, request);
         assert_eq!(
             heard(&mut lp, &mut app, &conn, Instant::now()),
@@ -872,8 +1642,8 @@ fn a_closed_candidate_under_open_with_no_supervisor_gets_no_supervisor() {
 }
 
 // A trial of a candidate that closes the open policy, which nothing ends,
-// goes back after 30 s by a restart: the trial's connection hears `error
-// reverted`, and vtium exits with the status 100, for its supervisor to
+// goes back at the end of its count by a restart: the trial's connection
+// hears `error timed-out`, and vtium exits with the status 100, for its supervisor to
 // start it again. Until it has left, no reload or other trial begins. It
 // leaves as at a stop: each session its keeper holds, here vtium's holder,
 // runs on for the next vtium.
@@ -908,8 +1678,8 @@ fn a_closed_candidate_under_open_with_no_k_goes_back_by_exit_100() {
     assert_eq!(heard(&mut lp, &mut app, &trial, start), "ok");
     assert_eq!(app.outcome.policy, vtium_settings::Policy::Closed);
     assert_eq!(app.exit, None, "the trial runs");
-    let limit = start + TRIAL_LIMIT;
-    assert_eq!(heard(&mut lp, &mut app, &trial, limit), "error reverted");
+    let limit = start + Duration::from_secs(10);
+    assert_eq!(heard(&mut lp, &mut app, &trial, limit), "error timed-out");
     assert_eq!(app.exit, Some(Exit::Restart));
     assert_eq!(Exit::Restart.status(), 100);
     assert_eq!(

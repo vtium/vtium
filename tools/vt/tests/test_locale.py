@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Tests the locale mode scripts in tools/vt/locale. Each script is sourced by
 a shell on a pseudo-terminal that answers as vtium does, and runs the real
-vtium-config, which switches the font set with OSC 50 and checks the font
-set's name against the catalog in crates/vtium-config/frits. The tests check
-what each script prints, that it sets LANG and the font set and changes
-nothing else in the shell or on the terminal, and that it changes nothing at
-all when vtium does not take the font set.
+vtium-config, which adds the script's look to a draft of its own, checks the
+look's font set against the catalog in crates/vtium-config/frits, and uses
+the look on the console with OSC 50's trial form. The tests check what each
+script prints, that it sets LANG and the console's look and changes nothing
+else in the shell or on the terminal, and that it changes neither when the
+console does not keep the look.
 
-The tests need the vtium-config binary. VTIUM_CONFIG_BIN names it, and
-otherwise the tests take target/debug/vtium-config, which
-`cargo build -p vtium-config --bin vtium-config` builds.
+The tests need a vtium-config build that reads VTIUM_CONFIG_SYSTEM_ROOT.
+VTIUM_CONFIG_BIN names it. Otherwise the tests take target/debug/vtium-config.
+
+    cargo build -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
 
     python3 -I -B tools/vt/tests/test_locale.py [-v] [TestCase.test_name ...]
 
@@ -18,7 +20,9 @@ References:
   languages is written right to left.
 """
 
+import base64
 import os
+from pathlib import Path
 import pty
 import re
 import select
@@ -40,7 +44,8 @@ VTIUM_CONFIG = os.environ.get("VTIUM_CONFIG_BIN") or os.path.join(
 
 # Each script: the language, the font set from vtium's catalog that covers its
 # script, LANG, and the xkb layout the script names, which vtium cannot switch
-# while it runs. Arabic and Hebrew are written right to left.
+# while it runs. Arabic and Hebrew are written right to left. The script's
+# look, which names the font set, is locale- and the script's name.
 SCRIPTS = {
     "de.sh": ("German", "terminus", "de_DE.UTF-8", "de"),
     "ja.sh": ("Japanese", "noto-cjk-jp", "ja_JP.UTF-8", "jp"),
@@ -49,6 +54,22 @@ SCRIPTS = {
     "he.sh": ("Hebrew", "noto-hebrew", "he_IL.UTF-8", "il"),
 }
 RIGHT_TO_LEFT = {"ar.sh", "he.sh"}
+
+
+def look_of(script):
+    return "locale-" + script[:-len(".sh")]
+
+
+def stage_catalog(root):
+    """Point the catalog's absolute font paths at the same empty machine
+    that VTIUM_CONFIG_SYSTEM_ROOT gives the family search."""
+    catalog = Path(root, "frits")
+    shutil.copytree(CATALOG, catalog)
+    for path in catalog.rglob("*.vt*"):
+        text = path.read_text(encoding="utf-8")
+        path.write_text(text.replace("/usr/share/vtium/fonts/", f"{root}/fonts/"), encoding="utf-8")
+    return catalog
+
 
 # The shells a script is sourced in: sh always, and the others where this
 # machine has them. busybox's ash is the demo image's shell.
@@ -70,27 +91,46 @@ snap() {
 }
 """
 
-# The queries vtium-config sends to learn that the terminal is vtium and
-# which font it shows. Anything else it sends is a switch.
+# The queries vtium-config sends to learn that the terminal is vtium, the
+# request for the trial of a look, with the look's section of vtium.conf in
+# base64, and the query of how the trial goes. Any other OSC 50 switches the
+# font.
 XTVERSION = b"\x1b[>q"
 DA1 = b"\x1b[c"
+TRIAL_LOOK = re.compile(rb"\x1b\]50;trial:look:([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)")
+TRIAL_QUERY = re.compile(rb"\x1b\]50;trial:\?(?:\x07|\x1b\\)")
 FONT_QUERY = re.compile(rb"\x1b\]50;\?(?:\x07|\x1b\\)")
 FONT_SWITCH = re.compile(rb"\x1b\]50;([^?\x07\x1b][^\x07\x1b]*)(?:\x07|\x1b\\)")
+# Where each test makes its folder.
+SCRATCH = os.path.join(ROOT, "target", "test-locale")
+# What a request's section names: the look, and its font set.
+LOOK_NAME = re.compile(r"^\[look (\S+)\]", re.M)
+LOOK_FONT = re.compile(r"^font-name\s*=\s*(\S+)", re.M)
 
 
-def expected_output(script):
+def expected_output(script, again=False):
     language, frit, lang, layout = SCRIPTS[script]
-    return (f"set\t{frit}\n"
-            f"{language} mode: LANG is {lang}, and the font set is {frit}.\n"
+    look = look_of(script)
+    # what look use prints once the console kept the look, on the display
+    # group of vtium's built-in terminal, which a new draft runs; AGAIN,
+    # where the display group has the look already
+    used = (f"The console keeps the look {look}, which display group console has already.\n"
+            if again else f"The look of display group console changed to {look}.\n")
+    return (used +
+            "The change is not saved yet. vtium-config install saves it.\n"
+            f"{language} mode: LANG is {lang}, and the console uses the look {look}, whose font set is {frit}.\n"
             "The keyboard layout stays as it was, because vtium sets the layout when it starts.\n"
             f"For the {language} layout, set xkb-layout = {layout} in vtium.conf and start vtium again.\n")
 
 
 class Terminal:
     """A shell on a pseudo-terminal that answers as vtium does: XTVERSION
-    with vtium's name when VTIUM, DA1 always, and OSC 50's query with the
-    font in use. An OSC 50 switch to a name in TAKES changes the font in use,
-    and a switch to any other name leaves it as it was."""
+    with vtium's name when VTIUM, DA1 always, OSC 50's query with the font
+    in use, and the trial of a look. vtium answers the trial's first query
+    that the trial runs, and the next that a person kept the look when its
+    font set is in TAKES, which changes the font in use, or that the
+    console went back otherwise. An OSC 50 switch to a name in TAKES
+    changes the font in use too."""
 
     def __init__(self, argv, env, vtium=True, takes=None, font="unifont"):
         path = shutil.which(argv[0])
@@ -102,6 +142,10 @@ class Terminal:
         self.font = font
         self.seen = b""
         self.answered = 0
+        # the looks asked for, and the trial that runs: its look, its font
+        # set and whether vtium has answered that it runs
+        self.looks = []
+        self.trial = None
 
     def answer(self):
         while True:
@@ -110,26 +154,48 @@ class Terminal:
             for q in (XTVERSION, DA1):
                 at = rest.find(q)
                 if at >= 0:
-                    found.append((at, at + len(q), q))
-            for pattern in (FONT_QUERY, FONT_SWITCH):
+                    found.append((at, 0, at + len(q), q))
+            # a trial's form is OSC 50 too, so at the same place it comes first
+            for order, pattern in enumerate((TRIAL_LOOK, TRIAL_QUERY, FONT_QUERY, FONT_SWITCH)):
                 m = pattern.search(rest)
                 if m:
-                    found.append((m.start(), m.end(), m))
+                    found.append((m.start(), order, m.end(), m))
             if not found:
                 return
-            _, end, what = min(found, key=lambda f: f[0])
+            _, _, end, what = min(found, key=lambda f: f[:2])
             self.answered += end
             if what == XTVERSION:
                 if self.vtium:
                     os.write(self.fd, b"\x1bP>|vtium(0.1.0)\x1b\\")
             elif what == DA1:
                 os.write(self.fd, b"\x1b[?62;22c")
+            elif what.re is TRIAL_LOOK:
+                text = base64.b64decode(what.group(1)).decode()
+                look, font = LOOK_NAME.search(text), LOOK_FONT.search(text)
+                self.looks.append(look.group(1) if look else "")
+                self.trial = [self.looks[-1], font.group(1) if font else "", False]
+            elif what.re is TRIAL_QUERY:
+                os.write(self.fd, b"\x1b]50;trial:" + self.outcome().encode() + b"\x1b\\")
             elif what.re is FONT_QUERY:
                 os.write(self.fd, b"\x1b]50;" + self.font.encode() + b"\x1b\\")
             else:
                 name = what.group(1).decode()
                 if self.takes is None or name in self.takes:
                     self.font = name
+
+    def outcome(self):
+        """The answer to the trial's query: that the trial runs, then how it
+        ended."""
+        if self.trial is None:
+            return ""
+        look, font, heard = self.trial
+        if not heard:
+            self.trial[2] = True
+            return "running:" + look
+        if self.takes is None or font in self.takes:
+            self.font = font
+            return "kept:" + look
+        return "reverted:" + look
 
     def finish(self):
         end = time.monotonic() + WAIT_BOUND
@@ -148,14 +214,10 @@ class Terminal:
         os.waitpid(self.pid, 0)
         raise AssertionError(f"the shell did not exit; the terminal saw {self.seen!r}")
 
-    def switches(self):
-        """The font names of the OSC 50 switches the terminal received."""
-        return [m.group(1).decode() for m in FONT_SWITCH.finditer(self.seen)]
-
     def others(self):
         """What the terminal received besides vtium-config's queries and its
-        switches."""
-        rest = FONT_SWITCH.sub(b"", FONT_QUERY.sub(b"", self.seen))
+        requests for the trial of a look."""
+        rest = TRIAL_QUERY.sub(b"", TRIAL_LOOK.sub(b"", self.seen))
         return rest.replace(XTVERSION, b"").replace(DA1, b"")
 
 
@@ -163,18 +225,24 @@ class Case(unittest.TestCase):
     def setUp(self):
         if not os.access(VTIUM_CONFIG, os.X_OK):
             self.fail(f"no vtium-config at {VTIUM_CONFIG}: build it with cargo build -p vtium-config --bin vtium-config, or name it with VTIUM_CONFIG_BIN")
-        self.tmp = tempfile.mkdtemp(prefix="vtium-locale-")
-        # vtium-config on PATH reads the catalog of the checkout, as an
-        # installed one reads the frits directory that vtium.conf names.
+        os.makedirs(SCRATCH, exist_ok=True)
+        self.tmp = tempfile.mkdtemp(prefix="vtium-locale-", dir=SCRATCH)
+        # The pseudo-terminal answers the trial. The real vtium-config
+        # checks the shipped font sets without consulting the host's fonts.
         bin_dir = os.path.join(self.tmp, "bin")
-        os.mkdir(bin_dir)
+        for folder in ("bin", "etc", "fonts"):
+            os.mkdir(os.path.join(self.tmp, folder))
+        catalog = stage_catalog(self.tmp)
         wrapper = os.path.join(bin_dir, "vtium-config")
         with open(wrapper, "w", encoding="utf-8") as f:
-            f.write(f"#!/bin/sh\nexec '{VTIUM_CONFIG}' --frits '{CATALOG}' \"$@\"\n")
+            f.write(f"#!/bin/sh\nexec '{VTIUM_CONFIG}' --configdir '{self.tmp}/etc' "
+                    f"--frits '{catalog}' --font-dir '{self.tmp}/fonts' --kbd-dir '{self.tmp}/fonts' "
+                    f"--vtium '{self.tmp}/no-vtium' \"$@\"\n")
         os.chmod(wrapper, 0o755)
         with open(os.path.join(self.tmp, "snap.sh"), "w", encoding="utf-8") as f:
             f.write(SNAP)
-        self.env = {"PATH": bin_dir + ":/usr/bin:/bin", "HOME": self.tmp, "TERM": "xterm-vtium", "LANG": "C.UTF-8"}
+        self.env = {"PATH": bin_dir + ":/usr/bin:/bin", "HOME": self.tmp,
+                    "VTIUM_CONFIG_SYSTEM_ROOT": self.tmp, "TERM": "xterm-vtium", "LANG": "C.UTF-8"}
 
     def tearDown(self):
         subprocess.run(["rm", "-rf", "--", self.tmp], check=True)
@@ -219,7 +287,7 @@ class Case(unittest.TestCase):
         status, out, err, before, after, term = result
         self.assertEqual((status, err), (0, ""))
         self.assertEqual(out, expected_output(script))
-        self.assertEqual(term.switches(), [frit])
+        self.assertEqual(term.looks, [look_of(script)])
         self.assertEqual(term.font, frit)
         self.assertEqual(term.others(), b"")
         added, lost = self.changed(before, after)
@@ -270,23 +338,38 @@ class Case(unittest.TestCase):
                 with self.subTest(defines=name, script=script):
                     self.assert_switched(script, self.source(script, interactive, prefix=prefix))
 
+    def test_a_second_run_uses_the_look_the_first_one_added(self):
+        # The first run adds the script's look to the draft and gives it to
+        # the display group, so the second one's look add fails, and a shell
+        # with set -e must not exit there.
+        for script in SCRIPTS:
+            with self.subTest(script=script):
+                first = f". '{os.path.join(LOCALE, script)}' >/dev/null 2>&1; "
+                status, out, err, _, _, term = self.source(script, prefix="set -e; " + first)
+                self.assertEqual((status, err), (0, ""))
+                self.assertEqual(out, expected_output(script, again=True))
+                self.assertEqual(term.looks, [look_of(script)] * 2)
+
     def test_lang_stays_when_vtium_keeps_its_font(self):
         for script in SCRIPTS:
             with self.subTest(script=script):
                 status, out, err, before, after, term = self.source(script, takes=())
                 self.assertEqual(status, 1)
                 self.assertEqual(before, after)
+                self.assertEqual(term.looks, [look_of(script)])
                 self.assertEqual(term.font, "unifont")
-                self.assertRegex(out, r"^failed\t")
+                self.assertEqual(out, "")
                 language = SCRIPTS[script][0]
-                self.assertEqual(err, f"{language} mode failed: vtium did not switch to the font set {SCRIPTS[script][1]}, so LANG stays as it was.\n")
+                self.assertEqual(err, "vtium-config: The console went back. The look of display group console did not change.\n"
+                                 f"{language} mode failed: the console did not keep the look {look_of(script)}, whose font set is {SCRIPTS[script][1]}, so LANG stays as it was.\n")
 
     def test_lang_stays_and_nothing_is_switched_in_another_terminal(self):
         status, out, err, before, after, term = self.source("ja.sh", vtium=False)
         self.assertEqual(status, 1)
         self.assertEqual(before, after)
-        self.assertEqual(term.switches(), [])
-        self.assertIn("not a vtium console", out)
+        self.assertEqual(term.looks, [])
+        self.assertEqual(term.others(), b"")
+        self.assertIn("This terminal is not one.", err)
         self.assertIn("Japanese mode failed", err)
 
     def test_lang_stays_without_vtium_config(self):
@@ -299,7 +382,7 @@ class Case(unittest.TestCase):
         self.assertEqual(status, 1)
         self.assertEqual(before, after)
         self.assertEqual(term.seen, b"")
-        self.assertTrue(err.endswith("Hindi mode failed: vtium did not switch to the font set noto-indic, so LANG stays as it was.\n"), err)
+        self.assertTrue(err.endswith("Hindi mode failed: the console did not keep the look locale-hi, whose font set is noto-indic, so LANG stays as it was.\n"), err)
 
     def test_a_set_lc_all_is_named_and_left_as_it_is(self):
         status, out, _, before, after, _ = self.source("he.sh", env={"LC_ALL": "C"})

@@ -214,9 +214,6 @@ pub struct Head {
     /// The mouse tracking the program asked for, last seen: a change
     /// clears the selection.
     tracking: MouseTracking,
-    /// The frit the head's look names with `font-name` (ADR-1403 D5),
-    /// `None` for the top level's own choice.
-    pub(crate) font_name: Option<String>,
     /// The look the head draws, built in or written, which gives the head
     /// its chain of text fonts: `default` for a head made otherwise than
     /// from vtium.conf's heads.
@@ -352,17 +349,6 @@ pub struct Head {
     /// session in the head's only console, returns the head to its
     /// configured font (ADR-1201 D11).
     pub(crate) switched: Option<u64>,
-    /// vtium-config's live trial on the shown console, while it runs.
-    pub(crate) trial: Option<crate::app::trial::Trial>,
-    /// The size the head drew before the first trial that `k` kept, which
-    /// the next plain OSC 50 switch gives back, as when vtium-config
-    /// leaves; `None` while no kept trial changed the size, and again once
-    /// the session it was kept in ends.
-    pub(crate) kept_size: Option<Fit>,
-    /// Root's grant that a kept trial left the head drawing under, while
-    /// the head draws its font; `None` again once the head switches to
-    /// another font or the session it was kept in ends.
-    pub(crate) kept_grant: Option<crate::app::trial::KeptGrant>,
     pub(crate) orientation: Orientation,
     pub(crate) grid: (usize, usize),
     /// Runs before each of the head's frames is composed: a test's
@@ -662,13 +648,6 @@ impl Head {
         term: Term,
         scrollback: Scrollback,
     ) -> Head {
-        let own = |key: &keys::Key| {
-            settings
-                .iter()
-                .find(|s| s.key.name == key.name)
-                .map(|s| s.value.clone())
-        };
-        let font_name = own(&keys::FONT_NAME);
         #[cfg(not(feature = "images"))]
         images::login_unsupported(config);
         let bindings = crate::grab::Bindings::of(config);
@@ -729,7 +708,6 @@ impl Head {
             pointer: Pointer::default(),
             focused: false,
             tracking: MouseTracking::Off,
-            font_name,
             drawing: crate::font::Drawing::default(),
             chain: None,
             vtlook: look::Chosen::default(),
@@ -765,9 +743,6 @@ impl Head {
             note_shows: false,
             font_refused: 0,
             switched: None,
-            trial: None,
-            kept_size: None,
-            kept_grant: None,
             orientation: Orientation::Normal,
             kept_for_sessions: false,
             grid: GRID,
@@ -791,7 +766,7 @@ impl Head {
         }
     }
 
-    /// The head's name, as its `[head NAME]` gives it.
+    /// The head's name, as its `[display-group NAME]` gives it.
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -936,28 +911,31 @@ impl Head {
         }
     }
 
-    /// A new console `id` of the head, on the terminal `term`, at a
-    /// [`Head::fresh_fit`]. Its session takes the head's settings record,
-    /// with the head's palette as the one it is configured with. Once the
-    /// head has laid out its font, the terminal also takes the name of the
-    /// font on screen and the cell and display size of the fit it starts
-    /// in. A console that the head opens hidden then answers OSC 50's query
-    /// and the size reports in pixels before it is first shown, and the
-    /// name and the cell describe the same font.
+    /// A new console starts at the head's grid, even when it opens
+    /// hidden. A session process takes that grid when it attaches and
+    /// sizes the pty to it, including a pty kept through a restart.
+    /// Once the head has laid out its font, the terminal also takes its
+    /// name and pixel sizes for OSC 50 and the size reports.
+    ///
+    /// References:
+    /// - ADR-1401 D1 and D13: each console keeps its grid and a
+    ///   recovered pty takes the grid of its console.
     pub(crate) fn fresh_console(&self, id: u64, term: Term) -> Console {
         let fit = self.fresh_fit();
         let mut console = Console::new(id, term, fit);
-        console
-            .session
-            .take_settings(self.term_settings.clone(), Recolor::Now);
+        let session = &mut console.session;
+        session.take_settings(self.term_settings.clone(), Recolor::Now);
         if let Some(name) = &self.named {
-            let session = &mut console.session;
             session.answer(Answer::FontName(name));
             session.input(Input::Size {
                 cell: fit.cell,
                 display: self.pixels(fit.grid),
             });
         }
+        session.input(Input::Resize {
+            cols: fit.grid.0,
+            rows: fit.grid.1,
+        });
         console
     }
 
@@ -1128,6 +1106,17 @@ impl Head {
     /// is the automatic size.
     pub(crate) fn sized(&self) -> bool {
         self.sized
+    }
+
+    /// The frit the head's look names with `font-name` (ADR-1403 D5),
+    /// `None` for the top level's own choice. It reads the head's settings
+    /// as they stand, so a reload, or the trial of a look, that gives the
+    /// head another font set reaches the font the head draws.
+    pub(crate) fn font_name(&self) -> Option<&str> {
+        self.settings
+            .iter()
+            .find(|s| s.key.name == keys::FONT_NAME.name)
+            .map(|s| s.value.as_str())
     }
 
     /// The cell the head's look states, which the frit it draws takes.

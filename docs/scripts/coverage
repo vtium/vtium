@@ -3,7 +3,7 @@
 coverage - tie ADR-1000's tables to the tests that cover each row
 
 Usage:
-    docs/scripts/coverage [--update] [--layer LAYER] [--require]
+    docs/scripts/coverage [--update] [--layer LAYER] [--require] [--orphans]
 
 The tables are docs/architecture/term/ADR-1000-modes.tsv and
 ADR-1000-features.tsv (ADR-1000, "The tables as data"). Each row has a stable
@@ -69,30 +69,71 @@ Tags:
 
     A tier 1 scenario (*.scenario, ADR-1504 D7) carries the tag in its
     header as a # comment, and the tag names the scenario's file. A tag of
-    a scenario that tools/conformance/scenarios/provisional.tsv lists does
-    not count yet, since a provisional transcript judges nothing: its ids
-    are checked, and the row's tests column leaves the scenario out until
-    it leaves the list. A capability scenario, one with a
+    a scenario that tools/conformance/unapproved.tsv lists does not count
+    yet, since an unapproved transcript judges nothing: its ids are
+    checked, and the row's tests column leaves the scenario out until it
+    leaves the list. A capability scenario, one with a
     `# capability:` line, carries no tag, since capabilities.list names
-    its rows; a tag there is an error. Ids in one tag
-    are separated by commas or spaces, and a test may carry several tag
+    its rows; a tag there is an error. A tag is a link in the one form
+    below, and a test may carry several tag
     lines. `covers:` matches in any case; a line holding `covers:` in any
     other form, such as /* covers: x */, is an error, unless the word is
     the end of a longer name, such as the constant D_COVERS.
 
-    One of vtium's own replay cases written in the scenario language,
-    tools/conformance/vtium/cases/NAME.case, carries the tag the same way,
-    and the tag names the case's file. A tag of a case that
-    tools/conformance/vtium/provisional.tsv lists does not count yet, since
-    a provisional golden judges nothing.
+    A tier 1 replay case written in the scenario language,
+    tools/conformance/corpus/cases/NAME.case, carries the tag the same way,
+    and the tag names the case's file. A replay case that is a stream,
+    tools/conformance/corpus/cases/NAME.bin, has no header, so a line of
+    tools/conformance/corpus/covers.tsv carries its tag: the case's NAME, a
+    tab, and the ids, written as in a tag. The tag names the stream's file.
+    A line whose case has no stream, or a case named on two lines, is an
+    error. A tag of a case that tools/conformance/unapproved.tsv lists does
+    not count yet, since an unapproved baseline judges nothing.
 
 The `tests` column lists each row's tests sorted by name, joined by ", ".
+
+The one form of a link (ADR-1503 D11):
+    Every store of tests writes the requirements a test verifies in one
+    form: ids separated by commas. An id is a row of ADR-1000's tables, such
+    as sgr.bold or DEC-2026, or a numbered decision of a record, written as
+    ADR-1401 D16. A comma may have spaces after it, and it may end a tag line
+    whose link goes on in the next tag line. The script refuses any
+    other separator, an empty id between two commas, and an id that names
+    no row and no decision.
+
+The visual test cases:
+    Besides the Rust tests, the script reads the links of each store of
+    visual test cases, as text, so it builds nothing:
+    - tier 1: each scenario and replay case of tools/conformance, linked by
+      its tag as above. A capability scenario is linked to the rows its line
+      of tools/conformance/capabilities.list names.
+    - tier 2: each row of tools/tier2/src/screens/traces.rs, linked by
+      Verifies(&["id", ...]) or marked Orphan.
+    - tier 3's screens: each script of tools/tier3/guest/screens/, linked
+      by a `# covers:` line among its leading comment lines. A showcase
+      scene that draws a run view, its `run_view COLSxROWS ID...` line,
+      has none, and is linked to the requirements of the test cases it
+      names.
+    - tier 3's variants: each entry of REQUIREMENTS in
+      tools/tier3/t3_scenario.py, "variant": "ids", an empty link marking
+      an orphan.
+    - the test repository: each tools/testcases/cases/GROUP/NAME.testcase,
+      linked by its `covers:` field, where `none` marks an orphan.
+    A test case that links to no requirement is an orphan test. Every run
+    checks these links' ids. With --orphans the script also prints a report:
+    the orphan tests of each store, with their count, and the visual test
+    cases of each store that verify each selected row that needs a test. A
+    row that no visual test case verifies is a coverage gap. Last come the
+    decisions that visual test cases verify. The report fails no run, as
+    ADR-1503 D11's check starts as a report.
 
 Checks (exit 1 on any failure):
     - every id is well formed, a feature's family is in the list above, a
       mode's id matches its kind and number, and no id appears twice across
       the two tables;
     - every tag is readable, names a known id, and in Rust sits above a test;
+    - every link of a store of visual test cases is readable and names a
+      known row or decision;
     - each committed `tests` cell equals what the tags give.
     With --require, every selected row has a test, apart from a mode whose
     note says it is not in vtium's mode table, which DECRQM answers 0.
@@ -104,10 +145,14 @@ Options:
     --layer LAYER    select the rows whose layer column names LAYER
                      (minspec, text, bidi, images, gpu, seat or top)
     --require        fail while a selected row that needs a test has none
+    --orphans        print the report of orphan tests and of the visual
+                     test cases that verify each selected row
 
-Exit 0 when every check passes, 1 when one fails or when --update cannot
-regenerate COVERAGE.md, 2 when the scan found no Rust, scenario or case files, a
-table cannot be read, or no row has LAYER.
+Exit 0 when every check passes, whatever the report finds, 1 when a check
+fails or when --update cannot regenerate COVERAGE.md, 2 when the scan found
+no Rust, scenario or case files, a store of visual test cases yields no test
+case, a table cannot be read, or no row has LAYER. A store that yields none
+has moved or lost its reader, so an empty report never passes.
 """
 
 import argparse
@@ -139,12 +184,42 @@ RUST_FN = re.compile(
     r'^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?'
     r'(?:extern\s+"[^"]*"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)')
 SCENARIO_CAPABILITY = re.compile(r'^\s*#+\s*capability:', re.IGNORECASE)
-# the behaviour scenarios whose transcripts wait for review, NAME<TAB>REASON
-SCENARIO_PROVISIONAL = 'tools/conformance/scenarios/provisional.tsv'
-# vtium's own replay cases written in the scenario language, and the cases
-# whose goldens wait for review, CASE<TAB>REASON
-CASES_DIR = 'tools/conformance/vtium/cases/'
-CASE_PROVISIONAL = 'tools/conformance/vtium/provisional.tsv'
+# tier 1's unapproved list: the cases and the behaviour scenarios whose
+# baselines wait for review, NAME<TAB>REASON
+UNAPPROVED = 'tools/conformance/unapproved.tsv'
+# tier 1's replay cases: readable cases, NAME.case, and streams, NAME.bin
+CASES_DIR = 'tools/conformance/corpus/cases/'
+# the tags of the streams, which have no header: NAME<TAB>IDS
+STREAM_TAGS = 'tools/conformance/corpus/covers.tsv'
+# the rows each capability scenario judges: NAME STATUS ISSUE ROWS NOTE
+CAPABILITIES = 'tools/conformance/capabilities.list'
+# the records, whose `### DN` headings are the decisions a link may name
+RECORDS = 'docs/architecture'
+# the other stores of visual test cases, read as text
+TIER2_TRACES = 'tools/tier2/src/screens/traces.rs'
+TIER3_SCREENS = 'tools/tier3/guest/screens/'
+TIER3_REQUIREMENTS = 'tools/tier3/t3_scenario.py'
+TESTCASES_DIR = 'tools/testcases/cases/'
+# The stores, in the report's order. Each must yield a test case.
+STORES = ('tier 1', 'tier 2', "tier 3's screens", "tier 3's variants", 'the test repository')
+
+# A decision of a record, the one id with a space in it: ADR-1401 D16.
+DECISION_ID = re.compile(r'ADR-([0-9]+) D([1-9][0-9]*)')
+# A row of tier 2's table: its screen's name, then Orphan or Verifies(&[...]).
+TIER2_ROW = re.compile(r'\bt\(\s*"([^"]*)"\s*,\s*'
+                       r'(Orphan\b|Verifies\s*\(\s*&\s*\[(.*?)\]\s*\))?', re.DOTALL)
+# A leading comment line of a tier 3 screen that names covers in a form its header
+# does not read, such as `#covers:x` or `# Covers: x`.
+TIER3_NEAR_MISS = re.compile(r'^#\s*covers\s*:', re.IGNORECASE)
+# A showcase scene's run view: the grid and the test cases it draws, as
+# tools/tier3/t3_showcase.py reads it.
+TIER3_RUN_VIEW = re.compile(r'^run_view \d+x\d+((?: \S+)+)$', re.MULTILINE)
+# An entry of tier 3's REQUIREMENTS: "variant": "ids", or MODULE.NAME: "ids",
+# and the entries **{v: "ids" for v in EXPR}.
+TIER3_ENTRY = re.compile(r'(?P<name>"[^"]+"|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)'
+                         r':\s*"(?P<link>[^"]*)",?')
+TIER3_EACH = re.compile(r'\*\*\{\s*(?P<v>[A-Za-z_][A-Za-z0-9_]*):\s*"(?P<link>[^"]*)"\s+'
+                        r'for\s+(?P=v)\s+in\s+(?P<name>[^}]+?)\s*\},?')
 
 
 class Table:
@@ -217,18 +292,47 @@ def check_ids(tables, errors):
     return rows
 
 
-def tag_ids(text):
-    return [part for part in re.split(r'[,\s]+', text.strip()) if part]
+def is_id(text):
+    """Whether text is one id in the form a link writes it: a row's id or a
+    decision written as ADR-NNNN DN. Whether it names a known row or
+    decision is checked later."""
+    return bool(MODE_ID.fullmatch(text) or FEATURE_ID.fullmatch(text)
+                or DECISION_ID.fullmatch(text))
+
+
+def malformed(part, where):
+    return (f'{where}: `{part}` is not an id; a link names rows of ADR-1000\'s tables, '
+            'such as sgr.bold or DEC-2026, and decisions written as ADR-NNNN DN, '
+            'separated by commas')
+
+
+def link_ids(text, where, errors):
+    """The ids of a link in the one form, ids separated by commas. An error for
+    each part that is no id, an empty part between commas included, and the
+    well-formed ids. A comma may end the text, as when a Rust test's link goes
+    on in its next tag line. The caller decides what an empty link means."""
+    ids = []
+    parts = text.split(',')
+    if len(parts) > 1 and not parts[-1].strip():
+        parts.pop()
+    for part in parts:
+        part = part.strip()
+        if is_id(part):
+            ids.append(part)
+        else:
+            errors.append(malformed(part, where) if part
+                          else f'{where}: the link `{text.strip()}` has an empty id between commas')
+    return ids
 
 
 def read_tag(pattern, line, where, pending, errors):
     """Add a tag line's ids to pending; True when the line is a tag."""
     tag = pattern.match(line)
     if tag:
-        ids = tag_ids(tag.group(1))
-        if not ids:
+        if not tag.group(1).strip():
             errors.append(f'{where}: a covers tag with no id')
-        pending.extend((where, i) for i in ids)
+        else:
+            pending.extend((where, i) for i in link_ids(tag.group(1), where, errors))
         return True
     if NEAR_MISS.search(line):
         errors.append(f'{where}: `covers:` in a form the lint cannot read; write it as '
@@ -275,16 +379,11 @@ def scan_rust(path, rel, found, errors):
         unbound('is not above a fn')
 
 
-def provisional_scenarios(root, errors):
-    """The names tools/conformance/scenarios/provisional.tsv lists, or none."""
-    return provisional_names(root, SCENARIO_PROVISIONAL, errors)
-
-
-def provisional_names(root, rel, errors):
-    """The names the provisional list at `rel` gives, or none when it is missing. A line
+def unapproved_names(root, errors):
+    """The names tools/conformance/unapproved.tsv gives, or none when it is missing. A line
     that is not NAME, a tab and a reason is an error, as the conformance tool reads the
     list."""
-    path = root / rel
+    path = root / UNAPPROVED
     if not path.is_file():
         return set()
     names = set()
@@ -293,64 +392,333 @@ def provisional_names(root, rel, errors):
             continue
         name, tab, reason = line.partition('\t')
         if not name or not tab or not reason.strip():
-            errors.append(f'{rel}:{number}: this line is not NAME, a tab and '
+            errors.append(f'{UNAPPROVED}:{number}: this line is not NAME, a tab and '
                           'a reason, so coverage cannot tell which file it lists')
             continue
         names.add(name)
     return names
 
 
-def scan_scenario(path, rel, found, errors, provisional):
+def tier1_name(rel):
+    """A tier 1 test case's name in the report: its path under tools/conformance/."""
+    return rel.removeprefix('tools/conformance/')
+
+
+def scan_stream_tags(root, found, errors, unapproved, links=None):
+    """Add the tags of tools/conformance/corpus/covers.tsv to found, each naming its
+    stream's file. A tag of a case the unapproved list names goes in with no test, so
+    main checks its ids and counts it for no row. Each stream's ids go in links under
+    the stream's name. Returns the count of lines read."""
+    path = root / STREAM_TAGS
+    if not path.is_file():
+        return 0
+    seen = {}
+    count = 0
+    for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), start=1):
+        if not line.strip() or line.startswith('#'):
+            continue
+        where = f'{STREAM_TAGS}:{number}'
+        name, tab, text = line.partition('\t')
+        if not name or not tab or not text.strip():
+            errors.append(f'{where}: this line is not NAME, a tab and the ids of a covers tag')
+            continue
+        ids = link_ids(text, where, errors)
+        if name in seen:
+            errors.append(f'{where}: {name} is tagged again; its first line is {seen[name]}')
+            continue
+        seen[name] = where
+        stream = f'{CASES_DIR}{name}.bin'
+        if not (root / stream).is_file():
+            readable = (root / f'{CASES_DIR}{name}.case').is_file()
+            errors.append(f'{where}: {name} has no stream, {stream}' + (
+                f'; it is a readable case, so its tag goes in its # covers: line' if readable
+                else '; name a case of tools/conformance/corpus/cases.list'))
+            continue
+        count += 1
+        test = None if name in unapproved else stream
+        found.extend((row_id, test, where) for row_id in ids)
+        if links is not None:
+            links[tier1_name(stream)] = (ids, where)
+    return count
+
+
+def capability_rows(root, errors):
+    """{capability: (ids, where)} from tools/conformance/capabilities.list, whose ROWS
+    column is a link with no spaces, `-` for none. An empty dict when the list is
+    missing."""
+    path = root / CAPABILITIES
+    if not path.is_file():
+        return {}
+    out = {}
+    for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), start=1):
+        fields = line.split()
+        if not fields or fields[0].startswith('#'):
+            continue
+        where = f'{CAPABILITIES}:{number}'
+        if len(fields) < 4:
+            errors.append(f'{where}: this line is not NAME STATUS ISSUE ROWS NOTE')
+            continue
+        out[fields[0]] = ([] if fields[3] == '-' else link_ids(fields[3], where, errors), where)
+    return out
+
+
+def scan_scenario(path, rel, found, errors, unapproved, links=None, capabilities=None):
     """Add a scenario's tags to found, each naming the scenario's file. A tag of a scenario
-    the provisional list names goes in with no test, so main checks its ids and counts it for
-    no row."""
+    the unapproved list names goes in with no test, so main checks its ids and counts it for
+    no row. The scenario's ids go in links under its name: a capability scenario's are the
+    rows that its capability's line in capabilities gives."""
     lines = path.read_text(encoding='utf-8', errors='replace').split('\n')
     pending = []
     capability = None
     for number, line in enumerate(lines, start=1):
         where = f'{rel}:{number}'
         if SCENARIO_CAPABILITY.match(line):
-            capability = where
+            capability = (where, (line.split(':', 1)[1].split() or [''])[0])
         read_tag(SCENARIO_TAG, line, where, pending, errors)
     if pending and capability:
         errors.append(f'{pending[0][0]}: a capability scenario carries no covers tag; '
-                      f'capabilities.list names its rows (its capability line is {capability})')
+                      f'capabilities.list names its rows (its capability line is {capability[0]})')
         return
+    if links is not None:
+        if capability:
+            links[tier1_name(rel)] = (capabilities or {}).get(capability[1], ([], capability[0]))
+        else:
+            links[tier1_name(rel)] = ([i for _, i in pending], pending[0][0] if pending else rel)
     name = Path(rel).stem
     for where, row_id in pending:
-        found.append((row_id, None if name in provisional else rel, where))
+        found.append((row_id, None if name in unapproved else rel, where))
 
 
-def scan(found, errors):
-    """Read every tag in the repository's files; returns the count of each kind read.
-
-    The files are the ones git tracks or would track: committed, staged, or new and
-    not ignored. A build's output or an extracted copy (gitignored) is never
-    read, so a tag in such a copy can't count toward vtium's coverage.
-    """
-    counts = {'.rs': 0, '.scenario': 0, '.case': 0}
-    provisional = provisional_scenarios(ROOT, errors)
-    cases = provisional_names(ROOT, CASE_PROVISIONAL, errors)
+def tracked_files(root):
+    """The files git tracks or would track under root: committed, staged, or new and
+    not ignored, sorted. A build's output or an extracted copy (gitignored) is never
+    read, so a tag in such a copy can't count toward vtium's coverage."""
     listed = subprocess.run(
-        ['git', '-C', str(ROOT), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+        ['git', '-C', str(root), 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
         capture_output=True, check=False)
     if listed.returncode != 0:
-        sys.exit(f'coverage: git cannot list the files under {ROOT}: '
+        sys.exit(f'coverage: git cannot list the files under {root}: '
                  f'{listed.stderr.decode(errors="replace").strip()}')
-    for rel in sorted(set(listed.stdout.decode().split('\0')) - {''}):
+    return sorted(set(listed.stdout.decode().split('\0')) - {''})
+
+
+def tier2_links(root, errors):
+    """{screen: (ids, where)} from tier 2's table of traces, read as text. A row is
+    t("NAME", Verifies(&["id", ...]), ...) or t("NAME", Orphan, ...); each string
+    holds one id, so a string of two ids is refused. An empty dict when the table is
+    missing."""
+    path = root / TIER2_TRACES
+    if not path.is_file():
+        return {}
+    text = path.read_text(encoding='utf-8')
+    out = {}
+    for row in TIER2_ROW.finditer(text):
+        name = row.group(1)
+        where = f'{TIER2_TRACES}:{text.count(chr(10), 0, row.start()) + 1}'
+        if row.group(2) is None:
+            errors.append(f'{where}: the requirement of {name} is neither Orphan nor '
+                          'Verifies(&[...]) with ids in strings, so coverage cannot read it')
+            continue
+        if row.group(2) == 'Orphan':
+            out[name] = ([], where)
+            continue
+        inner = row.group(3)
+        strings = re.findall(r'"([^"]*)"', inner)
+        rest = re.sub(r'"[^"]*"', '', inner)
+        if rest.strip(' \n,') or not strings:
+            errors.append(f'{where}: Verifies of {name} is not a list of ids in strings, '
+                          'so coverage cannot read it')
+            continue
+        ids = []
+        for one in strings:
+            if is_id(one):
+                ids.append(one)
+            else:
+                errors.append(malformed(one, where))
+        out[name] = (ids, where)
+    return out
+
+
+def leading_comments(path):
+    """The lines of a shell script's first comment block, after its #! line, with
+    their numbers."""
+    out = []
+    for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), start=1):
+        if line.startswith('#!') and number == 1:
+            continue
+        if not line.startswith('#'):
+            break
+        out.append((number, line))
+    return out
+
+
+def tier3_screen_links(root, files, errors, testcases=None):
+    """{screen: (ids, where)} for each script of tier 3's screens, linked by its
+    `# covers: ` lines among its leading comment lines, as t3_evaluate.header reads
+    them. A leading line that names covers in another form is refused, since the
+    header would read it as caption. A showcase scene with no such line that draws a
+    run view, its `run_view COLSxROWS ID...` line, is linked to the ids its test
+    cases name in testcases, {id: (ids, where)} as testcase_links gives them, each
+    once; a test case it names that testcases lacks is refused."""
+    testcases = testcases or {}
+    out = {}
+    for rel in files:
+        if not (rel.startswith(TIER3_SCREENS) and rel.endswith('.sh')
+                and '/' not in rel[len(TIER3_SCREENS):]):
+            continue
+        path = root / rel
+        if not path.is_file():
+            continue
+        ids, first = [], None
+        for number, line in leading_comments(path):
+            where = f'{rel}:{number}'
+            key, sep, text = line[1:].strip().partition(': ')
+            if sep and key == 'covers':
+                first = first or where
+                if not text.strip():
+                    errors.append(f'{where}: a covers line with no id')
+                ids += link_ids(text, where, errors) if text.strip() else []
+            elif TIER3_NEAR_MISS.match(line):
+                errors.append(f'{where}: a covers line in a form the screen\'s header cannot '
+                              'read; write it as `# covers: ` and the ids')
+        if not first:
+            ids, first = run_view_links(path, rel, testcases, errors)
+        out[Path(rel).stem] = (ids, first or rel)
+    return out
+
+
+def run_view_links(path, rel, testcases, errors):
+    """The ids of the test cases that the run view of the tier 3 screen at path
+    names, each once, and where its `run_view` line is; ([], None) for a screen
+    that draws no run view."""
+    text = path.read_text(encoding='utf-8')
+    match = TIER3_RUN_VIEW.search(text)
+    if not match:
+        return [], None
+    where = f'{rel}:{text.count(chr(10), 0, match.start()) + 1}'
+    ids = []
+    for case in match.group(1).split():
+        if case not in testcases:
+            errors.append(f'{where}: the run view names {case}, which is no test case of '
+                          f'{TESTCASES_DIR}')
+            continue
+        ids += [i for i in testcases[case][0] if i not in ids]
+    return ids, where
+
+
+def tier3_variant_links(root, errors):
+    """{variant: (ids, where)} from REQUIREMENTS in tier 3's t3_scenario.py, read as
+    text. An entry is "variant": "ids" or MODULE.NAME: "ids", where MODULE.NAME is a
+    string constant of tools/tier3/MODULE.py, or **{v: "ids" for v in EXPR}, which the
+    report names by EXPR. An empty link marks an orphan. An empty dict when the file
+    or its table is missing."""
+    path = root / TIER3_REQUIREMENTS
+    if not path.is_file():
+        return {}
+    lines = path.read_text(encoding='utf-8').split('\n')
+    try:
+        start = lines.index('REQUIREMENTS = {')
+    except ValueError:
+        return {}
+    out = {}
+    for number in range(start + 2, len(lines) + 1):
+        line = lines[number - 1].strip()
+        if line == '}':
+            break
+        if not line or line.startswith('#'):
+            continue
+        where = f'{TIER3_REQUIREMENTS}:{number}'
+        entry = TIER3_ENTRY.fullmatch(line) or TIER3_EACH.fullmatch(line)
+        if not entry:
+            errors.append(f'{where}: an entry of REQUIREMENTS that coverage cannot read as '
+                          'text; write "variant": "ids",')
+            continue
+        name = entry.group('name')
+        if not name.startswith('"'):
+            name = tier3_constant(root, name) or name
+        out[name.strip('"')] = (link_ids(entry.group('link'), where, errors)
+                                if entry.group('link').strip() else [], where)
+    return out
+
+
+def tier3_constant(root, name):
+    """The value of a string constant MODULE.NAME of tools/tier3/MODULE.py, or None."""
+    module, _, constant = name.partition('.')
+    path = root / 'tools/tier3' / f'{module}.py'
+    if not constant or not path.is_file():
+        return None
+    match = re.search(rf'^{re.escape(constant)} = "([^"]*)"$', path.read_text(encoding='utf-8'),
+                      re.MULTILINE)
+    return match and match.group(1)
+
+
+def testcase_links(root, files, errors):
+    """{id: (ids, where)} for each test case of the test repository, linked by its
+    `covers:` field; `none` marks an orphan. A test case's id is its path under
+    tools/testcases/cases/ without .testcase."""
+    out = {}
+    for rel in files:
+        if not (rel.startswith(TESTCASES_DIR) and rel.endswith('.testcase')):
+            continue
+        path = root / rel
+        if not path.is_file():
+            continue
+        ids, first = [], None
+        for number, line in enumerate(path.read_text(encoding='utf-8').split('\n'), start=1):
+            if line.startswith('fixture:'):
+                break
+            key, sep, text = line.partition(':')
+            if key != 'covers' or not sep:
+                continue
+            where = f'{rel}:{number}'
+            if first:
+                errors.append(f'{where}: a second covers field; the first is {first}')
+                continue
+            first = where
+            if not text.strip():
+                errors.append(f'{where}: a covers field with no id; write none for an orphan test')
+            elif text.strip() != 'none':
+                ids = link_ids(text, where, errors)
+        if not first:
+            errors.append(f'{rel}: no covers field; write none for an orphan test')
+        out[rel[len(TESTCASES_DIR):-len('.testcase')]] = (ids, first or rel)
+    return out
+
+
+def scan(found, errors, links=None, root=ROOT):
+    """Read every tag in the repository's files; returns the count of each kind read.
+
+    The files are those of tracked_files. When links is a dict, each store of visual
+    test cases goes in it by its name in STORES, as {test case: (ids, where)}, an
+    orphan test's ids empty.
+    """
+    counts = {'.rs': 0, '.scenario': 0, '.case': 0}
+    links = {} if links is None else links
+    tier1 = links.setdefault('tier 1', {})
+    unapproved = unapproved_names(root, errors)
+    capabilities = capability_rows(root, errors)
+    files = tracked_files(root)
+    for rel in files:
         suffix = os.path.splitext(rel)[1]
+        if suffix == '.bin' and rel.startswith(CASES_DIR) and (root / rel).is_file():
+            tier1[tier1_name(rel)] = ([], rel)
+            continue
         if suffix not in counts or (suffix == '.case' and not rel.startswith(CASES_DIR)):
             continue
-        path = ROOT / rel
+        path = root / rel
         if not path.is_file():
             continue
         counts[suffix] += 1
         if suffix == '.rs':
             scan_rust(path, rel, found, errors)
-        elif suffix == '.case':
-            scan_scenario(path, rel, found, errors, cases)
         else:
-            scan_scenario(path, rel, found, errors, provisional)
+            scan_scenario(path, rel, found, errors, unapproved, tier1, capabilities)
+    counts['streams'] = scan_stream_tags(root, found, errors, unapproved, tier1)
+    links['tier 2'] = tier2_links(root, errors)
+    testcases = testcase_links(root, files, errors)
+    links["tier 3's screens"] = tier3_screen_links(root, files, errors, testcases)
+    links["tier 3's variants"] = tier3_variant_links(root, errors)
+    links['the test repository'] = testcases
     return counts
 
 
@@ -476,15 +844,104 @@ def fail(errors, note=''):
     return 1
 
 
-def tests_by_row(found, rows, errors):
-    """Each row's tests from the tags found; an error for each tag on an id no row has."""
+def record_decisions(root=ROOT):
+    """{'ADR-NNNN': {decision numbers}} from each record's `### DN` headings."""
+    out = {}
+    for path in sorted((root / RECORDS).glob('*/ADR-*.md')):
+        number = path.name.split('-')[1]
+        heads = re.findall(r'^### D([0-9]+)\b', path.read_text(encoding='utf-8'), re.MULTILINE)
+        out.setdefault(f'ADR-{number}', set()).update(int(d) for d in heads)
+    return out
+
+
+def unknown_decision(decision_id, decisions):
+    """Why a decision id names no decision, or None when it names one."""
+    match = DECISION_ID.fullmatch(decision_id)
+    record = f'ADR-{match.group(1)}'
+    if record not in decisions:
+        return f'`{decision_id}` names {record}, which no record is'
+    if int(match.group(2)) not in decisions[record]:
+        return f'`{decision_id}`: {record} has no decision D{match.group(2)}'
+    return None
+
+
+def tests_by_row(found, rows, errors, decisions=None):
+    """Each row's tests from the tags found; an error for each tag on an id that no row
+    has, and on a decision that decisions does not hold."""
     tests = {row_id: set() for row_id in rows}
     for row_id, test, where in found:
-        if row_id not in tests:
+        if DECISION_ID.fullmatch(row_id):
+            why = unknown_decision(row_id, decisions or {})
+            if why:
+                errors.append(f'{where}: {why}')
+        elif row_id not in tests:
             errors.append(f'{where}: unknown id `{row_id}`')
         elif test is not None:
             tests[row_id].add(test)
     return tests
+
+
+def check_links(links, rows, decisions, errors):
+    """An error for each id of a store other than tier 1 that names no row and no
+    decision. Tier 1's ids go through tests_by_row."""
+    for store, cases in links.items():
+        if store == 'tier 1':
+            continue
+        for ids, where in cases.values():
+            for one in ids:
+                why = (unknown_decision(one, decisions) if DECISION_ID.fullmatch(one)
+                       else None if one in rows else f'unknown id `{one}`')
+                if why:
+                    errors.append(f'{where}: {why}')
+
+
+def empty_stores(links):
+    """The stores of STORES that yielded no test case."""
+    return [store for store in STORES if not links.get(store)]
+
+
+def decision_key(decision_id):
+    match = DECISION_ID.fullmatch(decision_id)
+    return int(match.group(1)), int(match.group(2))
+
+
+def report(links, counted, out=sys.stdout):
+    """Print the orphan tests of each store, with their count, then the visual test
+    cases of each store that verify each row of counted, then those that verify each
+    decision a link names."""
+    print('Orphan tests, the visual test cases that link to no requirement (ADR-1503 D11):',
+          file=out)
+    for store in STORES:
+        cases = links.get(store, {})
+        orphans = sorted(name for name, (ids, _) in cases.items() if not ids)
+        print(f'  {store}: {len(orphans)} of {len(cases)}', file=out)
+        for name in orphans:
+            print(f'    {name}', file=out)
+    by_id = {}
+    for store in STORES:
+        for name, (ids, _) in sorted(links.get(store, {}).items()):
+            for one in ids:
+                by_id.setdefault(one, {}).setdefault(store, []).append(name)
+
+    def line(one):
+        verified = by_id.get(one, {})
+        if not verified:
+            return f'  {one}: none, a coverage gap'
+        return f'  {one}: ' + '; '.join(f'{store} {", ".join(verified[store])}'
+                                         for store in STORES if store in verified)
+
+    print('\nThe visual test cases that verify each row of ADR-1000\'s tables that needs a test:',
+          file=out)
+    gaps = 0
+    for table, cells in counted:
+        one = table.cell(cells, 'id')
+        gaps += one not in by_id
+        print(line(one), file=out)
+    print(f'  coverage gaps: {gaps} of {len(counted)} rows have no visual test case', file=out)
+    decisions = sorted((one for one in by_id if DECISION_ID.fullmatch(one)), key=decision_key)
+    print('\nThe visual test cases that verify each decision a link names:', file=out)
+    for one in decisions:
+        print(line(one), file=out)
 
 
 def main():
@@ -496,6 +953,9 @@ def main():
     parser.add_argument('--layer', help='select the rows whose layer column names LAYER')
     parser.add_argument('--require', action='store_true',
                         help='fail while a selected row that needs a test has none')
+    parser.add_argument('--orphans', action='store_true',
+                        help='print the orphan tests of each store of visual test cases, and '
+                             'the visual test cases that verify each selected row')
     args = parser.parse_args()
 
     try:
@@ -506,13 +966,20 @@ def main():
 
     errors = []
     rows = check_ids(tables, errors)
-    found = []
-    counts = scan(found, errors)
+    found, links = [], {}
+    counts = scan(found, errors, links)
     if sum(counts.values()) == 0:
         print(f'coverage: no Rust, scenario or case files found under {ROOT}', file=sys.stderr)
         return 2
+    empty = empty_stores(links)
+    if empty:
+        print(f'coverage: no test case read from {", ".join(empty)}; a store that yields none '
+              'has moved or lost its reader, so its links went unchecked', file=sys.stderr)
+        return 2
 
-    tests = tests_by_row(found, rows, errors)
+    decisions = record_decisions()
+    tests = tests_by_row(found, rows, errors, decisions)
+    check_links(links, rows, decisions, errors)
 
     def tests_for(row_id):
         return sorted(tests.get(row_id, ()))
@@ -533,13 +1000,20 @@ def main():
     if args.require:
         errors += untested(counted, tests)
 
+    if args.orphans:
+        report(links, counted)
     covered = sum(1 for t, c in counted if tests[t.cell(c, 'id')])
     scope = f'layer {args.layer}' if args.layer else 'all layers'
     waiting = sum(1 for _, test, _ in found if test is None)
+    visual = sum(len(links[store]) for store in STORES)
+    orphans = sum(1 for store in STORES for ids, _ in links[store].values() if not ids)
     print(f"coverage: scanned {counts['.rs']} Rust, "
-          f"{counts['.scenario']} scenario and {counts['.case']} case files, {len(found)} tags, "
-          f"{waiting} of them on provisional scenarios and cases, which do not count yet; "
-          f'{scope}: {covered} of {len(counted)} rows that need a test have one')
+          f"{counts['.scenario']} scenario and {counts['.case']} case files and "
+          f"{counts['streams']} streams' lines of {STREAM_TAGS}, {len(found)} tags, "
+          f"{waiting} of them on unapproved scenarios and cases, which do not count yet; "
+          f'{scope}: {covered} of {len(counted)} rows that need a test have one; '
+          f'{visual} visual test cases in {len(STORES)} stores, {orphans} of them orphan tests'
+          + ('' if args.orphans else ' (--orphans lists them)'))
     return fail(errors) if errors else 0
 
 

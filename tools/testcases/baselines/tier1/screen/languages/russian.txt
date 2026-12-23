@@ -1,0 +1,58 @@
+size 40x21
+cursor 18,20
+flags AUTO_WRAP
+row 0 |The UDHR, Article 1:|
+attr 0 0-19 fg=8
+row 1 |Все люди рождаются свободными и равными|
+row 2 |в своем достоинстве и правах.|
+row 3 |Words for "free and equal":|
+attr 3 0-26 fg=8
+row 4 |plain     свободными и равными|
+attr 4 0-9 fg=8
+row 5 |bold      свободными и равными|
+attr 5 0-9 fg=8
+attr 5 10-29 bold
+row 6 |italic    свободными и равными|
+attr 6 0-9 fg=8
+attr 6 10-29 italic
+row 7 |b italic  свободными и равными|
+attr 7 0-9 fg=8
+attr 7 10-29 bold italic
+row 8 |dim       свободными и равными|
+attr 8 0-9 fg=8
+attr 8 10-29 dim
+row 9 |reverse   свободными и равными|
+attr 9 0-9 fg=8
+attr 9 10-29 inverse
+row 10 |underline свободными и равными|
+attr 10 0-9 fg=8
+attr 10 10-29 underline
+row 11 |double    свободными и равными|
+attr 11 0-9 fg=8
+attr 11 10-29 underline=double
+row 12 |curly     свободными и равными|
+attr 12 0-9 fg=8
+attr 12 10-29 underline=curly
+row 13 |dotted    свободными и равными|
+attr 13 0-9 fg=8
+attr 13 10-29 underline=dotted
+row 14 |dashed    свободными и равными|
+attr 14 0-9 fg=8
+attr 14 10-29 underline=dashed
+row 15 |red line  свободными и равными|
+attr 15 0-9 fg=8
+attr 15 10-29 underline ul=#ff0000
+row 16 |struck    свободными и равными|
+attr 16 0-9 fg=8
+attr 16 10-29 strike
+row 17 |overline  свободными и равными|
+attr 17 0-9 fg=8
+attr 17 10-29 overline
+row 18 |raised    свободными и равными|
+attr 18 0-9 fg=8
+attr 18 10-29 superscript
+row 19 |lowered   свободными и равными|
+attr 19 0-9 fg=8
+attr 19 10-29 subscript
+row 20 |Unicode:  x² H₂O ᵸ|
+attr 20 0-9 fg=8

@@ -3,15 +3,16 @@
 //! the finish that resolves each rule's head and gathers what survives.
 
 use super::lines::{
-    CONF_HEAD_KEYS, RESERVED, VTLOOK, YES_NO, blanks, content, decimal, good_name, key_value,
-    policy_line, section_words, table_value, trim, version_value, vts, when_display_lost,
+    CONF_HEAD_KEYS, DISPLAY_GROUP, OLD_DISPLAY_GROUP, RESERVED, VTLOOK, YES_NO, blanks, content,
+    decimal, good_name, key_value, policy_line, section_words, table_value, trim, version_value,
+    vts, when_display_lost,
 };
 use super::{
     Aim, Declared, DeclaredLook, Parsed, Parser, Read, Reading, Section, Seen, findings, of,
 };
 use crate::bounds::{CONSOLES_MAX, HEADS_MAX, LINE_MAX, LOOKS_MAX, RULES_MAX, TOKENS_MAX};
 use crate::config::{Config, Head, LABEL_MAX, Label, Look, Rule, Setting, Target};
-use crate::error::{Drops, Error, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
+use crate::error::{Drops, Error, Note, PolicyFault, Problem, Quoted, Renamed, Syntax, Warning};
 use crate::identity::Kind;
 use crate::keys::{self, Level};
 use crate::looks::BuiltinLook;
@@ -84,24 +85,10 @@ impl Parser {
     /// which the console reads and this reader skips (ADR-1403 D3).
     pub(super) fn top_line(&mut self, n: usize, raw: &[u8]) {
         let policy = begins_policy(raw);
-        if raw.len() > LINE_MAX {
-            if policy {
-                self.unreadable_policy(n, PolicyFault::LineTooLong);
-            }
-            return;
-        }
-        let text = match std::str::from_utf8(raw) {
-            Err(_) => Err(PolicyFault::NotUtf8),
-            Ok(text) => match text.chars().find(|&c| c.is_control() && c != '\t') {
-                Some(c) => Err(PolicyFault::ControlCharacter(c)),
-                None => Ok(text),
-            },
-        };
-        match text {
+        match super::top_content(raw) {
             Err(fault) if policy => self.unreadable_policy(n, fault),
             Err(_) => {}
-            Ok(text) => {
-                let line = content(text);
+            Ok(line) => {
                 let version = version_value(&line).is_some();
                 if policy || version {
                     self.section.get_or_insert(Section::Top);
@@ -277,8 +264,19 @@ impl Parser {
                 }
             }
             ["guards"] => self.error(Some(n), Problem::Renamed(Renamed::Guards), Within::Header),
-            ["head", name] => self.head(n, name),
-            ["head", ..] => self.error(
+            [DISPLAY_GROUP, name] => self.head(n, name),
+            // the old spelling, read as the new one for one release, with
+            // a note that does not count against the file (ADR-1520 D8)
+            [OLD_DISPLAY_GROUP, name] => {
+                if good_name(name) {
+                    self.notes.push(Note::OldHeading {
+                        line: n,
+                        name: Quoted::new(name),
+                    });
+                }
+                self.head(n, name);
+            }
+            [DISPLAY_GROUP | OLD_DISPLAY_GROUP, ..] => self.error(
                 Some(n),
                 Problem::Syntax(Syntax::HeadOneName),
                 Within::Header,
@@ -825,7 +823,7 @@ impl Parser {
                 tail: None,
                 labels: std::mem::take(&mut self.labels),
             };
-            findings(config, self.warnings)
+            findings(config, self.warnings, self.notes)
         };
         Reading {
             parsed,

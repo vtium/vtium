@@ -65,9 +65,9 @@ fn every_shipped_file_with_its_own_looks_comes_back_byte_for_byte() {
         let Ok(parsed) = parse(&text) else { continue };
         for head in &parsed.config.heads {
             let out = set_look(&text, &head.name, &head.look)
-                .unwrap_or_else(|e| panic!("{path} [head {}]: {e}", head.name));
+                .unwrap_or_else(|e| panic!("{path} [display-group {}]: {e}", head.name));
             if head.look_line != 0 {
-                assert_eq!(out, text, "{path} [head {}]", head.name);
+                assert_eq!(out, text, "{path} [display-group {}]", head.name);
             }
             heads += 1;
         }
@@ -111,49 +111,48 @@ fn every_shipped_file_changes_only_the_look_and_reads_the_same_otherwise() {
 
 #[test]
 fn a_value_is_replaced_in_place_and_its_comment_kept() {
-    let text = "version = 1\n[head desk]\n  look\t=  desk    # the desk's font\n[rules]\ndisplay * -> desk\n";
+    let text = "version = 1\n[display-group desk]\n  look\t=  desk    # the desk's font\n[rules]\ndisplay * -> desk\n";
     let out = set_look(text, "desk", "big").expect("the edit");
     assert_eq!(
         out,
-        "version = 1\n[head desk]\n  look\t=  big    # the desk's font\n[rules]\ndisplay * -> desk\n"
+        "version = 1\n[display-group desk]\n  look\t=  big    # the desk's font\n[rules]\ndisplay * -> desk\n"
     );
 }
 
 #[test]
 fn a_missing_line_goes_below_the_heading_with_the_heading_s_line_ending() {
-    let text =
-        "version = 1\r\n[head  desk ]   # mine\r\nconsoles = 2\r\n[rules]\r\ndisplay * -> desk\r\n";
+    let text = "version = 1\r\n[display-group  desk ]   # mine\r\nconsoles = 2\r\n[rules]\r\ndisplay * -> desk\r\n";
     let out = set_look(text, "desk", "big").expect("the edit");
     assert_eq!(
         out,
-        "version = 1\r\n[head  desk ]   # mine\r\nlook = big\r\nconsoles = 2\r\n[rules]\r\ndisplay * -> desk\r\n"
+        "version = 1\r\n[display-group  desk ]   # mine\r\nlook = big\r\nconsoles = 2\r\n[rules]\r\ndisplay * -> desk\r\n"
     );
 }
 
 #[test]
 fn a_heading_on_the_last_line_without_a_newline_gains_the_line_after_it() {
-    let text = "version = 1\n[head desk]";
+    let text = "version = 1\n[display-group desk]";
     assert_eq!(
         set_look(text, "desk", "big").expect("the edit"),
-        "version = 1\n[head desk]\nlook = big\n"
+        "version = 1\n[display-group desk]\nlook = big\n"
     );
 }
 
 #[test]
 fn a_byte_order_mark_and_a_crlf_look_line_stay() {
-    let text = "\u{feff}version = 1\r\n[head desk]\r\nlook = a\r\n";
+    let text = "\u{feff}version = 1\r\n[display-group desk]\r\nlook = a\r\n";
     assert_eq!(
         set_look(text, "desk", "b").expect("the edit"),
-        "\u{feff}version = 1\r\n[head desk]\r\nlook = b\r\n"
+        "\u{feff}version = 1\r\n[display-group desk]\r\nlook = b\r\n"
     );
 }
 
 #[test]
 fn the_head_named_is_the_one_edited() {
-    let text = "version = 1\n[head a]\nlook = x\n[head b]\nlook = x\n";
+    let text = "version = 1\n[display-group a]\nlook = x\n[display-group b]\nlook = x\n";
     assert_eq!(
         set_look(text, "b", "y").expect("the edit"),
-        "version = 1\n[head a]\nlook = x\n[head b]\nlook = y\n"
+        "version = 1\n[display-group a]\nlook = x\n[display-group b]\nlook = y\n"
     );
 }
 
@@ -190,14 +189,14 @@ fn a_file_vtium_reads_only_in_part_is_still_edited() {
     assert!(edited > 0, "no broken shipped file has a head desk");
     // a section with no version line gains its look all the same
     assert_eq!(
-        set_look("[head desk]\n", "desk", "big").expect("the edit"),
-        "[head desk]\nlook = big\n"
+        set_look("[display-group desk]\n", "desk", "big").expect("the edit"),
+        "[display-group desk]\nlook = big\n"
     );
 }
 
 #[test]
 fn a_head_the_file_does_not_declare_is_refused() {
-    let text = "version = 1\n[head desk]\n";
+    let text = "version = 1\n[display-group desk]\n";
     match set_look(text, "panel", "big") {
         Err(SectionEdit::NoSection(name)) => assert_eq!(name, "panel"),
         other => panic!("{other:?}"),
@@ -206,7 +205,7 @@ fn a_head_the_file_does_not_declare_is_refused() {
 
 #[test]
 fn a_look_name_the_writer_cannot_write_is_refused_and_the_check_judges_the_rest() {
-    let text = "version = 1\n[head desk]\n";
+    let text = "version = 1\n[display-group desk]\n";
     for bad in ["", "a\nb", "a #b"] {
         assert!(
             matches!(
@@ -227,12 +226,16 @@ fn a_look_name_the_writer_cannot_write_is_refused_and_the_check_judges_the_rest(
 
 #[test]
 fn each_refusal_says_what_to_do() {
-    let text = "version = 1\n[head desk]\n";
+    let text = "version = 1\n[display-group desk]\n";
     let no_head = set_look(text, "panel", "big").unwrap_err().to_string();
     assert!(no_head.contains("panel"), "{no_head}");
-    let twice = set_look("version = 1\n[head desk]\n[head desk]\n", "desk", "b")
-        .unwrap_err()
-        .to_string();
+    let twice = set_look(
+        "version = 1\n[display-group desk]\n[display-group desk]\n",
+        "desk",
+        "b",
+    )
+    .unwrap_err()
+    .to_string();
     assert!(twice.contains("two sections named"), "{twice}");
 }
 
@@ -366,8 +369,10 @@ fn install_file_at_takes_one_name_and_names_the_full_path_in_a_refusal() {
             .expect_err("one name only");
         assert_eq!(why.kind(), std::io::ErrorKind::InvalidInput, "{name:?}");
         assert!(
-            why.to_string()
-                .starts_with(&format!("{} cannot be replaced: ", shown.display())),
+            why.to_string().starts_with(&format!(
+                "vtium-config cannot replace {}: ",
+                shown.display()
+            )),
             "{why}"
         );
     }
@@ -380,11 +385,35 @@ fn install_file_at_takes_one_name_and_names_the_full_path_in_a_refusal() {
     let why = install_file_at(&held, "link.vtfrit".as_ref(), &file, b"new\n", 0o644)
         .expect_err("a link is refused");
     let words = format!(
-        "{} is not a regular file, so it cannot be replaced",
+        "vtium-config cannot replace {}, because the path is not a regular file",
         file.display()
     );
     assert_eq!(why.to_string(), words);
     let why = install_file(&file, b"new\n", 0o644).expect_err("a link is refused");
     assert_eq!(why.to_string(), words);
     assert_eq!(fs::read(&target).expect("the target"), b"theirs\n");
+}
+
+// ADR-1520 D8: Save writes the new spelling over the old one, and keeps
+// every other byte: comments, blank lines and the order of the lines.
+#[test]
+fn respell_writes_the_new_spellings_and_keeps_the_rest() {
+    use vtium_settings::respell;
+    let old = "# my console\nhead-consoles-max=3  # three\nversion = 1\n\n  [head desk]   # by the window\nconsoles = 2\n[look big]\n[head   panel]\n[rules]\ndisplay * -> desk\n";
+    assert_eq!(
+        respell(old),
+        "# my console\ndisplay-group-consoles-max=3  # three\nversion = 1\n\n  [display-group desk]   # by the window\nconsoles = 2\n[look big]\n[display-group panel]\n[rules]\ndisplay * -> desk\n"
+    );
+    // a file in the new spelling stays as it is
+    let new = "display-group-consoles-max=3\nversion = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\n";
+    assert_eq!(respell(new), new);
+    // where the top level sets the new key, the old key's line becomes a
+    // comment, since vtium reads the new key over it
+    assert_eq!(
+        respell("head-consoles-max=3\ndisplay-group-consoles-max=5\n"),
+        "#head-consoles-max=3\ndisplay-group-consoles-max=5\n"
+    );
+    // a key or a word below the first heading is not the top-level key
+    let below = "version = 1\n[display-group head]\nlogin = head-consoles-max\n";
+    assert_eq!(respell(below), below);
 }

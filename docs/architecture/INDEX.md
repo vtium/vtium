@@ -29,6 +29,7 @@ _Escape protocols and the screen model - parser, modes, cells, scrollback_
 | [ADR-1008](./term/ADR-1008-which-programs-may-read-the-console-s-clipboard-and-how-vtium-guards-it.md) | Which programs may read the console's clipboard, and how vtium guards it | accepted |
 | [ADR-1009](./term/ADR-1009-a-line-s-memory-bound-counts-its-sized-runs-and-the-line-s-tables-compact-at-one-and-a-half-times-what-its-cells-name.md) | A line's memory bound counts its sized runs, and the line's tables compact at one and a half times what its cells name | accepted |
 | [ADR-1010](./term/ADR-1010-ansi-art-from-the-bbs-days-is-shown-by-vtium-ansi-a-viewer-that-converts-each-file-into-the-text-and-colors-vtium-already-draws.md) | ANSI art from the BBS days is shown by vtium-ansi, a viewer that converts each file into the text and colors vtium already draws | accepted |
+| [ADR-1011](./term/ADR-1011-the-ansi-viewer-selects-installed-font-sets-by-name-and-keeps-file-controls-inside-the-viewer.md) | The ANSI viewer selects installed font sets by name and keeps file controls inside the viewer | accepted |
 
 ## Image
 _Inline images - sixel and the kitty graphics protocol, storage and placement_
@@ -73,6 +74,7 @@ _Cells and images to pixels - the renderer and its display interface_
 | [ADR-1309](./render/ADR-1309-an-svg-file-or-a-cursor-theme-can-replace-vtium-s-pointer-pictures-and-the-font-helper-draws-them.md) | An SVG file or a cursor theme can replace vtium's pointer pictures, and the font helper draws them | accepted |
 | [ADR-1310](./render/ADR-1310-smooth-scrolling-slides-the-text-by-pixels-through-a-character-and-row-slot-under-the-screen-slot.md) | Smooth scrolling slides the text by pixels through a character and row slot under the screen slot | accepted |
 | [ADR-1311](./render/ADR-1311-a-proportional-text-font-draws-in-a-cell-as-wide-as-its-zero-and-a-wider-glyph-reaches-into-its-neighbours.md) | A proportional text font draws in a cell as wide as its zero, and a wider glyph reaches into its neighbours | accepted |
+| [ADR-1312](./render/ADR-1312-hosts-can-embed-the-terminal-engine-and-the-cpu-renderer-independently.md) | Hosts can embed the terminal engine and the CPU renderer independently | accepted |
 
 ## Platform
 _The Linux VT - DRM/KMS, input, ptys, seats and the unsafe boundary_
@@ -87,6 +89,7 @@ _The Linux VT - DRM/KMS, input, ptys, seats and the unsafe boundary_
 | [ADR-1405](./platform/ADR-1405-vtium-config-draws-a-box-over-the-screen-only-to-ask-for-a-decision.md) | vtium-config draws a box over the screen only to ask for a decision | accepted |
 | [ADR-1406](./platform/ADR-1406-vtium-reloads-its-configuration-without-ending-a-session-on-sighup-and-on-the-control-socket-s-reload-request.md) | vtium reloads its configuration without ending a session, on SIGHUP and on the control socket's reload request | accepted |
 | [ADR-1407](./platform/ADR-1407-vtium-config-s-commands-form-one-tree-that-gives-every-command-a-help-card-styles-help-by-what-the-terminal-answers-and-completes-in-the-shell.md) | vtium-config's commands form one tree that gives every command a help card, styles help by what the terminal answers, and completes in the shell | accepted |
+| [ADR-1408](./platform/ADR-1408-input-flows-from-each-device-through-vtium-s-own-bindings-to-the-program-s-encoding-and-each-device-s-map-says-what-its-keys-buttons-wheel-and-gestures-do.md) | Input flows from each device through vtium's own bindings to the program's encoding, and each device's map says what its keys, buttons, wheel and gestures do | accepted |
 
 ## Project
 _Process, harness and contributions - how vtium is built, tested and judged_
@@ -111,3 +114,16 @@ _Process, harness and contributions - how vtium is built, tested and judged_
 | [ADR-1515](./project/ADR-1515-vtium-fails-on-a-public-item-that-no-code-outside-tests-uses-and-on-each-opt-out-of-rustc-s-dead-code-lint.md) | vtium fails on a public item that no code outside tests uses, and on each opt-out of rustc's dead-code lint | accepted |
 | [ADR-1516](./project/ADR-1516-vtium-config-s-use-cases-play-as-live-macros-in-tier-3-s-vm-and-the-runner-checks-the-real-console-its-log-and-the-files-after-each-step.md) | vtium-config's use cases play as live macros in tier 3's VM, and the runner checks the real console, its log and the files after each step | accepted |
 | [ADR-1517](./project/ADR-1517-the-vt-review-asks-its-questions-on-the-test-card-s-screens-and-the-card-s-text-is-colored-by-its-role.md) | The VT review asks its questions on the test card's screens, and the card's text is colored by its role | accepted |
+| [ADR-1518](./project/ADR-1518-vtium-config-s-acceptance-test-cases-check-and-its-macros-act-an-acceptance-test-case-in-given-when-then-form-reads-the-screen-a-field-the-configuration-or-a-command-and-calls-the-macro-player-through-one-interface.md) | vtium-config's acceptance test cases check and its macros act: an acceptance test case in Given When Then form reads the screen, a field, the configuration or a command, and calls the macro player through one interface | accepted |
+| [ADR-1519](./project/ADR-1519-vtium-config-s-interface-work-is-acceptance-test-driven-a-ui-spec-states-each-task-in-a-person-s-words-an-acceptance-test-case-encodes-it-and-fails-first-and-a-card-makes-it-pass.md) | vtium-config's interface work is acceptance test-driven: a UI spec states each task in a person's words, an acceptance test case encodes it and fails first, and a card makes it pass | accepted |
+| [ADR-1520](./project/ADR-1520-the-words-vtium-shows-a-person-follow-asd-ste100-s-writing-rules-and-use-vtium-s-dictionary-of-terms-and-plain-words.md) | The words vtium shows a person follow ASD-STE100's writing rules and use vtium's dictionary of terms and plain words | accepted |
+| [ADR-1521](./project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md) | The maintainer reviews each batch in one review that a passing gate line writes, every verdict takes one format, and one step applies them all | accepted |
+| [ADR-1522](./project/ADR-1522-each-distribution-repository-builds-tests-and-publishes-its-own-binary-packages.md) | Each distribution repository builds, tests, and publishes its own binary packages | accepted |
+| [ADR-1523](./project/ADR-1523-the-project-uses-vtium-org-and-reserves-packages-vtium-org-for-distribution-repositories.md) | The project uses vtium.org and reserves packages.vtium.org for distribution repositories | accepted |
+| [ADR-1524](./project/ADR-1524-each-package-manager-verifies-the-signed-packages-or-index-before-installation.md) | Each package manager verifies the signed packages or index before installation | accepted |
+| [ADR-1525](./project/ADR-1525-the-rust-libraries-share-a-workspace-and-external-clients-select-a-revision.md) | The Rust libraries share a workspace and external clients select a revision | accepted |
+| [ADR-1526](./project/ADR-1526-the-optional-ansi-showcase-uses-original-art-and-precomputed-frames.md) | The optional ANSI showcase uses original art and precomputed frames | accepted |
+| [ADR-1527](./project/ADR-1527-the-fedora-packager-confines-console-login-with-selinux.md) | The Fedora packager confines console login with SELinux | accepted |
+| [ADR-1528](./project/ADR-1528-the-tumbleweed-console-rpm-builds-and-tests-its-own-selinux-module.md) | The Tumbleweed console RPM builds and tests its own SELinux module | accepted |
+| [ADR-1529](./project/ADR-1529-the-documentation-menu-groups-pages-by-subject-and-keeps-their-addresses.md) | The documentation menu groups pages by subject and keeps their addresses | accepted |
+| [ADR-1530](./project/ADR-1530-about-vtium-introduces-the-console-and-links-to-project-resources.md) | About VTium introduces the console and links to project resources | accepted |

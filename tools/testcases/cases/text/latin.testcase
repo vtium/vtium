@@ -1,0 +1,10 @@
+title: Latin-1 and Latin Extended
+covers: ADR-1306 D2
+expected: Each accented letter in one cell with its accent in place, then the punctuation of Latin-1.
+fail: A bare letter, an accent beside its letter or cut off at the top of the cell, or a box.
+size: 40x4
+fixture:
+1 ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝÞß
+2 àáâãäåæçèéêëìíîïðñòóôõöøùúûüýþÿ ¡¿«»
+3 ĀāĂăĄąĆćČčĎďĒēĘęĚěĞğĪīĮįİıŁłŃńŇňŐőŒœŘř
+4 ŚśŞşŠšŢţŤťŮůŰűŸŹźŻżŽžƒǍǎǦǧȘșȚț

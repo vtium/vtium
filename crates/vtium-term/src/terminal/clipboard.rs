@@ -86,7 +86,7 @@ pub fn clipboard_len(bytes: &[u8]) -> usize {
 /// the alphabet, `=` pads only the end and only to a multiple of four, and
 /// the bits past the last byte are zero (section 3.5). The padding may be
 /// left off, as Ghostty accepts (`src/Surface.zig:2299-2306` at `a732580`).
-fn decode(text: &[u8], max: usize) -> Option<Vec<u8>> {
+pub(super) fn decode(text: &[u8], max: usize) -> Option<Vec<u8>> {
     let body = text
         .strip_suffix(b"==")
         .or_else(|| text.strip_suffix(b"="))

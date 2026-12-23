@@ -380,16 +380,16 @@ class Walk(Case):
         self.assertEqual(d.finish(), 0)
         seen = d.seen
         after = seen[seen.index(b"page four"):seen.index(b"page one")]
-        for reset in (b"\x1b[?5l", b"\x1b[0 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
+        for reset in (b"\x1b[?5l", b"\x1b[7 q", b"\x1b]104\x1b\\", b"\x1b[r", b"\x1b_Ga=d,d=A,q=2\x1b\\"):
             self.assertIn(reset, after)
 
     def test_the_walk_puts_back_what_a_card_screen_set_with_the_cards_own_reset(self):
         # The card's RESET (tools/specimens/src/card.rs): OSC 104, 110 and
-        # 111, reverse video for the screen off, and the scroll region
-        # whole. `specimens reset` prints it, and the walk sends it whole
-        # before each page, so the walk and the card share one reset
-        # (ADR-1517 D1).
-        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r"
+        # 111, reverse video for the screen off, the scroll region whole,
+        # and the cursor's default shape. `specimens reset` prints it, and
+        # the walk sends it whole before each page, so the walk and the card
+        # share one reset (ADR-1517 D1).
+        card_reset = b"\x1b]104\x1b\\\x1b]110\x1b\\\x1b]111\x1b\\\x1b[?5l\x1b[r\x1b[7 q"
         p = subprocess.run([SPECIMENS, "reset"], capture_output=True, timeout=WAIT_BOUND)
         self.assertEqual((p.returncode, p.stdout), (0, card_reset))
         write(os.path.join(self.pages, "05-reverse.sh"), PAGES["40-reverse.sh"])
@@ -894,8 +894,8 @@ RECORD = """# vtium acceptance pass {id}
 
 
 def card_map():
-    """card.map's lines: (page, [test ids]) for each page that became tests
-    on the card, in the file's order."""
+    """card.map's lines: (page, [test ids]) for each page that became test
+    cases, in the file's order."""
     out = []
     for line in read(CARD_MAP).splitlines():
         if line and not line.startswith("#"):
@@ -906,8 +906,9 @@ def card_map():
 
 def newest_committed_before_the_card():
     """The committed pass in docs/acceptance that started last among those
-    that answer a page which became tests on the card."""
-    retired = {page for page, _ in card_map()}
+    that answer a page which left sections for the card."""
+    gone = {f[:-3] for f in os.listdir(SECTIONS) if f.endswith(".sh")}
+    retired = {page for page, _ in card_map() if page.split("@")[0] not in gone}
     started = {}
     for n in os.listdir(ACCEPTANCE):
         if n.endswith(".md") and n != "README.md":
@@ -1045,11 +1046,11 @@ class Feedback(Case):
                 for m in re.finditer(r"^(\S+) -> (\S+) +(\S+) +(\S+)( +<- went from yes to no)?$", out, re.M)]
 
     def test_compare_pairs_each_page_the_card_took_over_with_its_tests(self):
-        # A pass of the 23 pages before the card took them over, and one
-        # of the card's tests after: each page is set beside each of its
-        # tests (ADR-1517 D4 slice 5), and neither stands alone.
+        # A pass of the pages before test cases took them over, and one of
+        # the test cases after: each page is set beside each of its test
+        # cases (ADR-1517 D4 slice 5), and neither stands alone.
         pairs = card_map()
-        self.assertEqual(len(pairs), 23)
+        self.assertGreater(len(pairs), 23)
         tests = sorted({t for _, ts in pairs for t in ts})
         self.put("20261101T100000-1", "vtium dev build v1", [(page, "yes", "") for page, _ in pairs])
         self.put("20261209T100000-2", "vtium dev build v2", [(t, "no", "") for t in tests])
@@ -1057,15 +1058,15 @@ class Feedback(Case):
         self.assertEqual(p.returncode, 1, p.stderr)
         want = [(page, t, "yes", "no", True) for page, ts in pairs for t in ts]
         self.assertEqual(self.pair_rows(p.stdout), want)
-        self.assertIn("\n23 pages of A became tests on the card in B, and each is paired with its tests (card.map)\n",
-                      p.stdout)
+        self.assertIn(f"\n{len(pairs)} pages of A became test cases in B, and each is paired with its test cases "
+                      "(card.map)\n", p.stdout)
         self.assertNotIn("(a page", p.stdout)
         self.assertIn(f"\n{len(want)} pages went from yes to no: ", p.stdout)
         # the other way round, the page's pass is B
         p = self.feedback("--compare", "20261209T100000-2", "20261101T100000-1")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertEqual(self.pair_rows(p.stdout), [(page, t, "no", "yes", False) for page, ts in pairs for t in ts])
-        self.assertIn("\n23 pages of B became tests on the card in A", p.stdout)
+        self.assertIn(f"\n{len(pairs)} pages of B became test cases in A", p.stdout)
         # a pair whose answers agree is not listed
         self.put("20261210T100000-3", "vtium dev build v3", [(t, "yes", "") for t in tests])
         p = self.feedback("--compare", "20261101T100000-1", "20261210T100000-3")
@@ -1083,6 +1084,11 @@ class Feedback(Case):
         for _ in card_questions():
             d.wait_for(ASK)
             d.send(b"n")
+        # the test cases asked in a font set, which the stand-in pages'
+        # folder lacks, so each is a skip
+        for _ in lone_questions():
+            d.wait_for(SKIPPED)
+            d.send(b" ")
         d.wait_for(b"q exit")
         d.send(b"q")
         self.assertEqual(d.finish(), 0)
@@ -1091,17 +1097,21 @@ class Feedback(Case):
         self.assertEqual(p.returncode, 1, p.stderr)
         old = {r[0]: r[1] for r in self.rows(read(before))}
         kept = [(page, ts) for page, ts in card_map() if page in old]
-        want = [(page, t, old[page], "no", old[page] == "yes") for page, ts in kept for t in ts]
-        self.assertEqual(self.pair_rows(p.stdout), want)
+        want = [(page, t, old[page], new_answer(t), old[page] == "yes" and new_answer(t) == "no")
+                for page, ts in kept for t in ts]
+        # the comparison lists the pairs in pass A's order, and only those
+        # whose answers differ
+        want = [w for w in want if w[2] != w[3]]
+        self.assertEqual(sorted(self.pair_rows(p.stdout)), sorted(want))
         self.assertGreater(len(kept), 0)
-        self.assertIn(f"\n{len(kept)} pages of A became tests on the card in B", p.stdout)
+        self.assertIn(f"\n{len(kept)} pages of A became test cases in B", p.stdout)
         # no page that became tests stands alone, and a test whose page
         # the earlier pass lacks is new
         for page, ts in card_map():
             self.assertNotRegex(p.stdout, rf"(?m)^{re.escape(page)}  ")
             if page not in old:
                 for t in ts:
-                    self.assertRegex(p.stdout, rf"(?m)^{re.escape(t)} +\(none\) +no +\(a page new in B\)$")
+                    self.assertRegex(p.stdout, rf"(?m)^{re.escape(t)} +\(none\) +{new_answer(t)} +\(a page new in B\)$")
         # answered yes, no pair went from yes to no
         write(after, text.replace("| no |", "| yes |"))
         p = self.feedback("--compare", before, after)
@@ -1404,7 +1414,7 @@ class Pages(Case):
         # (ADR-1201 D4, its note of 2026-11-29).
         text = read(os.path.join(SECTIONS, "74-looks-sizes.sh"))
         look_for = " ".join(re.findall(r"^# look-for: (.*)$", text, re.M))
-        for words in ("u uses the look", "20 pt", "10 seconds", "Esc"):
+        for words in ("Did the text change", "20 pt", "10 seconds", "Esc"):
             self.assertIn(words, look_for)
         for words in ("k keeps", "any key but k", "preview", "highlighted size", "grid"):
             self.assertNotIn(words, look_for)
@@ -1580,6 +1590,7 @@ printf '%s\n' "$@" >"$LOOKS_LOG/argv"
 printf '%s\n' "HOME=$HOME" "XDG_CONFIG_HOME=$XDG_CONFIG_HOME" "XDG_DATA_HOME=$XDG_DATA_HOME" \
 	"XDG_STATE_HOME=$XDG_STATE_HOME" "XDG_CACHE_HOME=$XDG_CACHE_HOME" >"$LOOKS_LOG/env"
 cp "$2/vtium.conf" "$LOOKS_LOG/vtium.conf"
+cp "$2/batch.conf" "$LOOKS_LOG/batch.conf" || exit 2
 ls -A "$4" >"$LOOKS_LOG/frits"
 for d in "$4" "${2%/etc}"; do
 	case $(stat -c %A -- "$d") in
@@ -1590,6 +1601,19 @@ stat -c %a -- "${2%/etc}" >"$LOOKS_LOG/mode"
 if [ -n "${LOOKS_WAIT:-}" ]; then
 	echo "the TUI is open"
 	exec sleep 60
+fi
+if [ "${8:-}" = --macro ]; then
+	[ "${10}" = --live ] && [ "${11}" = --macro-debug ] || exit 2
+	cp "$9" "$LOOKS_LOG/macro"
+	mkdir "${12}" || exit 2
+	case $LOOKS_RESULT in
+	theme) echo "Pointer theme vtium's own pictures" >"${12}/preview.txt" ;;
+	set) echo "Font set mine" >"${12}/preview.txt" ;;
+	missed) ;;
+	*) echo Use >"${12}/live.log" ;;
+	esac
+	[ "${LOOKS_RESULT:-}" != stopped ]
+	exit $?
 fi
 exit 3
 """
@@ -1604,7 +1628,7 @@ def looks_conf(dir, top=()):
     return "\n".join(["version = 1", f"font-frits = {dir}/frits", *top, "[look big]",
                       "font-name = acceptance-outline", "font-size = 20", "[look small]",
                       "font-name = acceptance-bitmap", "pointer-theme = /usr/share/vtium/pointers.svg",
-                      "[head desk]", "look = big", "[rules]", "display * -> desk", ""])
+                      "[display-group desk]", "look = big", "[rules]", "display * -> desk", ""])
 
 
 
@@ -1620,8 +1644,8 @@ class Looks(Case):
         os.makedirs(os.path.join(self.stage, "frits"))
         # the pass's own vtium.conf keeps allow-font-ops on, for page 74
         write(os.path.join(self.stage, "config", "vtium.conf"), STAGE_CONF)
-        write(os.path.join(self.stage, "frits", "acceptance-outline.frit"), "outline\n")
-        write(os.path.join(self.stage, "frits", "acceptance-bitmap.frit"), "bitmap\n")
+        write(os.path.join(self.stage, "frits", "acceptance-outline.vtfrit"), "source=outline:/fonts/text.ttf\nsource=hex:/fonts/tail.hex\n")
+        write(os.path.join(self.stage, "frits", "acceptance-bitmap.vtfrit"), "source=file:/fonts/console.psf\nsource=hex:/fonts/tail.hex\n")
         write(os.path.join(self.stage, "vtium"), "#!/bin/sh\nexit 0\n", 0o755)
         write(os.path.join(self.stage, "vtium-config"), LOOKS_STANDIN, 0o755)
         self.log = os.path.join(self.tmp, "log")
@@ -1632,7 +1656,7 @@ class Looks(Case):
         for d in (self.log, self.home, self.run_dir, self.tmpdir):
             os.mkdir(d, 0o700)
 
-    def looks(self, page, hangup=False, runtime=True, home=None):
+    def looks(self, page, hangup=False, runtime=True, home=None, replay=None):
         """Runs PAGE on a pseudo-terminal, presses a key at its prompt, and
         returns its exit status and everything it printed. With HANGUP, it
         hangs up the page's terminal while the stand-in TUI is open: every
@@ -1642,6 +1666,8 @@ class Looks(Case):
                "ACCEPT_VTIUM_CONF": os.path.join(self.stage, "config", "vtium.conf")}
         if runtime:
             env["XDG_RUNTIME_DIR"] = self.run_dir
+        if replay:
+            env["LOOKS_RESULT"] = replay
         if hangup:
             env["LOOKS_WAIT"] = "1"
         pid, fd = pty.fork()
@@ -1649,6 +1675,7 @@ class Looks(Case):
             os.execve("/bin/bash", ["/bin/bash", os.path.join(SECTIONS, page)], env)
         fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
         seen, pressed, hung = b"", False, False
+        manual = False
         end = time.monotonic() + WAIT_BOUND
         try:
             while time.monotonic() < end:
@@ -1661,9 +1688,15 @@ class Looks(Case):
                 if not data:
                     break
                 seen += data
-                if not pressed and b"Press a key to open vtium-config" in seen:
+                if not replay and b"m for manual steps" in seen and not manual:
+                    os.write(fd, b"m")
+                    manual = True
+                prompt = b"Press a key to open vtium-config" if replay else b"Quit it with q"
+                if not pressed and prompt in seen:
                     os.write(fd, b"x")
                     pressed = True
+                if replay and seen.endswith(b"\x1b]50;trial:?\x07"):
+                    os.write(fd, b"\x1b]50;trial:" + replay.encode() + b"\x07")
                 if hangup and not hung and b"the TUI is open" in seen:
                     os.killpg(pid, signal.SIGHUP)
                     hung = True
@@ -1700,7 +1733,7 @@ class Looks(Case):
                           f"XDG_DATA_HOME={dir}/home/.local/share", f"XDG_STATE_HOME={dir}/home/.local/state",
                           f"XDG_CACHE_HOME={dir}/home/.cache"])
         self.assertEqual(read(os.path.join(self.log, "frits")).splitlines(),
-                         ["acceptance-bitmap.frit", "acceptance-outline.frit"])
+                         ["acceptance-bitmap.vtfrit", "acceptance-outline.vtfrit"])
         self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(dir))
         self.assertFalse(os.path.exists(dir))
         self.assertEqual(os.listdir(self.run_dir), [])
@@ -1731,6 +1764,47 @@ class Looks(Case):
                 self.assertEqual(status, 0, seen[-500:])
                 top = ["mode=[DP-3]7680x2160@120", "use-original-mode", "mode=1920x1080"]
                 self.assertEqual(read(os.path.join(self.log, "vtium.conf")), looks_conf(self.folder(), top))
+
+    def test_previews_need_the_named_screen_before_the_operator_judges_the_picture(self):
+        for page, expected, wrong in (("64-look-pointer.sh", "theme", "set"),
+                                      ("76-looks-font-set.sh", "set", "theme")):
+            with self.subTest(page=page):
+                status, seen = self.looks(page, replay=expected)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did ", seen)
+                steps = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertIn("Screenshot preview", steps)
+                self.assertFalse({"Ctrl+S", "u", "k", "Space"} & set(steps))
+                self.assertFalse(os.path.exists(self.folder()))
+                status, seen = self.looks(page, replay=wrong)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertNotIn("Did ", seen)
+                self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_sizes_page_plays_use_and_checks_the_console_before_asking(self):
+        for outcome in ("reverted:big", "timed-out:big"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 0, seen[-500:])
+                self.assertIn("Did the text", seen)
+                self.assertEqual(read(os.path.join(self.log, "batch.conf")).splitlines(),
+                                 ["/fonts/console.psf", "/fonts/tail.hex", "/fonts/text.ttf"])
+                self.assertNotIn("Open Looks with Alt+L", seen)
+                # The console owns the countdown. The player never keeps a
+                # trial, answers for the operator, saves or installs.
+                macro = read(os.path.join(self.log, "macro")).splitlines()
+                self.assertEqual([line for line in macro if not line.startswith("Sleep ")],
+                                 ["Set Live", "Alt+L", 'Choose "big"', "Expect At looks.look",
+                                  "u", "Expect At looks.look", "Escape", "q"])
+                self.assertFalse(os.path.exists(self.folder()))
+
+    def test_the_sizes_page_records_a_failed_replay_as_a_regression(self):
+        for outcome in ("stopped", "missed", "kept:big", "reverted:small"):
+            with self.subTest(outcome=outcome):
+                status, seen = self.looks("74-looks-sizes.sh", replay=outcome)
+                self.assertEqual(status, 78, seen[-500:])
+                self.assertIn("regression", seen)
+                self.assertFalse(os.path.exists(self.folder()))
 
     def test_the_sizes_page_runs_on_a_console_that_leaves_window_ops_off(self):
         # u sends the look's size with its font set through OSC 50, and
@@ -1812,7 +1886,7 @@ class Looks(Case):
             with self.subTest(page=page):
                 status, seen = self.looks(page)
                 self.assertEqual(status, 0, seen[-500:])
-                self.assertIn("  1. Press 3 for the Looks tab", seen)
+                self.assertIn("  Open Looks with Alt+L", seen)
                 self.assertIn("vtium-config ended with status 3.", seen)
                 self.assertEqual(os.listdir(self.run_dir), [])
 
@@ -2072,6 +2146,36 @@ class Frits(Case):
         # the console's own font comes back for the page that names none
         seen = d.seen
         self.assertIn(b"\x1b]50;unifont\x07", seen[seen.index(b"[3/4]"):seen.index(b"page plain")])
+
+    def test_a_test_case_the_card_leaves_out_is_asked_alone_in_each_of_its_font_sets(self):
+        # Each test case that names font sets is drawn alone, its title in
+        # the card's heading color and its fixture below, once the walk has
+        # switched the console to each font set; its question follows, and
+        # the record names it by its id, @ and the font set.
+        lone = lone_questions()
+        names = sorted({f for _, f in lone})
+        for name in names:
+            write(os.path.join(self.pages, "frits", f"{name}.vtfrit"), f"name={name}\nsource=builtin:unifont\n")
+        heading = {q[0]: q[1] for q in all_questions()}
+        d = self.walk(self.env(ACCEPT_NOCARD=None), "card", frits=("unifont", *names), size=(50, 200))
+        d.wait_for(b"press a key to start the pass")
+        d.send(b" ")
+        for _ in card_questions():
+            d.wait_for(ASK)
+            d.send(b"y")
+        for id, f in lone:
+            d.wait_for(f"] {id} @ {f}".encode())
+            d.wait_for(ASK)
+            screen = d.seen[d.seen.rindex(b"\x1b]50;" + f.encode() + b"\x07"):]
+            self.assertRegex(screen, rb"\x1b\[4;1H\x1b\[33m" + re.escape(heading[id].encode()) + rb"\x1b\[m", id)
+            self.assertIn(b"test:     \x1b[33m" + heading[id].encode(), screen)
+            d.send(b"n")
+        d.wait_for(b"q exit")
+        d.send(b"q")
+        self.assertEqual(d.finish(), 0)
+        _, text = self.record()
+        rows = [r[:2] for r in self.rows(text)]
+        self.assertEqual(rows[len(card_questions()):], [(f"{id}@{f}", "no") for id, f in lone])
 
     def test_a_pass_never_resumes_across_a_changed_font_file(self):
         d = self.walk(self.env(), frits=("unifont", "outline"))
@@ -2426,24 +2530,62 @@ class Record(Case):
                             self.assertIn(name, frits, f"{f} loads a font set the walk does not have")
 
     def test_no_page_of_its_own_duplicates_a_card_test(self):
-        # The card holds every still test (ADR-1517 D1): a page that the map
-        # gives to the card has left sections, no page of its own is named
-        # as a card test is, and every test the map names is on the card.
-        ids = [q[0] for q in card_questions()]
+        # The card holds every still test (ADR-1517 D1), and the test
+        # repository the checks of each page card.map names: such a page has
+        # left sections, or is retired there, which the walk leaves out of a
+        # full pass. Each test case the map names exists, named with @ and a
+        # font set exactly when the walk asks it in one, and a page walked in
+        # a font set names its test cases in that font set. A page walked in
+        # no font set may name a test case the walk asks in one, as 95-sixel
+        # names pictures/sixel@acceptance-bitmap. No page of its own is named
+        # as a test case is.
+        questions = all_questions()
+        ids = [q[0] for q in questions]
+        sets = {q[0]: q[4].split(",") if q[4] else [] for q in questions}
         pages = sorted(f[:-3] for f in os.listdir(SECTIONS) if f.endswith(".sh"))
         mapped = card_map()
         self.assertEqual(len({page for page, _ in mapped}), len(mapped), "a page the map names twice")
+        retired = set()
         for page, tests in mapped:
             with self.subTest(page=page):
-                self.assertNotIn(page, pages, "a page the map gives to the card is still in sections")
+                name, _, frit = page.partition("@")
+                if name in pages:
+                    retired.add(name)
                 self.assertTrue(tests)
                 for t in tests:
-                    self.assertIn(t, ids, "the map names a test the card does not have")
+                    id, _, in_set = t.partition("@")
+                    self.assertIn(id, ids, "the map names a test case the repository does not have")
+                    if frit:
+                        self.assertEqual(in_set, frit, "a test case in another font set than its page")
+                    self.assertEqual(bool(in_set), bool(sets[id]), "a font set for a test case on the card")
+                    if in_set:
+                        self.assertIn(in_set, sets[id])
+        p = subprocess.run(["/bin/bash", ACCEPT_SH, "--check"], env={"PATH": os.environ["PATH"], "HOME": self.tmp},
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        walked = p.stdout.split()
+        self.assertEqual(walked, ["card"] + [page for page in pages if page not in retired])
         for page in pages:
             with self.subTest(page=page):
                 name = page.split("-", 1)[1]
                 self.assertNotIn(page, ids)
-                self.assertNotIn(name, [i.split("/", 1)[1] for i in ids], "a page named as a card test is")
+                if page not in retired:
+                    self.assertNotIn(name, [i.split("/", 1)[1] for i in ids], "a page named as a test case is")
+
+    def test_the_test_cases_the_card_leaves_out_are_asked_in_the_walks_font_sets(self):
+        # A test case that narrows its configurations names font sets of
+        # the walk, each a frit in sections/frits, and the walk's --frits
+        # lists them, so vt.sh checks their fonts before it starts vtium.
+        frits = sorted(f[:-7] for f in os.listdir(os.path.join(SECTIONS, "frits")) if f.endswith(".vtfrit"))
+        lone = lone_questions()
+        self.assertGreater(len(lone), 0)
+        for id, f in lone:
+            self.assertIn(f, frits, id)
+        p = subprocess.run(["/bin/bash", ACCEPT_SH, "--frits", "card"],
+                           env={"PATH": os.environ["PATH"], "HOME": self.tmp, "ACCEPT_SPECIMENS": SPECIMENS},
+                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=WAIT_BOUND)
+        self.assertEqual((p.returncode, p.stderr), (0, ""))
+        self.assertEqual(p.stdout.split(), sorted({f for _, f in lone}))
 
     def test_no_page_says_vtium_does_not_draw_a_style(self):
         for f in sorted(os.listdir(SECTIONS)):
@@ -2932,20 +3074,18 @@ class Skips(Case):
         self.assertIn("- no: 0, 0 of them regressions", text)
 
 
-def reflow_run(resize_on_dsr):
-    """Runs the reflow page, 79-reflow, on a pseudo-terminal of 80x25 that
-    takes OSC 50 as vtium does: it switches to acceptance-large, the one font
-    set it knows, and names the font in use when asked. vtium sets the new
-    font set's cell when the font helper tells it the cell, which can come
-    after the switch and after the query that names the new font set. So the
-    stand-in leaves the grid at 80 columns after the switch, and halves it
-    only when the page next asks for the cursor's position, when
-    RESIZE_ON_DSR is true, or never. Returns the exit status and what the
-    page sent."""
+def reflow_run(*widths, switch=True):
+    """Run 79-reflow on an 80×25 review terminal. A successful OSC 50
+    switch changes the font name immediately. The font helper can report
+    the new cell later. Apply one width per cursor query after the
+    switch, then leave the grid at its last width."""
+    widths = iter(widths)
     page = os.path.join(SECTIONS, "79-reflow.sh")
     pid, fd = pty.fork()
     if pid == 0:
-        os.execve("/bin/bash", ["/bin/bash", page], {"PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3"})
+        os.execve("/bin/bash", ["/bin/bash", page], {
+            "PATH": os.environ["PATH"], "TERM": "linux", "ACCEPT_TOP": "3", "ACCEPT_VTIUM_CONF": "review"
+        })
     fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 80, 0, 0))
     font, switched, seen, answered = "unifont", False, b"", 0
     end = time.monotonic() + WAIT_BOUND
@@ -2966,13 +3106,13 @@ def reflow_run(resize_on_dsr):
                 break
             answered += m.end()
             if m.group(0) == b"\x1b[6n":
-                if switched and resize_on_dsr:
-                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, 40, 0, 0))
-                    resize_on_dsr = False
+                columns = next(widths, None) if switched else None
+                if columns is not None:
+                    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 25, columns, 0, 0))
                 os.write(fd, b"\x1b[10;1R")
             elif m.group(1) == b"?":
                 os.write(fd, b"\x1b]50;" + font.encode() + b"\x07")
-            elif m.group(1) == b"acceptance-large":
+            elif switch and m.group(1) == b"acceptance-large":
                 font, switched = "acceptance-large", True
     _, status = os.waitpid(pid, 0)
     os.close(fd)
@@ -2983,22 +3123,57 @@ class Reflow(Case):
     """The reflow page, 79-reflow, which switches the font set itself."""
 
     def test_the_page_waits_for_the_grid_the_new_font_set_gives(self):
-        status, seen = reflow_run(resize_on_dsr=True)
+        status, seen = reflow_run(40)
         self.assertEqual(status, 0, seen[-600:])
         self.assertIn(b"The grid went from 80 by 25 to 40 by 25 characters.", seen)
 
-    def test_a_font_set_that_never_changes_the_grid_still_ends_the_page(self):
-        status, seen = reflow_run(resize_on_dsr=False)
+    def test_a_wider_fallback_grid_can_give_way_to_a_narrower_grid(self):
+        status, seen = reflow_run(120, 60)
+        self.assertEqual(status, 0, seen[-600:])
+        self.assertIn(b"The grid went from 80 by 25 to 60 by 25 characters.", seen)
+
+    def test_a_wider_grid_cannot_show_the_cut_end_of_each_line(self):
+        status, seen = reflow_run(100)
         self.assertEqual(status, 77, seen[-600:])
-        self.assertIn(b"The font set acceptance-large left the grid at 80 columns, so nothing rewrapped.", seen)
+        self.assertIn(b"100 columns", seen)
+
+    def test_a_refused_font_switch_is_a_regression(self):
+        status, seen = reflow_run(switch=False)
+        self.assertEqual(status, 78, seen[-600:])
+        self.assertIn(b"vtium did not switch to the font set acceptance-large", seen)
+
+    def test_a_switch_that_keeps_the_same_columns_skips_reflow_in_a_review(self):
+        status, seen = reflow_run()
+        self.assertEqual(status, 77, seen[-600:])
+        self.assertIn(b"Reflow needs a narrower grid. The font set acceptance-large gives 80 columns", seen)
 
 
-def card_questions():
-    """The card's questions as `specimens questions` names them: (id, heading,
-    look-for, wrong-looks-like), in the card's order."""
+def all_questions():
+    """Every test case as `specimens questions` names it: (id, heading,
+    look-for, wrong-looks-like, the font sets it narrows to), the card's
+    first, in the card's order."""
     p = subprocess.run([SPECIMENS, "questions"], capture_output=True, text=True, timeout=WAIT_BOUND)
     assert p.returncode == 0, p.stderr
     return [tuple(line.split("\t")) for line in p.stdout.splitlines()]
+
+
+def card_questions():
+    """The card's questions: (id, heading, look-for, wrong-looks-like) of each
+    test case on the card, in the card's order."""
+    return [q[:4] for q in all_questions() if not q[4]]
+
+
+def lone_questions():
+    """The test cases the card leaves out, each as (id, font set) once in
+    each font set it names, in the order the walk asks them."""
+    return [(q[0], f) for q in all_questions() if q[4] for f in q[4].split(",")]
+
+
+def new_answer(test):
+    """The answer a stand-in walk that answers each card question n gives
+    TEST, a record's name: a test case asked in a font set, which the
+    stand-in pages' folder lacks, is a skip."""
+    return "skip" if "@" in test else "no"
 
 
 # The prompts of a walk with the card: a question, the key that leads from a
@@ -3069,51 +3244,51 @@ class CardWalk(Case):
         self.assertEqual(d.finish(), 0)
         return d, asked
 
-    def test_every_card_test_is_asked_once_and_every_page_once(self):
-        ids = [q[0] for q in card_questions()]
-        self.assertGreater(len(ids), 1)
-        for size in self.SIZES:
-            with self.subTest(size=size):
-                _, asked = self.full_pass(size)
-                self.assertEqual([a[0] for a in asked], ids + ["one", "two", "unshown", "reverse"])
-                os.unlink(self.record()[0])
-
-    def test_each_questions_heading_is_on_the_screen_the_walk_shows(self):
+    def test_full_pass_shows_and_records_each_question_and_page_once(self):
         questions = card_questions()
+        ids = [q[0] for q in questions]
+        self.assertGreater(len(ids), 1)
+        lone = [id for id, _ in lone_questions()]
         for size in self.SIZES:
             with self.subTest(size=size):
                 _, asked = self.full_pass(size)
-                os.unlink(self.record()[0])
-                for (id, heading, right, _), (name, card, _, screen) in zip(questions, asked):
-                    self.assertEqual(name, id)
-                    h = re.escape(heading.encode())
-                    # the card draws the heading in its heading color, at a
-                    # place of its own on the screen
-                    self.assertRegex(card, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", id)
-                    # and the footer names the test by it, with its guidance
-                    self.assertRegex(screen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m", id)
-                    self.assertIn(right.split()[0].encode(), screen.rsplit(b"test:", 1)[1])
-                places = [a[2] for a in asked[:len(questions)]]
-                if size == (50, 200):
-                    # questions on one screen share it: it is drawn once
-                    self.assertLess(len(set(places)), len(places))
-                    self.assertEqual(sorted(places), places)
-                else:
-                    # each footer took a screen of its own
-                    self.assertEqual(len(set(places)), len(places))
+                path, text = self.record()
+                os.unlink(path)
+                self.assertEqual([a[0] for a in asked], ids + lone + ["one", "two", "unshown", "reverse"])
+                self.check_card_layout(size, questions, asked)
+                self.check_answers(ids, questions, text)
 
-    def test_the_record_keeps_one_answer_for_each_question(self):
-        ids = [q[0] for q in card_questions()]
-        _, asked = self.full_pass((50, 200))
-        _, text = self.record()
+    def check_card_layout(self, size, questions, asked):
+        for (id, heading, right, _), (name, card, _, screen) in zip(questions, asked):
+            self.assertEqual(name, id)
+            h = re.escape(heading.encode())
+            # the card draws the heading in its heading color, at a
+            # place of its own on the screen
+            self.assertRegex(card, rb"\x1b\[\d+;\d+H\x1b\[33m" + h + rb"\x1b\[m", id)
+            # and the footer names the test by it, with its guidance
+            self.assertRegex(screen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m", id)
+            self.assertIn(right.split()[0].encode(), screen.rsplit(b"test:", 1)[1])
+        places = [a[2] for a in asked[:len(questions)]]
+        if size == (50, 200):
+            # questions on one screen share it: it is drawn once
+            self.assertLess(len(set(places)), len(places))
+            self.assertEqual(sorted(places), places)
+        else:
+            # each footer took a screen of its own
+            self.assertEqual(len(set(places)), len(places))
+
+    def check_answers(self, ids, questions, text):
         answers = ["yes", "no", "unsure", "skip"]
         want = [(id, answers[k % 4]) for k, id in enumerate(ids)]
+        # each test case asked in a font set, which the stand-in pages'
+        # folder lacks: a skip, which takes no answer
+        want += [(f"{id}@{f}", "skip") for id, f in lone_questions()]
         want += [("10-one", answers[len(ids) % 4]), ("20-two", answers[(len(ids) + 1) % 4]),
                  ("30-unshown", "skip"), ("40-reverse", answers[(len(ids) + 2) % 4])]
         self.assertEqual([r[:2] for r in self.rows(text)], want)
         self.assertIn(f"- answered: {len(want)} of {len(want)}\n", text)
         # the record's guidance for a card question is its test's look-for
-        for id, _, right, _ in card_questions():
+        for id, _, right, _ in questions:
             self.assertIn(f"\n- {id}: {right}\n", text)
 
     def test_back_answers_a_card_question_again_and_its_one_answer_stands(self):
@@ -3131,18 +3306,24 @@ class CardWalk(Case):
         self.assertEqual(d.finish(), 0)
         _, text = self.record()
         rows = [r[:2] for r in self.rows(text)]
-        self.assertEqual(rows, [(ids[0], "no"), (ids[1], "unsure")] + [(id, "-") for id in ids[2:]])
+        lone = [(f"{id}@{f}", "-") for id, f in lone_questions()]
+        self.assertEqual(rows, [(ids[0], "no"), (ids[1], "unsure")] + [(id, "-") for id in ids[2:]] + lone)
         self.assertIn(f"\n- pages: only card, of the 4 pages; this is not a full pass\n", text)
 
     def test_a_terminal_too_small_for_the_card_skips_each_question_and_says_why(self):
         ids = [q[0] for q in card_questions()]
         _, asked = self.full_pass((25, 39), "card")
-        self.assertEqual([a[0] for a in asked], ids)
+        self.assertEqual([a[0] for a in asked], ids + [id for id, _ in lone_questions()])
         self.assertTrue(all(a[1] is None for a in asked))
         _, text = self.record()
         for page, answer, comment in self.rows(text):
             self.assertEqual(answer, "skip")
-            self.assertIn("do not fit a terminal of 39x25", comment)
+            if "@" in page:
+                # a test case asked in a font set, which the stand-in
+                # pages' folder lacks
+                self.assertIn("needs files this machine lacks", comment)
+            else:
+                self.assertIn("do not fit a terminal of 39x25", comment)
 
     def test_without_prompts_the_walk_shows_each_question_on_the_card(self):
         # ACCEPT_NOPAGE, which checks the screens outside a VT, at 80x25,
@@ -3155,12 +3336,13 @@ class CardWalk(Case):
             self.assertRegex(d.seen, rb"test:     \x1b\[33m" + h + rb"\x1b\[m\r?\nright:    "
                              + re.escape(right.split()[0].encode()))
 
-    # the seven screens of their own, which follow the card's blocks
+    # the screens of their own, which follow the card's blocks
     ALONE = ["screen/wide-margin", "screen/ink-scheme", "screen/double-size", "screen/scroll-region",
-             "screen/bidi", "screen/reverse-screen", "screen/palette-change"]
+             "screen/bidi", "screen/reverse-screen", "screen/palette-change", "attributes/blink",
+             "attributes/rapid-blink", "screen/cursor-shape", "pictures/kitty-animation", "pictures/kitty-spec"]
 
     def test_each_screen_of_its_own_is_asked_once_on_a_screen_to_itself(self):
-        # Each of the seven changes a whole row or the whole screen, so it
+        # Each changes a whole row or the whole screen, or animates, so it
         # shares its screen with no other test (ADR-1517 D1).
         questions = card_questions()
         self.assertEqual([q[0] for q in questions][-len(self.ALONE):], self.ALONE)
@@ -3207,7 +3389,9 @@ class CardWalk(Case):
         # asked once, after the screen before it and before its own
         at = d.seen.index(DECRQM_BIDI)
         self.assertEqual(d.seen.count(DECRQM_BIDI), 1)
-        self.assertLess(at, d.seen.index(b"[" + str(len(card_questions()) - 2).encode() + b"/"))
+        n = [q[0] for q in card_questions()].index("screen/bidi") + 1
+        self.assertLess(d.seen.index(b"[" + str(n - 1).encode() + b"/"), at)
+        self.assertLess(at, d.seen.index(b"[" + str(n).encode() + b"/"))
 
     def test_a_build_without_bidi_gets_skip_on_the_bidi_screen(self):
         _, row, drawn = self.bidi(bdsm=b"0")

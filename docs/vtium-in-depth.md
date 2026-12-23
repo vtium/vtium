@@ -1,30 +1,18 @@
 # VTium in depth
 
-Using a computer means giving it instructions and seeing the results. You provide **input**, the computer **processes** it, and it produces **output**.
+Type `ls` in a shell and you see a list of files. The shell starts the program, `ls` writes the names, and the terminal decides where each character goes on screen. Even the colors in that listing come from instructions in the program's output.
 
-The way we interact with computers has changed over time. On early home computers such as the Apple II and Commodore 64, you typed on a keyboard and saw your words appear on the screen. On an IBM PC, you entered commands at the `C:\>` prompt. On a Macintosh, you could open a folder by clicking its icon. An iPhone responds to touch, while a VR headset changes your view as you turn your head. Each interface looks and feels different, but all follow the same pattern.
+This division of labor predates computer screens. Early Unix terminals were teletypes, electric typewriters connected to a computer. Linux still calls its terminal devices TTYs. Video terminals such as DEC's [VT102](https://en.wikipedia.org/wiki/VT100#Variants) replaced paper with a screen and stored character shapes in a chip. Programs sent [escape sequences](concepts/escape-sequences.md) to move the cursor and change the appearance of text.
 
-A terminal is a text-based version of this interaction. You type on a keyboard, a program reads what you enter, and its response appears as text on a screen.
+Today a terminal emulator usually runs in a window on your desktop. Linux also provides virtual terminals (VTs). Try Ctrl+Alt+F3 to reach a text login prompt on many systems. The shortcut that returns you to the desktop depends on your distribution. Try Ctrl+Alt+F1, Ctrl+Alt+F2, or Ctrl+Alt+F7.
 
-Terminals have been central to Unix, and later Linux, from the beginning. You enter commands into a program called a shell, which runs them and displays the results. This way of working predates computer screens: early terminals were teletypes, electric typewriters connected to a computer. Linux still uses the name TTY, short for teletype, for its terminal devices.
-
-What a terminal can display depends on its design. A teletype struck metal type against paper, so it could print only the characters built into its mechanism. Later terminals, such as DEC’s [VT102](https://en.wikipedia.org/wiki/VT100#Variants), displayed text on a screen using a fixed set of character shapes stored in a chip. That set included letters, digits, and line-drawing symbols, but it was still limited.
-
-A terminal emulator draws a terminal in software, so it can show many fonts, millions of colors, and emoji. On a desktop, it draws in a window. Underneath the desktop, Linux also provides several virtual terminals, or VTs. The desktop itself runs on one of them; others usually provide a text login prompt.
-
-You can switch between VTs with Ctrl+Alt and a function key. Ctrl+Alt+F3 usually takes you to a text login prompt. The key that returns you to the desktop depends on your distribution; F1, F2, and F7 are common choices.
-
-On a VT with a text login prompt, the kernel draws the text itself, with its built-in console. A machine also falls back to that console when other parts of the system fail.
-
-vtium is a terminal that runs on the Linux console as an ordinary program. It takes the place of getty, the program that normally displays the login prompt on a VT, and adds full Unicode support, color emoji, and 24-bit color. It also supports the escape sequences that programs use to control terminal output, a convention dating back to terminals such as the VT100. If vtium fails under systemd, a getty takes its VT back. [Security and the system](home/security-and-system.md#with-systemd-and-logind-and-without-them) names the two setups where no getty starts.
-
-vtium is written in Rust. Its code began as a port of two programs written in C, a history that [Provenance](#provenance) tells in full.
+On a typical text VT, getty provides the login prompt and the kernel renders the text. vtium replaces getty and renders the terminal in software. Your shell and other applications still use the same terminal interface.
 
 ## What it does
 
 vtium renders directly to the display using one of two Linux interfaces. One is [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager), the modern graphics interface. The other is the older [fbdev framebuffer](https://en.wikipedia.org/wiki/Linux_framebuffer), which remains useful on some older or smaller machines.
 
-vtium renders the screen itself, straight to the display. It can render entirely on the CPU, so a GPU is optional, and a build with the `gpu` feature can also render on the GPU.
+The CPU can render the entire screen. Builds with the `gpu` feature can use hardware acceleration.
 
 Programs running in vtium get these features:
 
@@ -35,11 +23,11 @@ Programs running in vtium get these features:
 - Scrollback with a configurable byte limit and text that rewraps when the screen width changes.
 - Images sent through sixel, the kitty graphics protocol, or iTerm2’s inline image protocol, when built with the `images` feature.
 
-A single vtium process manages every display it finds. By default, it shows the same terminal on all of them. You can use `/etc/vtium/vtium.conf` to assign displays and keyboards to separate terminals, called *heads*. For example, one monitor could run a kiosk while another provides an operator’s shell. See [Set up heads](heads.md) for details.
+By default, all monitors show the same terminal. [Display groups](concepts/heads.md) let you assign different keyboards and monitors to separate terminals. For example, one monitor can run a kiosk while a second gives the operator a shell. See [Multi-display setups](heads.md).
 
-vtium's main process never opens font or image files directly. Instead, two helper programs handle them: `vtium-font-helper` reads and rasterizes fonts, and `vtium-image` decodes images. Both run in sandboxes without root privileges. vtium validates their output before rendering it.
+Two sandboxed helpers handle file formats. `vtium-font-helper` renders characters from font files, and `vtium-image` decodes images. vtium validates their output before displaying it. See [Security](concepts/security.md) for the accounts each helper uses.
 
-The default build, called *minspec*, is intended for small machines. It renders on the CPU and carries three bitmap fonts of its own. Like every build, it draws outline fonts and color emoji through the font helper when a frit names them. It is tested in a virtual machine with one CPU, 512 MB of memory, and a display as small as 320×240.
+The smallest build, *minspec*, includes one bitmap font in three sizes. The font helper can also render outline fonts and color emoji from a [font set](concepts/fonts.md). Tests run this build in a virtual machine with one CPU, 512 MB of memory, and displays as small as 320×240.
 
 ![vtium on a 320×240 display with 40 columns and 30 rows, showing a colored directory listing, 16 background colors, text styles, CPU and memory figures, a progress bar, and a prompt.](showcase/small/small-console.png)
 
@@ -51,8 +39,8 @@ The default build, called *minspec*, is intended for small machines. It renders 
 
 See [the releases](https://github.com/vtium/vtium/releases) for the latest version and what changed in it.
 
-- vtium runs as root, as getty does, so it can start the system’s login program. By default, it opens the VT, graphics cards, and input devices directly. A build with the `libseat` feature gets them from seatd instead, where seatd runs. In seat mode, such a build gets them from logind. See [Direct mode and seat mode](install.md#direct-mode-and-seat-mode) for details.
-- CPU rendering is the default. Builds with the `gpu` feature can use GPU rendering on heads where `hwaccel` is enabled.
+- The root process starts the login program. On supported systems, [separate processes](concepts/security.md#root-for-the-console-fewer-rights-for-the-helpers) handle rendering and terminal output. See [Direct mode and seat mode](install.md#direct-mode-and-seat-mode) for how vtium gets access to devices.
+- The Arch packages enable GPU rendering by default. The `hwaccel` setting controls hardware acceleration on supported builds.
 - vtium is tested with systemd and sysvinit. Other init systems have not been tested. See [systemd, logind and PID 1](systemd.md).
 - Input methods are not built yet. See [Status](features.md#status) for the full list, with the issue that tracks each one.
 
@@ -66,14 +54,16 @@ To build vtium, you need Rust 1.88 or later, clang, and `tic` from ncurses. The 
 
 [Try vtium on one VT](tutorial-try-vtium.md) walks you through running vtium on a spare VT and restoring it afterward, while your desktop keeps running.
 
-On Arch Linux, install the `vtium` package from the AUR. Installing the package gives vtium every free VT from each VT's next start, VT 1 included on a machine with no display manager, and starts nothing. [What the install does to your VTs](install.md#what-the-install-does-to-your-vts) explains which VTs it takes. To give every VT back what it had before the install, and then give vtium VT 3 alone, use:
+The Arch package enables vtium on every free VT the next time that VT starts. Without a display manager, that includes VT 1. Installation alone starts no sessions. See [What the install does to your VTs](install.md#what-the-install-does-to-your-vts).
+
+To undo the package's VT assignments and enable vtium only on VT 3, run these commands as root.
 
 ```sh
 # vtium console disable --all
 # vtium console enable --direct 3
 ```
 
-To restore getty on VT 3, use:
+To remove that assignment, run the following command.
 
 ```sh
 # vtium console disable 3
@@ -87,9 +77,9 @@ On another distribution, you can run `make vt-shell` from a checkout of this rep
 
 vtium reads its configuration from `/etc/vtium/vtium.conf`. If the file does not exist, it uses the defaults. Packages include `/etc/vtium/vtium.conf.example`, which lists every setting and its default value.
 
-Run `vtium config tui` to open vtium-config, vtium's setup tool, in its full-screen view. It lets you change settings, preview fonts and effects, and use a look on the running console before you keep it. Changes stay in a draft until you save them.
+Open `vtium config tui` to edit a draft. **Flow** shows how your displays and keyboards connect. In **Fonts**, browse by writing system or font family. In **Looks**, choose a font set and color scheme, then try the combination on a running vtium console. Review the changes with Ctrl+S before saving.
 
-You can also validate a configuration file before installing it with `vtium check-config FILE`. [Configure vtium](configure.md) explains both tools.
+If you prefer to edit files directly, validate the configuration with `vtium check-config FILE`. See [Configure vtium](configure.md).
 
 ## Testing
 

@@ -28,6 +28,7 @@ import tempfile
 import termios
 import time
 import unittest
+from pathlib import Path
 
 # The tests start the tools as a terminal starts them, with the signals a
 # terminal sends at their defaults. A launcher can leave one of them ignored:
@@ -55,7 +56,10 @@ RUN_VT = os.path.join(VT, "run-vt.sh")
 VT_INSTALL = os.path.join(VT, "vt-install.sh")
 VT_SH = os.path.join(VT, "vt.sh")
 UNITS_SH = os.path.join(VT, "units.sh")
-GUIDE_SH = os.path.join(VT, "checks", "guide.sh")
+CHECKS = os.path.join(VT, "checks")
+GUIDE_SH = os.path.join(CHECKS, "guide.sh")
+START_GUIDE = os.path.join(CHECKS, "start.guide")
+GUIDES = sorted(Path(CHECKS).glob("*.guide"))
 ACCEPT_SH = os.path.join(VT, "accept.sh")
 FEEDBACK_SH = os.path.join(VT, "feedback.sh")
 # The sysroot cache tools/arm/sysroot keeps, which every checkout shares, as
@@ -280,12 +284,12 @@ FORBIDDEN = "#!/bin/bash\n" + RECORD + "exit 1\n"
 # not list, and one the trust rule refuses. These are the format strings of
 # crates/vtium/src/check/words.rs, word for word, which
 # test_the_stand_in_check_writes_the_real_check_lines holds them to.
-INACTIVE_LINE = ("{at}: The font {font} is not active, so vtium treats it as missing and draws its characters from the "
-                 "next font in the set. A font is active while {b} lists the file's path. To activate it, press Space "
-                 "on it in vtium-config's Fonts tab, or run vtium-config activate with the file's path, then install "
-                 "the change.")
-REFUSED_LINE = ("{at}: vtium treats the font {font} as missing, because {check} vtium draws its characters from the next font "
-                "in the set.")
+INACTIVE_LINE = ("{at}: The font {font} is not active. vtium treats the font as missing and draws its characters from "
+                 "the next font in the font set. A font is active while {b} lists the path of the font file. To "
+                 "activate the font, press [Space] on it in vtium-config's Fonts tab, or run vtium-config activate "
+                 "with the path of the file. Then install the change.")
+REFUSED_LINE = ("{at}: vtium draws the characters of the font {font} from the next font in the font set. vtium treats "
+                "{font} as missing, because {check}")
 
 # The stand-in vtium check-config, as vt.sh asks it about one font set: a
 # vtium built with its batch file at $BIN_BATCH. For each font file that the
@@ -317,6 +321,10 @@ CHECK_CONFIG = r"""for a; do
 	printf 'vtium-check %s\n' "$name" >>"$CALLS"
 	[ -z "${BIN_CHECK_STATUS:-}" ] || { echo "vtium: the stand-in check fails" >&2; exit "$BIN_CHECK_STATUS"; }
 	frit=$frits/$name.vtfrit n=0 status=0
+	if [[ ${BIN_CHECK_TRUST:-} == refuse || ( ${BIN_CHECK_TRUST:-} && $frits != "$HOME/"* ) ]]; then
+		echo "vtium does not read the font set $name from $frit, because other users can change its directory." >&2
+		exit 6
+	fi
 	echo "each display uses the density it reports from its physical size for font sizes"
 	while IFS= read -r line || [ -n "$line" ]; do
 		n=$((n + 1))
@@ -348,13 +356,19 @@ done
 # $VTIUM_CONSOLE replaced by its value). Asked check-config, it runs
 # CHECK_CONFIG instead.
 # The stand-in specimens binary (tools/specimens), as the acceptance pass
-# runs it: a card of one test, stand-in/one, on one screen, and a title card
-# of a bar, the facts when given, and a rule.
+# runs it: a card of one test, stand-in/one, on one screen; a test case the
+# card leaves out, stand-in/fonts, which names the font sets of the review's
+# test cases that no page of its own uses; and a title card of a bar, the
+# facts when given, and a rule.
 SPECIMENS = r"""#!/bin/bash
 case $1 in
-questions) printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\n' ;;
+questions)
+	printf 'stand-in/one\tThe stand-in test\tthe stand-in card\tanything else\t\n'
+	printf 'stand-in/fonts\tThe stand-in in font sets\tthe stand-in test case\tanything else\t%s\n' \
+		bitmap-outline,bitmap-outline-smooth,glyph-fit-default,glyph-fit-natural,ligatures-jetbrains,script-terminus ;;
 screens) printf '1\tstand-in/one\n' ;;
 screen) printf 'the stand-in card\r\n' ;;
+case) printf 'the stand-in test case\r\n' ;;
 title)
 	printf '\033[1;7m %s  %s \033[m\n' "$3" "$4"
 	[ $# -le 4 ] || printf 'facts\033[m\n'
@@ -455,7 +469,7 @@ DISPLAY_LINES = (
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {name} at {}x{}", ("HDMI-A-2", "800", "480"), "came"),
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {} is gone", ("HDMI-A-2",), "went"),
     ("crates/vtium/src/app/guard.rs", "a display{of} came: the session is drawn again at {cols}x{rows}",
-     (" of head panel", "100", "30"), "came"),
+     (" of display group panel", "100", "30"), "came"),
     ("crates/vtium-platform/src/display/drm2d/scan.rs", "display {}, left dark, is gone", ("DP-8",), "went"),
     ("crates/vtium/src/app/guard.rs", "a display{of} came: the session is drawn again at {cols}x{rows}",
      ("", "100", "30"), "came"),
@@ -540,6 +554,11 @@ class Stage:
         os.makedirs(os.path.dirname(self.holder_sock))
         self.holder_pid = os.path.join(tmp, "holder-pid")
         write(os.path.join(self.standins, "active"), "tty7\n", 0o644)
+        self.font_root = os.path.join(self.standins, "font-root")
+        for files in self.frit_fonts().values():
+            for path in files:
+                os.makedirs(os.path.dirname(self.font_root + path), exist_ok=True)
+                write(self.font_root + path, "", 0o644)
         self.home = os.path.join(tmp, "home")
         os.mkdir(self.home)
         self.login_shell = os.path.join(tmp, "login-shell")
@@ -572,6 +591,13 @@ class Stage:
         self.holds = os.path.join(tmp, "holds")
         self.bin_hold = os.path.join(tmp, "bin-hold")
 
+    def frit_fonts(self):
+        """Each font set of tools/vt/sections/frits by name, with the font files it names by path."""
+        d = os.path.join(VT, "sections", "frits")
+        return {f[:-len(".vtfrit")]: re.findall(r"^(?:source|script-source|strike)=(?:file|bdf|hex|outline):(/\S+)",
+                                                read(os.path.join(d, f)), re.M)
+                for f in sorted(os.listdir(d)) if f.endswith(".vtfrit")}
+
     def env(self, **extra):
         env = dict(os.environ)
         # An enclosing make's command line, such as make test-tools
@@ -585,6 +611,7 @@ class Stage:
         env.update(
             PATH=self.standins + os.pathsep + env["PATH"],
             VTIUM_VT_STANDINS=self.standins,
+            BIN_FONT_ROOT=self.font_root,
             # the specimens binary, which make vt-accept names to vt.sh for
             # the acceptance pass; make sets its own for every vt target
             VTIUM_VT_SPECIMENS=self.specimens,
@@ -690,9 +717,9 @@ class Case(unittest.TestCase):
                               capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
                               start_new_session=True)
 
-    def vt_sh(self, *args, timeout=WAIT_BOUND, **env):
+    def vt_sh(self, *args, timeout=WAIT_BOUND, answer=None, **env):
         return subprocess.run(["bash", VT_SH, *args], env=self.s.env(VTIUM_VT_BIN=self.s.bin, **env),
-                              capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
+                              input=answer, capture_output=True, text=True, timeout=timeout, cwd=self.s.tmp,
                               start_new_session=True)
 
     def wait_ready(self):
@@ -1295,8 +1322,7 @@ class RunVt(Case):
         stage = os.path.join(self.s.standins, "run-vtium-vt")
         conf = os.path.join(self.s.tmp, "t.conf")
         write(conf, "login-image=/usr/share/pixmaps/t.png\n", 0o644)
-        guide = os.path.join(VT, "checks", "start.guide")
-        for session in ("--login", "--shell", f"--guide={guide}"):
+        for session in ("--login", "--shell", f"--guide={START_GUIDE}"):
             with self.subTest(session=session):
                 p = self.run_vt(session, f"--config={conf}", "--dry-run", "8")
                 self.assertEqual(p.returncode, 0, p.stderr)
@@ -1607,8 +1633,7 @@ class RunVt(Case):
         self.assertNotIn("The system has no xterm-vtium terminfo entry", p.stdout)
 
     def test_a_guide_runs_as_the_user_with_its_vt_and_steps(self):
-        guide = os.path.join(VT, "checks", "start.guide")
-        p = self.run_vt(f"--guide={os.path.relpath(guide, self.s.tmp)}", "--steps=2,1", "8")
+        p = self.run_vt(f"--guide={os.path.relpath(START_GUIDE, self.s.tmp)}", "--steps=2,1", "8")
         self.assertEqual(p.returncode, 0, p.stderr)
         argv = read(self.s.bin_args).splitlines()
         self.assertIn("--oneshot", argv)
@@ -1616,12 +1641,12 @@ class RunVt(Case):
                          ["/usr/bin/env", f"TERMINFO={self.s.standins}/run-vtium-vt/terminfo",
                           "GUIDE_VT=8", "GUIDE_DESKTOP=7", "GUIDE_STEPS=2,1",
                           "/bin/bash",
-                          os.path.join(VT, "checks", "guide.sh"), guide])
+                          GUIDE_SH, START_GUIDE])
         for opts, why in ((["--steps=1;2"], "--steps takes step numbers"),
                           (["--steps=0"], "--steps takes step numbers"),
                           (["--login"], "with no login")):
             with self.subTest(opts=opts):
-                self.refused(self.run_vt(f"--guide={guide}", *opts, "8"), why)
+                self.refused(self.run_vt(f"--guide={START_GUIDE}", *opts, "8"), why)
         self.refused(self.run_vt("--steps=1", "8"), "--steps goes with --guide")
 
     def test_a_login_ends_at_the_first_logout(self):
@@ -1693,9 +1718,8 @@ class RunVt(Case):
         # setpriv --reset-env drops LANG, and bash's line editing at a
         # page's prompt then deletes one byte of a character of several.
         self.s.locale('LANG=vi_VN.UTF-8\nLC_TIME="en_GB.UTF-8"\nLANGUAGE=vi\n')
-        guide = os.path.join(VT, "checks", "start.guide")
         for opts, script in (([], os.path.join(VT, "accept.sh")),
-                             ([f"--guide={guide}"], os.path.join(VT, "checks", "guide.sh"))):
+                             ([f"--guide={START_GUIDE}"], GUIDE_SH)):
             with self.subTest(opts=opts):
                 p = self.run_vt(*opts, "8")
                 self.assertEqual(p.returncode, 0, p.stderr)
@@ -1761,9 +1785,8 @@ class RunVt(Case):
         self.assertFalse(os.path.exists(self.s.bin_args))
 
     def test_the_shell_takes_no_other_session(self):
-        guide = os.path.join(VT, "checks", "start.guide")
         for opts, why in ((["--shell", "--login"], "--shell runs your shell"),
-                          (["--shell", f"--guide={guide}"], "--shell runs your shell"),
+                          (["--shell", f"--guide={START_GUIDE}"], "--shell runs your shell"),
                           (["--transcript=/tmp/x"], "--transcript goes with --shell")):
             with self.subTest(opts=opts):
                 self.refused(self.run_vt(*opts, "8"), why)
@@ -1775,7 +1798,7 @@ class RunVt(Case):
         os.mkdir(drm, 0o700)
         changes = [logged(fmt, values) for _, fmt, values, _ in DISPLAY_LINES]
         others = ["preparing the modeset of HDMI-A-2 at 800x480",
-                  "the last display of head panel is gone: the session runs on at 100x30 until the next comes",
+                  "the last display of display group panel is gone. The session runs on at 100x30 until a display connects again.",
                   "not a display HDMI-A-2 is gone", "display HDMI-A-2 at 800x480 again"]
         lines = [changes[0], others[0], changes[1], others[1], *changes[2:], *others[2:]]
         p = self.run_vt(f"--debug={drm}", "8", BIN_LOG="".join(l + "\\n" for l in lines))
@@ -1961,24 +1984,15 @@ class VtSh(Case):
     DEJAVU = "/usr/share/fonts/TTF/DejaVuSansMono.ttf"
     JETBRAINS = "/usr/share/fonts/TTF/JetBrainsMono-Regular.ttf"
 
-    def frit_fonts(self):
-        """Each font set of tools/vt/sections/frits by name, with the font files it names by path."""
-        d = os.path.join(VT, "sections", "frits")
-        return {f[:-len(".vtfrit")]: re.findall(r"^(?:source|script-source|strike)=(?:file|bdf|hex|outline):(/\S+)",
-                                                read(os.path.join(d, f)), re.M)
-                for f in sorted(os.listdir(d)) if f.endswith(".vtfrit")}
-
     def fonts(self, lacking=(), untrusted=(), absent=()):
         """The stand-in check's machine: every font file the font sets name,
         under a font root of the test's own but those in `absent`, and a
         batch that lists each of them but those in `lacking`. The files in
         `untrusted` fail the trust rule."""
-        root = os.path.join(self.s.tmp, "font-root")
-        paths = sorted({p for ps in self.frit_fonts().values() for p in ps})
-        for p in paths:
-            if p not in absent:
-                os.makedirs(os.path.dirname(root + p), exist_ok=True)
-                write(root + p, "", 0o644)
+        root = self.s.font_root
+        paths = sorted({p for ps in self.s.frit_fonts().values() for p in ps})
+        for path in absent:
+            os.unlink(root + path)
         batch = os.path.join(self.s.tmp, "batch.conf")
         write(batch, "".join(p + "\n" for p in paths if p not in lacking), 0o644)
         env = dict(BIN_FONT_ROOT=root, BIN_BATCH=batch)
@@ -2001,7 +2015,7 @@ class VtSh(Case):
         # judge vtium's built-in font, so vt.sh refuses the run, names each
         # font and font set, and says how to activate the fonts.
         env = self.fonts(lacking=(self.DEJAVU, self.JETBRAINS))
-        users = [n for n, ps in self.frit_fonts().items() if self.DEJAVU in ps]
+        users = [n for n, ps in self.s.frit_fonts().items() if self.DEJAVU in ps]
         self.assertIn("acceptance-outline", users)
         for dry in ("1", ""):
             with self.subTest(dry_run=dry):
@@ -2020,6 +2034,46 @@ class VtSh(Case):
                 self.assertEqual(self.s.calls_of("sudo"), [])
                 self.assertFalse(os.path.exists(self.s.bin_args), "vtium started")
 
+    def test_missing_fonts_offer_to_stop_before_sudo(self):
+        cjk = "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc"
+        small = "/usr/share/kbd/consolefonts/ter-v12n.psf.gz"
+        # The script card shows 中文 in normal text, superscript and subscript.
+        # Neither size of Terminus has those characters.
+        unifont = "/usr/share/vtium/fonts/unifont_all-17.0.03.hex"
+        env = self.fonts(absent=(cjk, small, unifont))
+        for answer in ("", "\n", "n\n"):
+            with self.subTest(answer=answer):
+                p = self.vt_sh(answer=answer, **env)
+                self.refused(p, "Continue with skipped pages?")
+                self.assertIn(f"acceptance-outline: {cjk}", p.stderr)
+                self.assertIn(f"script-terminus: {small}", p.stderr)
+                self.assertIn(f"script-terminus: {unifont}", p.stderr)
+                self.assertEqual(self.s.calls_of("sudo"), [])
+        p = self.vt_sh(answer="y\n", **env)
+        # The fake console exits without writing a pass.
+        self.refused(p, "no pass from this run")
+        self.assertEqual(self.s.calls_of("sudo")[0], "-v")
+        self.assertTrue(os.path.exists(self.s.bin_args))
+
+    def test_a_private_copy_lets_the_check_read_a_font_set_under_tmp(self):
+        env = self.fonts(lacking=(self.JETBRAINS,))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", BIN_CHECK_TRUST="1", **env)
+        self.refused(p, f"{self.JETBRAINS} is not active")
+        self.assertEqual(self.s.calls_of("sudo"), [])
+
+    def test_an_unreadable_font_set_cannot_silently_pass_the_check(self):
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", BIN_CHECK_TRUST="refuse")
+        self.refused(p, "cannot check the fonts in ligatures-jetbrains")
+        self.assertEqual(os.listdir(self.s.caller_home), [])
+
+    def test_missing_fonts_on_a_dry_run_are_listed_only_for_selected_pages(self):
+        env = self.fonts(absent=(self.DEJAVU, self.JETBRAINS))
+        p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="53", **env)
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"ligatures-jetbrains: {self.JETBRAINS}", p.stderr)
+        self.assertNotIn(self.DEJAVU, p.stderr)
+        self.assertNotIn("Continue with skipped pages?", p.stderr)
+
     def test_the_pass_starts_when_every_font_is_active(self):
         # A font file that does not exist is the pass's own to report, as a
         # page it cannot show, so only a file that is there and not active
@@ -2031,7 +2085,7 @@ class VtSh(Case):
         self.assertEqual(sorted(self.s.calls_of("vtium-check")), self.PASS_FRITS)
 
     def test_only_the_font_sets_of_the_pages_named_are_checked(self):
-        env = self.fonts(lacking=tuple(p for ps in self.frit_fonts().values() for p in ps))
+        env = self.fonts(lacking=tuple(p for ps in self.s.frit_fonts().values() for p in ps))
         # A page with no font set needs no active font.
         p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", **env)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
@@ -2061,10 +2115,10 @@ class VtSh(Case):
     # names a vtlook vtium cannot draw: the format strings of
     # crates/vtium/src/check/words.rs, with TOP_HEADS's words, which
     # test_the_stand_in_check_writes_the_real_vtlook_lines holds them to.
-    LOOK_FAILS = "The vtlook {name} has errors, so {heads} draw the built-in vtlook instead."
-    LOOK_UNFILTERED = ("This build of vtium has no frame filters, so {heads} draw the built-in vtlook instead "
+    LOOK_FAILS = "The vtlook {name} has errors. {heads} draw the built-in vtlook instead."
+    LOOK_UNFILTERED = ("This build of vtium has no frame filters. {heads} draw the built-in vtlook in place "
                        "of vtlook {name}.")
-    TOP_HEADS = "the heads whose look names no vtlook of its own"
+    TOP_HEADS = "Display groups whose look names no vtlook of its own"
 
     def look_out(self, *lines):
         path = os.path.join(self.s.tmp, "look-out")
@@ -2104,8 +2158,8 @@ class VtSh(Case):
         self.refused(p, "vt: vtium cannot draw the vtlook crt, which LOOK names.\n")
 
     def test_the_pass_starts_with_a_vtlook_vtium_draws_and_prints_the_checks_notes(self):
-        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU and hwaccel is "
-                "off, so the heads that use this vtlook draw it without that filter.")
+        skip = ("/usr/share/vtium/looks/crt.vtlook:21: The spatial filter curvature needs the GPU, and hwaccel is "
+                "off. Display groups that use this vtlook draw the vtlook without that filter.")
         out = self.look_out(skip, "{conf}: font-name differs from the installed vtium.conf.")
         p = self.vt_sh(VTIUM_VT_DRY_RUN="1", VTIUM_VT_PAGES="35", VTIUM_VT_LOOK="crt", VTIUM_VT_RENDER_PATH="cpu",
                        BIN_LOOK_OUT=out)
@@ -2454,7 +2508,7 @@ class VtSh(Case):
                            capture_output=True, text=True, timeout=BUILD_BOUND)
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         log = read(os.path.join(self.s.dir, "vt-check.log"))
-        self.assertRegex(log, r"=== vtium starts and runs a shell, .*, guide " + os.path.join(VT, "checks", "start.guide"))
+        self.assertRegex(log, r"=== vtium starts and runs a shell, .*, guide " + START_GUIDE)
         self.assertIn("-- step 1 of 2: The first screen\n  answer: yes  note: all drawn\n", log)
         self.assertIn("-- step 2 of 2: A shell prompt\n  answer: no\n=== done", log)
         # The caller prints what the run added, and where the log is.
@@ -2467,16 +2521,19 @@ class VtSh(Case):
         # binary carries the line only a build with pictures carries, so the
         # pass records it with images.
         write(self.s.bin, BIN + "# cannot open the image helper {name}: {e}\n")
-        env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux", ACTIVE_UNITS="kmsconvt@tty5.service")
+        # This PTY never answers terminal queries. Exercise the timeout
+        # path without spending a second on each unanswered query.
+        env = self.s.env(BIN_MODE="session", BIN_STDIN="/dev/null", TERM="linux",
+                         ACTIVE_UNITS="kmsconvt@tty5.service", ACCEPT_ANSWER_WAIT="0.01")
         d = Pty(["/usr/bin/env", "make", "--no-print-directory", "-C", ROOT, "vt-accept", f"VTIUM_BIN={self.s.bin}",
                  f"VTIUM_HELPER_BIN={self.s.helper}", f"VTIUM_CONFIG_BIN={self.s.config}",
                  f"VTIUM_IMAGE_BIN={self.s.image}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}"], env)
         d.wait_for(b"Switch to VT 5 now")
         d.wait_for(b"press a key to start the pass", timeout=WAIT_BOUND)
         d.send(b" ")
-        # the card's one question, on the stand-in's screen, then the first
-        # page of its own, whose font set the stand-in terminal does not
-        # switch to
+        # the card's one question, on the stand-in's screen, then the test
+        # case the card leaves out, in its first font set, which the
+        # stand-in terminal does not switch to
         d.wait_for(b"the stand-in card")
         d.wait_for(b"y yes  n no")
         d.send(b"y")
@@ -3268,15 +3325,45 @@ exec "$@"
         self.assertIn("No space left on device", p.stderr)
         return p
 
+    def check_recovery(self, seeded, installed, source, second_vt=False):
+        """Try both recovery paths from the same interrupted install."""
+        def uninstall(vt):
+            p = self.vt_install("uninstall", vt)
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertNotIn("changed since", p.stdout)
+
+        def retry():
+            p = self.vt_install("install", "4")
+            self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+            self.assertEqual(read(self.at(installed)), read(source))
+            uninstall("4")
+            if second_vt:
+                uninstall("3")
+            self.assertEqual(self.links(), seeded)
+            self.assertEqual(self.left(), [])
+
+        # Preserve the unit links themselves, including absolute links.
+        interrupted = self.root + ".interrupted"
+        shutil.copytree(self.root, interrupted, symlinks=True)
+        with self.subTest(way="install again"):
+            retry()
+        shutil.rmtree(self.root)
+        os.rename(interrupted, self.root)
+        with self.subTest(way="uninstall"):
+            uninstall("4")
+            if not second_vt:
+                self.assertEqual(self.links(), seeded)
+                self.assertEqual(self.left(), [])
+            retry()
+
     def test_a_copy_that_fails_halfway_can_be_undone_or_tried_again(self):
         write(os.path.join(self.s.standins, "sudo"), self.HALF_WRITING_SUDO)
         record = self.STATE + "/files"
         # Each copy, by its target and which copy to that target it is: the
         # record is written before the other copies and again after them.
         copies = ((record, 1), (self.HELPER, 1), (self.BIN, 1), (self.UNIT, 1), (self.FALLBACK, 1), (record, 2))
-        for (target, nth), case, way in itertools.product(
-                copies, ("first install", "reinstall", "a second VT"), ("uninstall", "install again")):
-            with self.subTest(target=target, nth=nth, case=case, way=way):
+        for (target, nth), case in itertools.product(copies, ("first install", "reinstall", "a second VT")):
+            with self.subTest(target=target, nth=nth, case=case):
                 self.reseed()
                 seeded = self.links()
                 if case != "first install":
@@ -3284,26 +3371,7 @@ exec "$@"
                     self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                     write(self.s.bin, read(self.s.bin) + "# a newer build\n")
                 self.fail_copy("4", target, nth)
-                if way == "uninstall":
-                    # Uninstall undoes the failed run whole, and keeps no
-                    # half-written file as changed.
-                    p = self.vt_install("uninstall", "4")
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                    if case != "a second VT":
-                        self.assertEqual(self.links(), seeded)
-                        self.assertEqual(self.left(), [])
-                # A run after it installs: after uninstall, or straight
-                # after the failed run, as the failure message says.
-                p = self.vt_install("install", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertEqual(read(self.at(self.BIN)), read(self.s.bin))
-                for vt in ("4", "3") if case == "a second VT" else ("4",):
-                    p = self.vt_install("uninstall", vt)
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                self.assertEqual(self.links(), seeded)
-                self.assertEqual(self.left(), [])
+                self.check_recovery(seeded, self.BIN, self.s.bin, second_vt=case == "a second VT")
 
     def test_uninstall_clears_the_temporary_files_a_run_cut_short_left(self):
         # A run killed in the middle of its copies leaves a file at each
@@ -4368,9 +4436,8 @@ exec "$@"
 
     def test_a_copy_with_pictures_that_fails_halfway_can_be_undone_or_tried_again(self):
         write(os.path.join(self.s.standins, "sudo"), self.HALF_WRITING_SUDO)
-        for target, case, way in itertools.product(
-                self.PICTURES, ("first install", "reinstall", "over one without pictures"), ("uninstall", "install again")):
-            with self.subTest(target=target, case=case, way=way):
+        for target, case in itertools.product(self.PICTURES, ("first install", "reinstall", "over one without pictures")):
+            with self.subTest(target=target, case=case):
                 self.reseed()
                 seeded = self.links()
                 if case != "first install":
@@ -4381,20 +4448,7 @@ exec "$@"
                     write(self.s.image, read(self.s.image) + "# a newer build\n")
                 self.pictures()
                 self.fail_copy("4", target)
-                if way == "uninstall":
-                    p = self.vt_install("uninstall", "4")
-                    self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                    self.assertNotIn("changed since", p.stdout)
-                    self.assertEqual(self.links(), seeded)
-                    self.assertEqual(self.left(), [])
-                p = self.vt_install("install", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertEqual(read(self.at(self.IMAGE)), read(self.s.image))
-                p = self.vt_install("uninstall", "4")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertNotIn("changed since", p.stdout)
-                self.assertEqual(self.links(), seeded)
-                self.assertEqual(self.left(), [])
+                self.check_recovery(seeded, self.IMAGE, self.s.image)
 
     # A stand-in cargo that records, beside its arguments, both helper paths
     # the build bakes in. A rustc of -p vtium writes the console at
@@ -5474,12 +5528,6 @@ class Pty:
     def send(self, data):
         os.write(self.fd, data)
 
-    def page(self):
-        """Waits for accept.sh's cursor position query and answers it with a
-        row the footer fits below."""
-        self.wait_for(b"\x1b[6n")
-        self.send(b"\x1b[14;1R")
-
     def proc(self, pid):
         """The state, process group and session of process PID, the
         terminal's foreground process group, and the signal masks from its
@@ -5559,7 +5607,7 @@ class Pty:
 class GuideWait(unittest.TestCase):
     """guide-wait: a run: command's hold, ended by a key or a mouse press."""
 
-    WAIT = os.path.join(VT, "checks", "guide-wait")
+    WAIT = os.path.join(CHECKS, "guide-wait")
 
     def start(self, *args, before="", then=""):
         """guide-wait with ARGS, run by a shell that runs BEFORE first and
@@ -5665,11 +5713,10 @@ class GuideWait(unittest.TestCase):
         # for a fixed time; it ends with guide-wait instead. A sleep inside
         # the command, which times the behaviour the step shows, stays, and
         # a hold that is itself the behaviour ends in "# timed".
-        checks = os.path.join(VT, "checks")
-        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
-            for line in open(os.path.join(checks, g), encoding="utf-8"):
+        for guide in GUIDES:
+            for line in guide.read_text(encoding="utf-8").splitlines():
                 if line.startswith("run:") and not line.rstrip().endswith("# timed"):
-                    with self.subTest(guide=g, line=line.strip()):
+                    with self.subTest(guide=guide.name, line=line.strip()):
                         self.assertNotRegex(line.rstrip(), r"sleep [0-9.]+;?\s*(clear)?;?\s*$")
 
 
@@ -5683,12 +5730,10 @@ class Guide(Case):
                               capture_output=True, text=True, timeout=WAIT_BOUND)
 
     def test_every_guide_in_the_tree_passes_its_check(self):
-        checks = os.path.join(VT, "checks")
-        guides = sorted(f for f in os.listdir(checks) if f.endswith(".guide"))
-        self.assertIn("start.guide", guides)
-        for g in guides:
-            with self.subTest(guide=g):
-                p = subprocess.run(["bash", GUIDE_SH, "--check", os.path.join(checks, g)],
+        self.assertIn(Path(START_GUIDE), GUIDES)
+        for guide in GUIDES:
+            with self.subTest(guide=guide.name):
+                p = subprocess.run(["bash", GUIDE_SH, "--check", guide],
                                    capture_output=True, text=True, timeout=WAIT_BOUND)
                 self.assertEqual(p.returncode, 0, p.stderr)
 
@@ -5703,14 +5748,13 @@ class Guide(Case):
         frits = os.path.join(VT, "sections", "frits")
         catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "crates", "vtium-config", "frits"))
                    for f in fs if f.endswith(".vtfrit")}
-        checks = os.path.join(VT, "checks")
         named = []
-        for g in sorted(f for f in os.listdir(checks) if f.endswith(".guide")):
-            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", read(os.path.join(checks, g))):
+        for guide in GUIDES:
+            for name in re.findall(r"\\033\]50;([^\\?%]+?)\\a", guide.read_text(encoding="utf-8")):
                 named.append(name)
-                with self.subTest(guide=g, font=name):
+                with self.subTest(guide=guide.name, font=name):
                     self.assertTrue(os.path.isfile(os.path.join(frits, f"{name}.vtfrit")) or name in catalog,
-                                    f"{g} switches to {name}, which is no staged frit and no set of vtium's catalog")
+                                    f"{guide.name} switches to {name}, which is no staged frit and no set of vtium's catalog")
         self.assertIn("script-unifont", named)
         sources = re.findall(r"^(?:source|script-source|strike)=\w+:(/\S+)",
                              read(os.path.join(frits, "script-unifont.vtfrit")), re.M)
@@ -5856,9 +5900,8 @@ class Guide(Case):
         # closed vtium.conf goes into a directory of root's under /run, and a
         # drop-in under /run/systemd/system gives vtium-dev@ttyN alone that
         # directory as --configdir. Step 8 and the cleanup remove both.
-        checks = os.path.join(VT, "checks")
-        text = read(os.path.join(checks, "restart.guide"))
-        dropin = read(os.path.join(checks, "restart-closed.service.conf"))
+        text = read(os.path.join(CHECKS, "restart.guide"))
+        dropin = read(os.path.join(CHECKS, "restart-closed.service.conf"))
         confdir = "/run/vtium-restart-guide"
         unitdir = "/run/systemd/system/vtium-dev@tty{vt}.service.d"
         # The drop-in's ExecStart is make vt-install's, with the directory.
@@ -5905,7 +5948,6 @@ class Guide(Case):
         return env
 
     def test_the_answers_log_refuses_a_directory_not_the_users_own(self):
-        guide = os.path.join(VT, "checks", "start.guide")
         os.symlink(self.s.tmp, self.s.dir)
         open_dir = os.path.join(self.s.tmp, "open")
         os.mkdir(open_dir)
@@ -5914,7 +5956,7 @@ class Guide(Case):
                          (self.guide_env(VTIUM_VT_DIR="/usr"), b"/usr is a symlink, or not a directory of yours"),
                          (self.guide_env(VTIUM_VT_DIR=open_dir), b"open is a symlink, or not a directory of yours")):
             with self.subTest(dir=env["VTIUM_VT_DIR"]):
-                g = Pty(["/bin/bash", GUIDE_SH, guide], env)
+                g = Pty(["/bin/bash", GUIDE_SH, START_GUIDE], env)
                 g.wait_for(why)
                 g.wait_for(b"Press Enter to end.")
                 g.send(b"\r")

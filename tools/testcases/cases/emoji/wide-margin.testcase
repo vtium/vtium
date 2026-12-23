@@ -1,0 +1,10 @@
+title: Wide characters at the right edge
+covers: text.vs-width
+expected: On the first two rows a wide character fills the last two columns: placed there, then typed after the dots. On the third the dots end one column short of the right edge, and the character stands whole at the start of the row below.
+fail: Half a character at the right edge, a character lost, or the last column of the third row filled.
+right-edge: It judges the grid's last two columns, so its last column is the grid's last.
+size: 40x4
+fixture:
+1 \e[90mplaced in the last two\e[m\e[{col 39}G中
+2 ······································字
+3 ·······································界

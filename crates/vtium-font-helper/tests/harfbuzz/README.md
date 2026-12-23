@@ -1,6 +1,6 @@
 # HarfBuzz's shaping tests
 
-The files here are the goldens that judge the glyph helper's shaper on syllabic scripts. A syllabic script, such as Khmer, Malayalam or Javanese, writes each syllable as a cluster of letters and marks, and the font decides how the cluster is drawn. The test `harfbuzz_judges_the_clusters_the_console_asks_for` in `src/shaping/harfbuzz.rs` reads them.
+The files here are the baselines that judge the glyph helper's shaper on syllabic scripts. A syllabic script, such as Khmer, Malayalam or Javanese, writes each syllable as a cluster of letters and marks, and the font decides how the cluster is drawn. The test `harfbuzz_judges_the_clusters_the_console_asks_for` in `src/shaping/harfbuzz.rs` reads them.
 
 | File | What it is |
 |---|---|
@@ -27,16 +27,16 @@ The test fails when a case that `differs.tsv` does not list draws differently fr
 
 HarfBuzz keeps its shaping tests in `test/shape/data/` in its repository. Each test gives a font, `hb-shape`'s options, a text and the expected output. HarfRust, the HarfBuzz project's Rust port and the shaper the helper uses, turns those tests into Rust tests by running `hb-shape` on each one. HarfRust's README says that its version 0.12.0 matches HarfBuzz 13.0.0.
 
-The cases were copied on 2026-11-13 from HarfRust's tag `0.12.0`, commit `60b28ea22b5261710018d69c168a762bcb28794c`, which is the version vtium-config builds. They come from two of HarfRust's files. `harfrust/tests/shaping/in_house.rs` holds HarfBuzz's own tests, and `harfrust/tests/shaping/text_rendering_tests.rs` holds the Unicode Consortium's text rendering tests. The `import` script keeps a case when all of these hold:
+The cases were copied on 2026-11-13 from HarfRust's tag `0.12.0`, commit `60b28ea22b5261710018d69c168a762bcb28794c`, which is the version vtium-font-helper builds. They come from two of HarfRust's files. `harfrust/tests/shaping/in_house.rs` holds HarfBuzz's own tests, and `harfrust/tests/shaping/text_rendering_tests.rs` holds the Unicode Consortium's text rendering tests. The `import` script keeps a case when all of these hold:
 
 - The case comes from a test file of a syllabic script. Those are HarfBuzz's Indic, Khmer, Myanmar, Sinhala, Tibetan and Universal Shaping Engine tests, and the Unicode tests of Balinese, Kannada and Tai Tham.
 - The case gives `hb-shape` no options, so `hb-shape` chooses the script and the direction from the text, as the helper does.
 - The text holds no default ignorable character, such as U+200D, and no space or control character. The helper removes default ignorable characters, and the console never asks for a space as a cluster.
 - The font is a Noto font, by the family name in its name table.
 
-None of the Unicode tests passed those rules, so every case comes from HarfBuzz's own tests. The script ran with fontTools 4.68.0, and the SHA-256 of the `cases.tsv` it wrote is `f0237f95b8d85f6d465c79a7b2a3744d4b92573def3ca17d06f3602bc768effd`. To copy the cases again, clone HarfRust at the tag that vtium-config's `harfrust` version names, and run `tests/harfbuzz/import /path/to/harfrust` from `crates/vtium-config`. A second run with the same checkout writes the same files.
+None of the Unicode tests passed those rules, so every case comes from HarfBuzz's own tests. The script ran with fontTools 4.68.0, and the SHA-256 of the `cases.tsv` it wrote is `f0237f95b8d85f6d465c79a7b2a3744d4b92573def3ca17d06f3602bc768effd`. To copy the cases again, clone HarfRust at the tag that vtium-font-helper's `harfrust` version names, and run `tests/harfbuzz/import /path/to/harfrust` from `crates/vtium-font-helper`. A second run with the same checkout writes the same files.
 
-The cases are goldens, so the author of a change never rewrites them. A new import goes in a commit of its own. That commit names the HarfRust tag and lists each case that was added, removed or changed, and the maintainer reviews it.
+The cases are baselines, so the author of a change never rewrites them. A new import goes in a commit of its own. That commit names the HarfRust tag and lists each case that was added, removed or changed, and the maintainer reviews it.
 
 ## The fonts
 

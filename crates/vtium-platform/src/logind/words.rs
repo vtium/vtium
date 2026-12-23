@@ -55,8 +55,7 @@ pub fn console_keymap_keymap_etc_vconsole_conf(keymap: impl fmt::Display) -> Str
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.
-pub const XKB_DEFAULT_BECAUSE_SYSTEM_SETS_NONE: &str =
-    "xkb's default, because the system sets none";
+pub const XKB_DEFAULT_BECAUSE_SYSTEM_SETS_NONE: &str = "xkb's default because the system sets none";
 
 /// An error or a note about logind and vtium's session, which the console
 /// logs.

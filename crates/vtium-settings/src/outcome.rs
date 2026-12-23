@@ -143,7 +143,7 @@ closed! {
         Top = "top",
         /// A section's header.
         Header = "header",
-        /// Inside a `[head NAME]` section.
+        /// Inside a `[display-group NAME]` section.
         Head = "head",
         /// Inside a `[look NAME]` section of vtium.conf.
         Look = "look",
@@ -255,7 +255,7 @@ closed! {
 closed! {
     /// What the display guard, always on, lights when the running rules light no display (ADR-1401 D9).
     pub enum Fallback {
-        /// The boot display, for the first head the running text declares, else for the default head, the compiled-in configuration's `[head console]`.
+        /// The boot display, for the first head the running text declares, else for the default head, the compiled-in configuration's `[display-group console]`.
         FirstHead = "first-head",
         /// Never a head on a display its rules do not claim: the boot display for the notice alone, [`Outcome::dark_notice`], when the file has failed, and nothing for a valid closed file, whose displays that no path names stay blank (ADR-1401 D3).
         NoticeOnly = "notice-only",

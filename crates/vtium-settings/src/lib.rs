@@ -52,7 +52,9 @@
 //! a look can name beside the built-in palettes. [`fontpath`] holds the rules for a
 //! font file named by its path, which the console and vtium-config's
 //! Fonts tab share: the folders the console searches, the paths it
-//! takes, and the source each file's extension names.
+//! takes, and the source each file's extension names. [`trial`] holds the
+//! text of OSC 50's trial of a look: the look's section, and the font set
+//! it carries where that set exists only in a client's draft.
 //!
 //! References:
 //! - ADR-1201 D1: the key table that vtium-config shows.
@@ -62,7 +64,7 @@
 //! ```
 //! use vtium_settings::{Class, Identity, Place, parse};
 //!
-//! let text = "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
+//! let text = "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:keyboard -> roaming\n";
 //! let config = parse(text).map(|p| p.config).unwrap_or_default();
 //! let keyboard = Identity::input().with_class(Class::Keyboard);
 //! assert_eq!(config.walk(&keyboard).place, Place::Roaming);
@@ -79,25 +81,27 @@ mod file;
 mod findings;
 pub mod fit;
 pub mod fontpath;
-pub mod grant;
+pub mod glyph;
 mod identity;
 pub mod keys;
 pub mod looks;
 mod matching;
 pub mod messages;
 pub mod mounts;
-mod near;
+pub mod near;
 mod outcome;
 pub mod palette;
 mod parse;
 mod place;
 mod route;
 pub mod rules;
+pub mod run;
 #[cfg(test)]
 mod scratch;
 mod split;
 pub mod state;
 pub mod translation;
+pub mod trial;
 pub mod vtlook;
 pub mod words;
 mod write;
@@ -129,13 +133,15 @@ pub use outcome::{
     DisplayWait, Fallback, Kept, Line, Lit, Outcome, Policy, PolicyLine, Read, Rescue, Rest, Runs,
     Scope, Stated, Switch, SwitchKey, Trusted, Unplaced, Within, resolve, scope,
 };
-pub use parse::{Parsed, Reading, escape_label, parse, parse_sections, policy, reading, sections};
+pub use parse::{
+    Parsed, Reading, escape_label, parse, parse_sections, policy, reading, sections, table_value,
+};
 pub use place::{By, Disposition, Lockout, Place, Placed, Placement, rule_for};
 pub use route::{Judged, Missing, Route, complete_route};
 pub use split::{Split, split};
 pub use write::{
     Of, SectionEdit, add_rule, add_section, install_file, install_file_at, move_rule, placement,
-    remove_rule, remove_section, rename_section, rule_lines, set_key, set_rule,
+    remove_rule, remove_section, rename_section, respell, rule_lines, set_key, set_rule,
 };
 
 /// The exit status of `vtium check-config` when the only problems it

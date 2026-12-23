@@ -39,7 +39,7 @@ fn trusted(stated: Stated, rest: Rest) -> Trusted {
 #[test]
 fn a_bad_rule_drops_that_rule_alone() {
     let r = read(
-        "version = 1\n[head desk]\n[rules]\ndisplay * -> desk\ninput class:printer -> desk\ninput class:keyboard -> desk\n",
+        "version = 1\n[display-group desk]\n[rules]\ndisplay * -> desk\ninput class:printer -> desk\ninput class:keyboard -> desk\n",
     );
     assert_eq!(heads(&r), ["desk"]);
     assert_eq!(rule_lines(&r), [4, 6]);
@@ -59,7 +59,7 @@ fn a_bad_rule_drops_that_rule_alone() {
 #[test]
 fn an_error_in_a_heads_section_drops_the_head_with_every_rule_naming_it() {
     let r = read(
-        "version = 1\n[head desk]\n[head panel]\nconsoles = two\nlogin = /bin/sh\n[rules]\ndisplay edid:AAA:0x0001:X -> panel\ndisplay * -> desk\ninput * -> panel\n",
+        "version = 1\n[display-group desk]\n[display-group panel]\nconsoles = two\nlogin = /bin/sh\n[rules]\ndisplay edid:AAA:0x0001:X -> panel\ndisplay * -> desk\ninput * -> panel\n",
     );
     assert_eq!(heads(&r), ["desk"]);
     // the rules naming panel go with it, and no rule names an undefined head
@@ -79,7 +79,9 @@ fn an_error_in_a_heads_section_drops_the_head_with_every_rule_naming_it() {
     assert_eq!(r.kept(), Kept::Heads);
     assert_eq!(r.trusted().rest, Rest::Partly);
     // a heading that is no name drops the head the same way
-    let r = read("version = 1\n[head a/b]\n[head c]\n[rules]\ninput * -> a/b\ndisplay * -> c\n");
+    let r = read(
+        "version = 1\n[display-group a/b]\n[display-group c]\n[rules]\ninput * -> a/b\ndisplay * -> c\n",
+    );
     assert_eq!(heads(&r), ["c"]);
     assert_eq!(rule_lines(&r), [6]);
     assert!(matches!(
@@ -93,7 +95,7 @@ fn an_error_in_a_heads_section_drops_the_head_with_every_rule_naming_it() {
 #[test]
 fn a_second_section_of_a_heads_name_is_dropped_and_the_first_stays() {
     let r = read(
-        "version = 1\n[head a]\nconsoles = 2\n[head a]\nconsoles = 3\nfrob = x\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\nconsoles = 2\n[display-group a]\nconsoles = 3\nfrob = x\n[rules]\ndisplay * -> a\n",
     );
     assert_eq!(heads(&r), ["a"]);
     assert_eq!(r.parsed.config.heads[0].consoles, 2);
@@ -109,7 +111,7 @@ fn a_second_section_of_a_heads_name_is_dropped_and_the_first_stays() {
 #[test]
 fn a_guards_section_is_dropped_with_its_lines_and_the_rest_runs() {
     let r = read(
-        "version = 1\n[head a]\n[rules]\ndisplay * -> a\n[guards]\nnever-dark = off\nanti-lockout = off\n",
+        "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\n[guards]\nnever-dark = off\nanti-lockout = off\n",
     );
     assert_eq!(heads(&r), ["a"]);
     assert_eq!(rule_lines(&r), [4]);
@@ -131,11 +133,11 @@ fn a_guards_section_is_dropped_with_its_lines_and_the_rest_runs() {
 fn a_missing_or_unknown_version_drops_all_but_the_policy() {
     for (text, version) in [
         (
-            "policy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\n",
+            "policy = closed\n[display-group kiosk]\n[rules]\ndisplay * -> kiosk\n",
             None,
         ),
         (
-            "version = 2\npolicy = closed\n[head kiosk]\n[rules]\ndisplay * -> kiosk\n",
+            "version = 2\npolicy = closed\n[display-group kiosk]\n[rules]\ndisplay * -> kiosk\n",
             Some("2"),
         ),
     ] {
@@ -174,7 +176,7 @@ fn a_missing_or_unknown_version_drops_all_but_the_policy() {
     }
     let mut many = String::from("version = 1\npolicy = closed\n");
     for i in 0..=HEADS_MAX {
-        many.push_str(&format!("[head h{i}]\n"));
+        many.push_str(&format!("[display-group h{i}]\n"));
     }
     let r = read(&many);
     assert_eq!(r.scopes, [Scope::File]);
@@ -186,7 +188,7 @@ fn a_missing_or_unknown_version_drops_all_but_the_policy() {
 // covers: platform.heads.rules
 #[test]
 fn a_line_vtium_cannot_read_drops_only_what_its_place_takes() {
-    let text = b"version = 1\npolicy = closed\n[head desk]\n[head panel]\nlogin = a\x1bb\n[head \xffx]\nconsoles = 2\n[rules]\ndisplay * -> desk\ninput name:\xff -> desk\ninput * -> desk\n";
+    let text = b"version = 1\npolicy = closed\n[display-group desk]\n[display-group panel]\nlogin = a\x1bb\n[display-group \xffx]\nconsoles = 2\n[rules]\ndisplay * -> desk\ninput name:\xff -> desk\ninput * -> desk\n";
     let r = reading(text);
     assert_eq!(
         heads(&r),
@@ -217,7 +219,7 @@ fn a_line_vtium_cannot_read_drops_only_what_its_place_takes() {
 #[test]
 fn a_file_past_its_bound_is_dropped_whole_with_the_policy_read_from_what_was_read() {
     let mut text =
-        String::from("version = 1\npolicy = closed\n[head a]\n[rules]\ndisplay * -> a\n");
+        String::from("version = 1\npolicy = closed\n[display-group a]\n[rules]\ndisplay * -> a\n");
     while text.len() <= FILE_MAX {
         text.push_str("# padding past the bound\n");
     }
@@ -278,7 +280,7 @@ fn a_crlf_policy_line_ending_at_the_bound_is_read_and_nothing_past_it() {
 // covers: platform.heads.policy
 #[test]
 fn a_file_past_the_bound_with_a_byte_order_mark_is_dropped_whole() {
-    let mut bytes = b"\xef\xbb\xbfversion = 1\n[head a]\n".to_vec();
+    let mut bytes = b"\xef\xbb\xbfversion = 1\n[display-group a]\n".to_vec();
     while bytes.len() <= FILE_MAX {
         bytes.extend_from_slice(b"# padding\n");
     }
@@ -294,7 +296,7 @@ fn a_file_past_the_bound_with_a_byte_order_mark_is_dropped_whole() {
 // covers: platform.heads.policy
 #[test]
 fn every_policy_line_is_read_wherever_it_sits() {
-    let body = "[head a]\n[rules]\ndisplay * -> a\n";
+    let body = "[display-group a]\n[rules]\ndisplay * -> a\n";
     let cases = [
         (
             "policy = closed\npolicy = open\n",
@@ -320,8 +322,8 @@ fn every_policy_line_is_read_wherever_it_sits() {
     }
     // inside a section it states no policy, and drops only its line
     for text in [
-        "version = 1\n[head a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
-        "version = 1\n[head a]\n[rules]\npolicy = closed\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\npolicy = closed\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[rules]\npolicy = closed\ndisplay * -> a\n",
     ] {
         let r = read(text);
         assert_eq!(r.policies, [PolicyLine::InSection], "{text:?}");
@@ -341,7 +343,7 @@ fn every_policy_line_is_read_wherever_it_sits() {
     let r = read(
         "version = 1
 policy = open
-[head a]
+[display-group a]
 policy = closed
 [rules]
 display * -> a
@@ -376,11 +378,12 @@ fn a_valid_open_file_with_rules_and_no_head_runs_its_rules() {
 // refuses a file with any error
 #[test]
 fn the_strict_parse_is_the_reading_of_a_file_with_no_error() {
-    let valid = "version = 1\npolicy = closed\n[head a]\nisolated = no\n[rules]\ndisplay * -> a\n";
+    let valid =
+        "version = 1\npolicy = closed\n[display-group a]\nisolated = no\n[rules]\ndisplay * -> a\n";
     let r = read(valid);
     assert!(r.errors.is_empty());
     assert_eq!(vtium_settings::parse(valid), Ok(r.parsed));
-    let partly = "version = 1\n[head a]\n[rules]\ndisplay * -> a\ninput frob:x -> a\n";
+    let partly = "version = 1\n[display-group a]\n[rules]\ndisplay * -> a\ninput frob:x -> a\n";
     let r = read(partly);
     assert_eq!(rule_lines(&r), [4]);
     assert_eq!(vtium_settings::parse(partly), Err(r.errors));
@@ -396,7 +399,7 @@ fn the_strict_parse_is_the_reading_of_a_file_with_no_error() {
 fn no_line_above_the_first_section_is_a_section_error() {
     let top = "version = 1\nfont-size = 14\nnonsense words\nfont\u{a0}size = 2\nfo\u{200b}o = 1\n";
     for text in [
-        format!("{top}[head a]\n[rules]\ndisplay * -> a\n"),
+        format!("{top}[display-group a]\n[rules]\ndisplay * -> a\n"),
         top.to_owned(),
     ] {
         let r = read(&text);
@@ -411,9 +414,9 @@ fn no_line_above_the_first_section_is_a_section_error() {
 fn version_inside_a_section_says_it_belongs_at_the_top() {
     let want = "`version` must be at the top of vtium.conf, above the first section. Move this line there.";
     for text in [
-        "version = 1\n[head a]\nversion = 1\n[rules]\ndisplay * -> a\n",
-        "version = 1\n[look big]\nversion = 1\n[head a]\n[rules]\ndisplay * -> a\n",
-        "version = 1\n[head a]\n[rules]\nversion = 1\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\nversion = 1\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[look big]\nversion = 1\n[display-group a]\n[rules]\ndisplay * -> a\n",
+        "version = 1\n[display-group a]\n[rules]\nversion = 1\ndisplay * -> a\n",
     ] {
         let r = read(text);
         let shown: Vec<String> = r
@@ -433,8 +436,9 @@ fn version_inside_a_section_says_it_belongs_at_the_top() {
 #[test]
 fn a_version_or_policy_line_in_an_unreadable_section_adds_no_error() {
     for line in ["version = 1", "policy = closed"] {
-        let text =
-            format!("version = 1\n[head a]\n[bogus x]\n{line}\nfoo = 2\n[rules]\ndisplay * -> a\n");
+        let text = format!(
+            "version = 1\n[display-group a]\n[bogus x]\n{line}\nfoo = 2\n[rules]\ndisplay * -> a\n"
+        );
         let r = read(&text);
         let lines: Vec<Option<usize>> = r.errors.errors.iter().map(|e| e.line).collect();
         assert_eq!(lines, [Some(3)], "{text:?}: {:?}", r.errors.errors);

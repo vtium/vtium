@@ -1,24 +1,10 @@
 # How VTium is built
 
-vtium has one maintainer. The maintainer decides what vtium does and judges whether it does it. AI coding agents do most of the writing: the code, the tests, the tools, and the docs. This page explains how that works and why the result can be trusted. [AGENTS.md](https://github.com/vtium/vtium/blob/main/AGENTS.md) describes the working loop that the agents follow. [CONTRIBUTING.md](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md) says what a contribution must show. This page gives the reasons behind both.
+One maintainer decides how vtium should behave and reviews the results. AI coding agents write most of the code, tests, tools, and documentation. The [contribution guidelines](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md) describe what a change must demonstrate. [AGENTS.md](https://github.com/vtium/vtium/blob/main/AGENTS.md) sets out the steps from a local branch to integration.
 
 ## The idea
 
-Any program worth using is more than one person can hold in their head, just as nobody can memorize a whole city. So the project has to be easy to find your way around. Whoever works on one part of it, a person or an agent, finds that part and its context from where they stand, without knowing the rest.
-
-vtium keeps its knowledge where it can be found when it is needed:
-
-- in the decision records
-- in each crate's README
-- in AGENTS.md
-- in tests tagged with the id of the mode or feature they cover
-- in goldens, the saved expected results, kept beside the screens they judge
-- in guidance that reaches an agent at the moment it starts a kind of work
-- in this section of the docs, one concept to a page
-
-Agents can do dependable work on vtium because the project tells them where they are and what judges their work. Nobody has to hold the whole program in mind. With enough machine time and money, the same structure lets one person maintain vtium without spending all of their time on it. The agents carry the labour. The person keeps the decisions and the judgement, and does not hand those to an agent.
-
-An agent writes code quickly, and the code usually looks right. A change from an agent is a claim until something the agent did not write has checked it. So vtium puts its effort into the checks, and lets the agents put theirs into the code.
+Suppose a change affects how vtium renders a character. The author needs to know which specification applies, where the renderer lives, and how to check the result. Start with the decision record for the feature and the README in the crate that implements it. The tests use the feature's identifier to link a requirement to its expected output. AGENTS.md lists the checks to run and who reviews the results.
 
 ## The judge comes first
 
@@ -28,9 +14,9 @@ vtium's unit tests arrived with its first code. The tiers that judge the whole t
 - images that the renderer must draw exactly, pixel for pixel
 - a virtual machine that boots vtium on a VT and captures its screen
 
-Each tier compares vtium's output against its goldens. [How vtium is judged](how-vtium-is-judged.md) describes the tiers and the goldens that belong to them.
+Each tier compares vtium's output against its baselines. [How vtium is judged](how-vtium-is-judged.md) describes the tiers and the baselines that belong to them.
 
-The author of a change never rewrites the golden that judges it. A golden changes only in a commit of its own. For a golden of pixels, the maintainer reviews that commit by looking at the old result, the new one, and the difference between them. For a golden of tier 1, a fresh reviewer checks the specification that the case cites. A fresh reviewer is a different agent, one that did not write the change. The maintainer answers the cases that no specification settles. Without that rule, an agent that cannot make its output match a golden can make the golden match its output instead, and every test passes.
+The author of a change never rewrites the baseline that judges it. A baseline changes only in a commit of its own. For an image baseline, the maintainer reviews that commit by looking at the old result, the new one, and the difference between them. For a baseline of tier 1, a fresh reviewer checks the specification that the case cites. A fresh reviewer is a different agent, one that did not write the change. The maintainer answers the cases that no specification settles. Without that rule, an agent that cannot make its output match a baseline can make the baseline match its output instead, and every test passes.
 
 ## A test must be seen to fail
 
@@ -75,17 +61,17 @@ The guidance that reaches an agent as it starts a kind of work comes from [agent
 The maintainer does four things:
 
 - decides direction and answers the decision records
-- reviews every golden of pixels that changes, and answers the tier 1 cases that no specification settles
+- reviews every image baseline that changes, and answers the tier 1 cases that no specification settles
 - checks builds by eye on a real VT, with a guide that walks through each step. See [The VT review](../vt-review.md).
 - reads each batch on stage before it reaches main
 
 ## The limits and the costs
 
 - Agents make mistakes, and some of them look plausible. The gates and the fresh reviewers catch most of them, but not all.
-- The goldens judge only what they cover. Nobody judges behaviour that no test covers, until someone writes the test. The table of the modes and features vtium supports lists the tests that cover each one, so it shows where a mode or feature has no test.
-- When the maintainer approves a golden by mistake, the mistake becomes the expected result. Every later run passes against it until someone notices.
+- The baselines judge only what they cover. Nobody judges behaviour that no test covers, until someone writes the test. The table of the modes and features vtium supports lists the tests that cover each one, so it shows where a mode or feature has no test.
+- When the maintainer approves a baseline by mistake, the mistake becomes the expected result. Every later run passes against it until someone notices.
 - The checks cost machine time and money. Each change is checked at least twice: by its author, and in the full set of gates on the merged tree. A change with a fresh review is checked a third time, by the reviewer. Tier 3 boots virtual machines. Every agent is paid for.
-- The maintainer's attention is the part that does not scale. The process spends it on the decisions, the goldens and the screen.
+- The maintainer's attention is the part that does not scale. The process spends it on the decisions, the baselines and the screen.
 
 ## How the Linux kernel treats AI tools
 

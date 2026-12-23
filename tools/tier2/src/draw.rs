@@ -37,6 +37,8 @@ use vtium_term::{Age, Glyph as Text, ImageString, Rgb, Terminal, WidthMethod};
 
 use crate::pointers::PointerFile;
 use crate::ppm::Image;
+use crate::screens::traces;
+use crate::trace::{Narrowing, Requirement};
 
 /// The font a screen is drawn with.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,23 +48,26 @@ pub enum FontKind {
     /// The built-in unifont at the whole multiple `k` of its size, in
     /// cells of 8k by 16k, as a high-DPI display draws it.
     UnifontAt(u32),
-    /// GNU Unifont at 16 pixels, read from the tree's unifont.hex, drawn
-    /// through the console's own face over a store that holds nothing
+    /// GNU Unifont at the whole multiple `k` of 16 pixels, in cells of 8k
+    /// by 16k, read from the tree's unifont.hex, drawn through the
+    /// console's own face over a store that holds nothing
     /// (`vtium::deferred::DeferredFace`), as the console draws its fallback
     /// font: in a build with the bidi feature that face draws a joined
     /// Arabic letter by the Arabic presentation form of its joined form
-    /// (ADR-1004 D6). The console's own built-in font holds no Arabic, so
-    /// GNU Unifont stands in for a font that does.
-    Builtin,
+    /// (ADR-1004 D6), where [`FontKind::UnifontAt`]'s face, which draws a
+    /// cluster's first character alone, draws the joiner the renderer's
+    /// key for the letter starts with. The console's own built-in font
+    /// holds no Arabic, so GNU Unifont stands in for a font that does.
+    Builtin(u32),
     /// vtium's built-in font alone, as the console draws with no font
     /// file at all, only its binary: the 8x16 strike at 16 pixels, in
     /// 8x16 cells, through the console's own face, which draws each
     /// character outside the font's list as a hollow box as wide as its
     /// cells (ADR-1204 D1).
     Floor,
-    /// Sprites only, in the cell size of the outline font the golden was
+    /// Sprites only, in the cell size of the outline font the baseline was
     /// drawn with: the screen holds nothing but sprites and spaces, which draw
-    /// the same in any font of that cell, so the golden judges it while
+    /// the same in any font of that cell, so the baseline judges it while
     /// vtium has no outline font (vtium/vtium#23).
     Sprites { width: u32, height: u32 },
     /// A PSF font `tools/testfont` writes, read through vtium-font's PSF
@@ -88,7 +93,7 @@ pub enum FontKind {
     /// screen shows in each style and script ([`crate::fonts::chosen_frit`]):
     /// each superscript and subscript glyph the one the helper drew for
     /// its variant (ADR-1202 D3, D7, D11). The in-process unifont of
-    /// [`FontKind::UnifontAt`] draws the same screen, so its goldens judge
+    /// [`FontKind::UnifontAt`] draws the same screen, so its baselines judge
     /// this one too.
     HelperUnifontAt(u32),
     /// The vitrified set [`crate::colorset`] builds, unifont's ASCII in a
@@ -128,6 +133,26 @@ pub enum FontKind {
         spacing: Option<Spacing>,
         fonts: InkFonts,
     },
+    /// The font set of the test configuration `outline`
+    /// ([`crate::fonts::outline_layers_frit_text`]): the test frit's fonts
+    /// but its color emoji font, then the layers every catalog font set
+    /// ends with, Nerd Fonts' icons, color emoji and GNU Unifont, at
+    /// [`crate::fonts::HEIGHT`] pixels in the cell its first source gives
+    /// there, drawn as the console draws a frit, as for
+    /// [`FontKind::Tier3Text`].
+    OutlineLayers,
+    /// Tier 3's font set `tier3-text`, made of the outline fonts
+    /// [`crate::fonts`] fetches ([`crate::fonts::tier3_text_frit_text`]),
+    /// at `height` pixels in the cell its first source gives there, drawn
+    /// as the console draws a frit, as for [`FontKind::Outline`]. Tier 3's
+    /// 2D variants draw it at 16 and 32 points at 86 DPI, which are 19 and
+    /// 38 pixels.
+    Tier3Text { height: u32 },
+    /// The VT review's font set `name`, `tools/vt/sections/frits/`, made
+    /// of the pinned stand-ins for its files ([`crate::fonts::vt_frit_text`]),
+    /// at `height` pixels in the cell its first source gives there, drawn
+    /// as the console draws a frit, as for [`FontKind::Tier3Text`].
+    VtFrit { name: &'static str, height: u32 },
 }
 
 /// What draws the emoji of a [`FontKind::Outline`] screen's test frit.
@@ -178,6 +203,9 @@ pub enum InkFonts {
     /// Bengali and Arabic, the showcase's fonts for those scripts
     /// ([`crate::fonts::SCRIPT_FONTS`]).
     Scripts,
+    /// The ANSI viewer's Classic VGA font set, including its policy for
+    /// drawing shades, blocks and box lines from the font.
+    AnsiVga,
     /// A font set vtium ships for a script that needs room, as it ships,
     /// its fonts found by family among the fonts [`crate::fonts`] fetches
     /// ([`crate::fonts::SHIPPED_FONTS`]), and its rows made taller by its
@@ -442,7 +470,7 @@ impl Decorations {
 }
 
 /// A line of text vtium builds as it runs, such as a notice: a function of
-/// the console's that gives it, so a reworded notice moves its golden.
+/// the console's that gives it, so a reworded notice moves its baseline.
 pub type Words = fn() -> Result<String, String>;
 
 /// The notice of a screen the display guard lights for it alone, built as
@@ -585,6 +613,11 @@ pub struct Screen {
     pub pointer_file: Option<PointerFile>,
     /// Link hints on, set after the bytes and the pointer.
     pub link_hints: Option<LinkHints>,
+    /// Whether sixel and kitty graphics are on before the bytes, as a host
+    /// turns them on as it starts the terminal, their pictures made in the
+    /// font's cell, so the pictures the bytes send draw: a test case's
+    /// screen has them on, as the console and the specimens' card do.
+    pub graphics: bool,
     /// The pictures, fed with the terminal's sixel and kitty handlers on
     /// (`crate::pictures`): before the first frame, after the bytes, and,
     /// for a screen with a second part, before each later frame too, the
@@ -708,6 +741,7 @@ impl Screen {
             arrow: None,
             pointer_file: None,
             link_hints: None,
+            graphics: false,
             pictures: None,
             made_cell: None,
             selection: None,
@@ -728,6 +762,24 @@ impl Screen {
             placement: Placement::Centred,
             slide: None,
         }
+    }
+
+    /// The requirements the screen verifies, from its row in
+    /// `screens::traces`, which it reads by its name.
+    ///
+    /// References:
+    /// - ADR-1503 D11: each test case traces to a requirement.
+    pub fn requirement(&self) -> Requirement {
+        traces::of(self.name).0
+    }
+
+    /// Why the screen narrows its test configurations, from its row in
+    /// `screens::traces`.
+    ///
+    /// References:
+    /// - ADR-1503 D11: a test case runs in every test configuration unless it states a reason.
+    pub fn narrowing(&self) -> Narrowing {
+        traces::of(self.name).1
     }
 }
 
@@ -857,21 +909,7 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             );
             draw_held(screen, ("script-unifont", text), 16 * k, p)
         }
-        FontKind::Builtin => {
-            let cell = Cell {
-                width: 8,
-                height: 16,
-            };
-            let face = || {
-                vtium::deferred::DeferredFace::new(
-                    Box::new(Unifont::new(16)),
-                    cell,
-                    16,
-                    vtium::deferred::Shared::default(),
-                )
-            };
-            draw_with(screen, || Font::new(face()), p)
-        }
+        FontKind::Builtin(k) => draw_with(screen, || Font::new(console_unifont(k)), p),
         FontKind::Floor => {
             let cell = Cell {
                 width: 8,
@@ -953,6 +991,11 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
             }
             Ok(img)
         }
+        kind @ (FontKind::OutlineLayers | FontKind::Tier3Text { .. } | FontKind::VtFrit { .. }) => {
+            let (name, text, height) =
+                configuration_frit(kind)?.ok_or("a test configuration's frit")?;
+            draw_frit(screen, (name, text), &crate::fonts::cache_dir(), height, p)
+        }
         FontKind::Ink {
             takes,
             spacing,
@@ -981,6 +1024,11 @@ pub fn draw_on(screen: &Screen, painter: &mut impl Paint) -> Result<Image, Strin
                     let text = crate::fitfont::frit_text(&fetched, symbols, percent, extra);
                     ("tier2-merged", text, fetched.as_path())
                 }
+                InkFonts::AnsiVga => (
+                    "ansi-ibm-vga-9x16",
+                    crate::fonts::ansi_vga(&fetched)?,
+                    fetched.as_path(),
+                ),
                 InkFonts::Shipped(frit) => {
                     crate::fonts::check_shipped(&fetched)?;
                     (frit.name, frit.spliced(), fetched.as_path())
@@ -1116,24 +1164,39 @@ fn spaced_as_plain(
 /// ask the helper for their glyphs: in each style a cell draws its glyph
 /// in, bold, italic, both or neither, the characters, every character of
 /// a cluster among them, and the clusters whole, each sorted and once,
-/// white space left out. The regular style comes first.
+/// white space left out. The regular style comes first. The frame holds
+/// the rows of history above the screen too, every row of the screen's
+/// scrollback, which holds the rows the spare lines above the grid show.
+/// vtium's `read_shown` reads them only when vtium has `scroll-pan`, which
+/// the wire option turns on, as the console reads them from the frame its
+/// displays draw. `make tier2` builds with the option.
+///
+/// References:
+/// - ADR-1310 D10: the spare lines show the rows of history above the screen.
 pub fn shown(screen: &Screen, cell: Cell) -> Result<Vec<Shown>, String> {
     let made = picture_cell(screen, cell);
     let mut term = terminal(screen, made)?;
     let mut all = vec![Shown::default()];
-    let read = |term: &Terminal, all: &mut Vec<Shown>| {
-        let frame = term.screen().frame(term.palette(), Age::NEVER);
+    let read = |term: &mut Terminal, all: &mut Vec<Shown>| {
+        let reach = vtium_term::Reach {
+            above: screen.scrollback,
+            ..vtium_term::Reach::default()
+        };
+        term.screen_mut().set_reach(reach);
+        let frame = term
+            .screen()
+            .frame_reaching(term.palette(), Age::NEVER, reach);
         vtium::deferred::read_shown(&frame, all, screen.ligatures);
     };
-    read(&term, &mut all);
+    read(&mut term, &mut all);
     if let Some(next) = screen.next {
         later(screen, &mut term, 1, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         feed(&mut term, next)?;
         later(screen, &mut term, 2, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
         later(screen, &mut term, 3, made)?;
-        read(&term, &mut all);
+        read(&mut term, &mut all);
     }
     vtium::deferred::settle(&mut all);
     Ok(all)
@@ -1159,6 +1222,178 @@ fn draw_held(
         || Font::new(crate::fonts::face_at(&chosen, height).expect("a face, as it was before")),
         painter,
     )
+}
+
+/// GNU Unifont at 16k pixels through the console's own face over a store
+/// that holds nothing, as [`FontKind::Builtin`] draws it.
+fn console_unifont(k: u32) -> vtium::deferred::DeferredFace {
+    let cell = Cell {
+        width: 8 * k,
+        height: 16 * k,
+    };
+    vtium::deferred::DeferredFace::new(
+        Box::new(Unifont::new(16 * k)),
+        cell,
+        16 * k,
+        vtium::deferred::Shared::default(),
+    )
+}
+
+/// Draws `screen` in the frit `name` of `text`, whose fonts are in `dir`,
+/// at `height` pixels, as the console builds a frit's font: with the
+/// sprite policy of the frit's `glyph-source=` lines over the face's own.
+fn draw_frit(
+    screen: &Screen,
+    frit: (&str, String),
+    dir: &std::path::Path,
+    height: u32,
+    p: &mut impl Paint,
+) -> Result<Image, String> {
+    let font = frit_font(screen, frit, dir, height)?;
+    draw_with(screen, font, p)
+}
+
+/// The font `screen` draws with in the frit `name` of `text`, as
+/// [`draw_frit`] draws it: a maker of the console's face for the frit,
+/// holding what the helper drew for what the screen shows, with the sprite
+/// policy of the frit's `glyph-source=` lines over the face's own.
+fn frit_font(
+    screen: &Screen,
+    (name, text): (&str, String),
+    dir: &std::path::Path,
+    height: u32,
+) -> Result<impl Fn() -> Font<vtium::font::DisplayFace>, String> {
+    let chosen = crate::fonts::chosen_frit((name, text.clone()), dir, height, |cell| {
+        shown(screen, cell)
+    })?;
+    crate::fonts::face_at(&chosen, height)?;
+    Ok(move || {
+        let face = crate::fonts::face_at(&chosen, height).expect("a face, as it was before");
+        let font = Font::new(face);
+        let own = vtium::font::frit_policy(&text, font.policy());
+        font.with_policy(own)
+    })
+}
+
+/// The frit of a test configuration's font kind: its name, its text and
+/// the folder of its fonts, or `None` for a kind no test configuration
+/// draws through a frit.
+fn configuration_frit(kind: FontKind) -> Result<Option<(&'static str, String, u32)>, String> {
+    let dir = crate::fonts::cache_dir();
+    Ok(match kind {
+        FontKind::OutlineLayers => {
+            crate::fonts::check_outline_layers(&dir)?;
+            Some((
+                "tier2-outline-layers",
+                crate::fonts::outline_layers_frit_text(&dir),
+                crate::fonts::HEIGHT,
+            ))
+        }
+        FontKind::Tier3Text { height } => {
+            crate::fonts::check(&dir)?;
+            Some((
+                "tier3-text",
+                crate::fonts::tier3_text_frit_text(&dir),
+                height,
+            ))
+        }
+        FontKind::VtFrit { name, height } => {
+            crate::fonts::check_stand_ins(&dir)?;
+            let path = crate::fonts::vt_frit_path(name);
+            let text =
+                std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            Some((name, crate::fonts::vt_frit_text(&text, &dir)?, height))
+        }
+        _ => None,
+    })
+}
+
+/// Each character `screen` writes that its font draws no glyph of its own
+/// for, in codepoint order, once: neither a sprite under the font's policy
+/// nor a glyph of any of its fonts, the built-in font's included, so it
+/// draws as a box. White space, controls and default ignorables, which
+/// draw as nothing, are not asked about. A combining mark is: a font set
+/// that lacks it leaves it out of its cluster. Only the fonts of tier 2's
+/// test configurations are known here; another font is an error.
+///
+/// References:
+/// - ADR-1503 D11: tier 2 draws each test case in each test configuration
+///   it runs in; a test case narrows its configurations, with a reason,
+///   where one of them is not meant to draw it.
+pub fn glyphless(screen: &Screen) -> Result<Vec<char>, String> {
+    let written = written(screen)?;
+    let lacks = |has: &dyn Fn(char) -> bool| -> Vec<char> {
+        written.iter().copied().filter(|&c| !has(c)).collect()
+    };
+    match screen.font {
+        FontKind::Unifont => {
+            let font = Font::new(Unifont::new(16));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::UnifontAt(k) => {
+            let font = Font::new(Unifont::new(16 * k));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::Builtin(k) => {
+            let font = Font::new(console_unifont(k));
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        FontKind::Outline { emoji, spacing } => {
+            let dir = crate::fonts::cache_dir();
+            let percent = spacing.map_or(0, |s| s.percent);
+            let chosen = crate::fonts::chosen(&dir, (emoji, percent), |cell| shown(screen, cell))?;
+            let font = Font::new(crate::fonts::face(&chosen)?);
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+        kind => {
+            let dir = crate::fonts::cache_dir();
+            let Some((name, text, height)) = configuration_frit(kind)? else {
+                return Err(format!(
+                    "{kind:?} is no font of a test configuration, whose glyphs tier 2 checks"
+                ));
+            };
+            let font = frit_font(screen, (name, text), &dir, height)?();
+            Ok(lacks(&|c| font.has_glyph(c)))
+        }
+    }
+}
+
+/// Each character `screen`'s cells hold once its bytes are written, in
+/// codepoint order, once, every character of a cluster among them: white
+/// space, controls and default ignorables left out, and the clusters of a
+/// kitty Unicode placeholder, U+10EEEE, where a picture draws and no text.
+///
+/// References:
+/// - ADR-1100 D13: a cell holding U+10EEEE marks where a virtual
+///   placement's picture draws, and draws no text of its own.
+fn written(screen: &Screen) -> Result<Vec<char>, String> {
+    const PLACEHOLDER: char = '\u{10EEEE}';
+    let cell = Cell {
+        width: 8,
+        height: 16,
+    };
+    let term = terminal(screen, picture_cell(screen, cell))?;
+    let frame = term.screen().frame(term.palette(), Age::NEVER);
+    let mut out = std::collections::BTreeSet::new();
+    for row in 0..frame.rows() {
+        for col in 0..frame.cols() {
+            let mut buf = [0u8; 4];
+            let text = match frame.cell(row, col).map(|c| c.glyph) {
+                Some(Text::Char(c)) => &*c.encode_utf8(&mut buf),
+                Some(Text::Cluster(s)) => s,
+                _ => continue,
+            };
+            if text.starts_with(PLACEHOLDER) {
+                continue;
+            }
+            out.extend(text.chars().filter(|&c| {
+                let ignorable =
+                    vtium::deferred::droppable(c) && !vtium_font::marks::is_mark(u32::from(c));
+                !c.is_whitespace() && !c.is_control() && !ignorable
+            }));
+        }
+    }
+    Ok(out.into_iter().collect())
 }
 
 fn draw_with<F: Face>(
@@ -1534,19 +1769,15 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
     // returns to
     term.set_default_width_method(screen.width_method);
     term.screen_mut().set_width_method(screen.width_method);
+    if screen.graphics {
+        graphics_on(&mut term, made)?;
+    }
     // the cursor's blink state is not part of what is compared
     feed(&mut term, b"\x1b[?25l")?;
     feed(&mut term, screen.bytes)?;
     feed(&mut term, screen.tail)?;
     if let Some(pictures) = screen.pictures {
-        term.screen_mut().set_image_limit(1 << 26);
-        term.set_image_switches(Switches {
-            sixel: true,
-            kitty: true,
-            iterm2: false,
-        });
-        term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
-        term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+        graphics_on(&mut term, made)?;
         run_pictures(pictures, &mut term, 0, made)?;
         if term
             .screen()
@@ -1558,6 +1789,22 @@ fn terminal(screen: &Screen, made: (u32, u32)) -> Result<Terminal, String> {
         }
     }
     Ok(term)
+}
+
+/// Turns sixel and kitty graphics on in `term`, as a host does, their
+/// pictures made in cells of `made`.
+fn graphics_on(term: &mut Terminal, (width, height): (u32, u32)) -> Result<(), String> {
+    term.screen_mut().set_image_limit(1 << 26);
+    term.set_image_switches(Switches {
+        sixel: true,
+        kitty: true,
+        iterm2: false,
+    });
+    term.set_image_handler(ImageString::Sixel, Some(Box::new(Sixel::default())));
+    term.set_image_handler(ImageString::Kitty, Some(Box::new(Kitty::default())));
+    term.screen_mut()
+        .set_image_cell(width, height)
+        .map_err(|e| format!("the picture cell {width}x{height}: {e:?}"))
 }
 
 /// Feeds `pictures` before frame `frame`, made in cells of `made`, and
@@ -1900,6 +2147,93 @@ fn draw_slide<F: Face>(
 mod tests {
     use super::*;
 
+    /// The pixels of cell `col` of `img`, a row of cells `width` pixels
+    /// wide, top to bottom.
+    fn cell_pixels(img: &Image, col: u32, width: u32) -> Vec<u8> {
+        let (from, to) = (col * width * 3, (col + 1) * width * 3);
+        (0..img.height())
+            .flat_map(|y| img.row(y)[from as usize..to as usize].to_vec())
+            .collect()
+    }
+
+    // A character that no source of a frit holds draws as the frit's own
+    // U+25A1, as the console draws it: the console's font draws U+25A1
+    // for a character its face lacks, and the console's face holds the
+    // frit's U+25A1 once the helper's fill has brought it, the glyph it
+    // holds when U+25A1 itself is on the screen. GNU Unifont, the tree's
+    // file, holds no Private Use Area, so U+F303 draws as Unifont's
+    // U+25A1, a square of seven pixels, and not as the built-in font's
+    // hollow box, six pixels wide and twelve high.
+    //
+    // References:
+    // - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+    #[test]
+    fn a_character_no_source_holds_draws_as_the_frits_own_replacement() {
+        let text = format!(
+            "source=hex:{}/../../crates/vtium-font/data/unifont.hex\n",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let drawn = |bytes: &'static str| {
+            let screen = Screen::new("missing", "a missing glyph", bytes.as_bytes(), 3, 1);
+            draw_frit(&screen, ("unifont", text.clone()), dir, 16, &mut Cpu).unwrap()
+        };
+        let lit = |p: &[u8]| {
+            p.as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|p| p.iter().any(|&v| v > 0))
+                .count()
+        };
+        let missing = cell_pixels(&drawn("A\u{f303}B"), 1, 8);
+        let replacement = cell_pixels(&drawn("A\u{25a1}B"), 1, 8);
+        assert!(
+            missing == replacement,
+            "U+F303 lights {} pixels, and Unifont's U+25A1 {}",
+            lit(&missing),
+            lit(&replacement)
+        );
+        let built_in = vtium_font::sprite::hollow_box(
+            Cell {
+                width: 8,
+                height: 16,
+            },
+            vtium_font::Width::Narrow,
+        )
+        .unwrap();
+        let boxed = (0..16)
+            .flat_map(|y| (0..8).map(move |x| (x, y)))
+            .filter(|&(x, y)| built_in.pixel(x, y).is_some_and(|p| p[0] > 0))
+            .count();
+        assert_ne!(lit(&missing), boxed, "the built-in font's hollow box");
+    }
+
+    // The rows of history above the screen are read with it, as the
+    // console reads them from the frame its displays draw, so the helper
+    // draws the glyphs the spare lines above the grid show: the hooked f
+    // has scrolled off a grid of one row.
+    //
+    // vtium reads the rows above only with its `scroll-pan`, which the
+    // wire option turns on.
+    //
+    // References:
+    // - ADR-1310 D10: the spare lines show the rows of history above the screen.
+    #[cfg(feature = "wire")]
+    #[test]
+    fn what_a_screen_shows_holds_the_rows_above_it() {
+        let screen = Screen {
+            scrollback: 100,
+            ..Screen::new("above", "a row above", "\u{192}\r\nA".as_bytes(), 4, 1)
+        };
+        let cell = Cell {
+            width: 8,
+            height: 16,
+        };
+        let chars = &shown(&screen, cell).unwrap()[0].chars;
+        assert!(chars.contains(&'\u{192}'), "{chars:?}");
+        assert!(chars.contains(&'A'), "{chars:?}");
+    }
+
     /// A glyph's size and pixels, for comparing.
     type Drawn = (u32, u32, Vec<u8>);
 
@@ -2082,7 +2416,7 @@ mod tests {
         assert_eq!(
             crate::notices::head_file_one_error().as_deref(),
             Ok(
-                "vtium.conf has errors: running the parts without errors.\nTo see why, run vtium check-config /etc/vtium/vtium.conf."
+                "vtium.conf contains errors. vtium is using only the valid parts of the file.\nTo see why, run vtium check-config /etc/vtium/vtium.conf."
             )
         );
         assert_eq!(
@@ -2102,10 +2436,10 @@ mod tests {
             crate::notices::panic().as_deref(),
             Ok(concat!(
                 "vtium.conf has errors and counts as closed: all input is off.\n",
-                "No display head can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
-                "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
-                "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change it to one of `yes`, `no`.\n",
-                "/etc/vtium/vtium.conf:7: This rule sends devices to head \"kisok\", but the file has no head of that name. Correct the name, or add a `[head NAME]` section for it.\n",
+                "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
+                "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
+                "/etc/vtium/vtium.conf:5: `isolated` cannot be \"maybe\". Change the value to one of `yes`, `no`.\n",
+                "/etc/vtium/vtium.conf:7: This rule sends devices to display group \"kisok\", but the file has no display group of that name. Correct the name, or add a `[display-group NAME]` section for \"kisok\".\n",
                 "More errors: 1\n",
                 "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.",
             ))
@@ -2122,8 +2456,8 @@ mod tests {
         fn shown() -> Result<vtium_render::Notice, String> {
             Ok(vtium_render::Notice::new(concat!(
                 "vtium.conf has errors and counts as closed: all input is off.\n",
-                "No display head can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
-                "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\": it takes 1 or more.\n",
+                "No display group can run because of the errors in /etc/vtium/vtium.conf, listed below.\n",
+                "/etc/vtium/vtium.conf:4: `consoles` cannot be \"0\". `consoles` takes 1 or more.\n",
                 "More errors: 3\n",
                 "This console takes no input. For the full report, run vtium check-config /etc/vtium/vtium.conf over ssh or from other boot media.",
             )))
@@ -2181,7 +2515,7 @@ mod tests {
     }
     // ADR-1200 D10: a PSF test font's glyphs as the engine generates them
     // draw every small screen exactly as the PSF loader draws it, so the
-    // small displays' goldens judge the engine too.
+    // small displays' baselines judge the engine too.
     #[test]
     fn a_generated_test_font_draws_as_the_psf_loader_does() {
         let mut compared = Vec::new();

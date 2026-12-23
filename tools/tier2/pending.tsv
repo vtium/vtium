@@ -1,4 +1,4 @@
-# Screens tier 2 owes that no screen draws yet: GOLDEN, the issue that
+# Screens tier 2 owes that no screen draws yet: BASELINE, the issue that
 # owes the screen, and why. The run reports each row as a pending case. A
-# row that a screen draws, or whose golden goldens/ holds, is refused. A
-# screen that takes one up adds its golden, and the row goes.
+# row that a screen draws, or whose baseline baselines/ holds, is refused. A
+# screen that takes one up adds its baseline, and the row goes.

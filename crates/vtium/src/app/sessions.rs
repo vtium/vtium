@@ -262,11 +262,32 @@ impl App {
         Ok(())
     }
 
+    /// A reload can move the group a watch belongs to. Try its original index first, then find the group by name.
+    ///
+    /// References:
+    /// - ADR-1406 D3: a rebuilt display group keeps its sessions by group name and console id.
+    fn watched_head(&mut self, h: usize, name: &str) -> Option<&mut Head> {
+        if self.heads.get(h).is_some_and(|head| head.name() == name) {
+            self.heads.get_mut(h)
+        } else {
+            self.heads.iter_mut().find(|head| head.name() == name)
+        }
+    }
+
     /// Puts `pty`, the session of head `h`'s console `id`, in the loop,
     /// which feeds its output to the console's terminal.
     pub(super) fn watch(&self, h: usize, id: u64, pty: &mut Pty) -> io::Result<()> {
+        let name = self
+            .heads
+            .get(h)
+            .ok_or(io::ErrorKind::NotFound)?
+            .name()
+            .to_owned();
         pty.insert(&self.handle, move |app: &mut App| {
-            app.heads.get_mut(h)?.console_mut(id)?.session.watched()
+            app.watched_head(h, &name)?
+                .console_mut(id)?
+                .session
+                .watched()
         })
     }
 
@@ -278,12 +299,11 @@ impl App {
     pub(super) fn watch_remote(&self, h: usize, id: u64) {
         use vtium_platform::calloop::generic::Generic;
         use vtium_platform::calloop::{Interest, Mode, PostAction};
-        let Some(session) = self
-            .heads
-            .get(h)
-            .and_then(|head| head.consoles().find(|c| c.id == id))
-            .map(|c| &c.session)
-        else {
+        let Some(head) = self.heads.get(h) else {
+            return;
+        };
+        let name = head.name().to_owned();
+        let Some(session) = head.consoles().find(|c| c.id == id).map(|c| &c.session) else {
             return;
         };
         let generation = session.generation();
@@ -299,8 +319,7 @@ impl App {
             Generic::new(socket, Interest::READ, Mode::Level),
             move |_, _, app: &mut App| {
                 let session = app
-                    .heads
-                    .get_mut(h)
+                    .watched_head(h, &name)
                     .and_then(|head| head.console_mut(id))
                     .map(|c| &mut c.session)
                     .filter(|s| s.generation() == generation);
@@ -317,7 +336,7 @@ impl App {
 
     /// Opens a console on head `h` at `now`, after the console it shows,
     /// and starts the head's login in it (ADR-1401 D1, D5), unless the head
-    /// has `head-consoles-max` consoles or every head together has
+    /// has `display-group-consoles-max` consoles or every head together has
     /// `consoles-max`: then nothing opens, and vtium logs a line and shows
     /// a brief line on the head's on-screen display. A console whose login
     /// cannot start leaves, and the head shows a notice. Returns whether
@@ -363,7 +382,7 @@ impl App {
         let term = crate::head::terminal(config, *scrollback, *scrollback_bytes, Rc::clone(clock));
         let since = now.saturating_duration_since(self.epoch);
         let (id, at) = head.open_console(term, since);
-        log::info!("head {}: console {id} opens", head.name());
+        log::info!("display-group {}: console {id} opens", head.name());
         // The session starts while the console is hidden, so a session that
         // cannot start leaves the console shown before told nothing. That
         // leaves the run alive: the console leaves, and the head says so,
@@ -401,7 +420,8 @@ impl App {
     /// ([`session`]): each starts again in its console, ends its console
     /// under `oneshot`, or ends vtium after too many quick exits; under
     /// `oneshot` vtium ends once no head that started still runs.
-    fn child_exited(&mut self, h: usize, now: Instant) {
+    /// Returns the head's index after a reload or the end of a preview.
+    fn child_exited(&mut self, h: usize, now: Instant) -> Option<usize> {
         let since = now.saturating_duration_since(self.epoch);
         let exited: Vec<(u64, std::process::ExitStatus, bool)> = self
             .heads
@@ -416,23 +436,34 @@ impl App {
                 c.session.take_exit().map(|status| (c.id, status, adopted))
             })
             .collect();
+        // A vtium.conf that waits for the next session applies before the
+        // console's next session starts.
+        let mut h = if exited.is_empty() {
+            h
+        } else {
+            self.reload_waiting(h, now)?
+        };
         for (id, status, adopted) in exited {
             if adopted {
                 // vtium did not start it, so it cannot read its status
                 // (ADR-1401 D13).
                 let name = self.heads.get(h).map(Head::name).unwrap_or_default();
                 log::info!(
-                    "head {name}: console {id}: its session, which outlived the last vtium, ended; vtium did not start it, so its exit status is not known"
+                    "display-group {name}: console {id}: its session, which outlived the last vtium, ended; vtium did not start it, so its exit status is not known"
                 );
             } else {
                 log::info!("child exited: {status}");
             }
             // The session that sent setBackground ended: its hand-over
-            // ends (ADR-1401 D16).
+            // ends (ADR-1401 D16). So does the trial of a look it asked
+            // for, and the look it kept, however the console goes on.
             self.hand_over_session_ended(h, id);
-            let Some(head) = self.heads.get_mut(h) else {
-                return;
-            };
+            // A preview can put another group at this index. Each remaining exit belongs to this group by name, and console ids are local to the group.
+            //
+            // References:
+            // - ADR-1406 D3: a rebuilt display group keeps its sessions by group name and console id.
+            h = self.look_session_ended(h, id, now)?;
+            let head = self.heads.get_mut(h)?;
             // A head kept for its sessions starts no new one: the console
             // closes as its session ends (ADR-1406 D6).
             let oneshot = self.oneshot || head.kept_for_sessions;
@@ -440,7 +471,7 @@ impl App {
             // Before the console's next session starts, at the size it
             // returns to.
             if matches!(after, Some(AfterExit::Restart | AfterExit::Ended)) {
-                self.return_font(h, id);
+                self.restore_font(h, id);
             }
             match after {
                 // No login starts in the turn vtium exits, which hangs
@@ -453,6 +484,7 @@ impl App {
         if let Some(exit) = session::exit_due(&self.heads) {
             self.request_exit(exit);
         }
+        Some(h)
     }
 
     /// A session kept ending as soon as it started, which ends the run
@@ -508,13 +540,14 @@ impl App {
         // held for a paste, or dropped under `no-clipboard-write`.
         // Any console's BEL rings the VT under `bell`, a hidden console's as
         // well as the shown one's. The terminal takes OSC 50 only under
-        // `allow-font-ops`.
+        // `allow-font-ops`, apart from the trial of a look.
         // What the console's session process answered since: the
         // notices of what the compositor refused, and the copies.
         #[cfg(feature = "session-processes")]
         head.session_answers(&mut self.selection);
         let mut bell = false;
         let mut font = None;
+        let mut look = None;
         let shown = head.console.id;
         for console in head.consoles_mut() {
             let session = &mut console.session;
@@ -524,15 +557,20 @@ impl App {
                 self.selection = Some(selection);
             }
             bell |= session.request(Kind::Bell, true).is_some();
-            if let Some(Request::Font(request)) = session.request(Kind::Font, console.id == shown) {
-                font = Some(request);
+            match session.request(Kind::Font, console.id == shown) {
+                Some(Request::Font(name)) => font = Some(name),
+                Some(Request::Look(text)) => look = Some((console.id, text)),
+                _ => {}
             }
         }
-        if let Some(request) = font {
-            self.font_request(h, request, now);
+        if let Some(name) = font {
+            self.switch_font(h, &name);
         }
-        // A live trial that vtium-config did not end ends by itself.
-        self.end_trial_due(h, now, false);
+        // The trial of a look, from any program, under `allow-font-ops`
+        // or not, since the person keeps it only by a key.
+        if let Some((console, text)) = look {
+            self.look_trial_asked(h, console, &text, now);
+        }
         // And XTWINOPS 8 only under `allow-window-ops`.
         if let Some(Request::Grid(request)) = self.shown_request(h, Kind::Grid) {
             self.request_grid(h, request);
@@ -542,8 +580,8 @@ impl App {
         self.display_requests(h);
         // After the exit, whose respawn's RIS returns the blank to
         // `dpms-timeout` for the next session.
-        self.child_exited(h, now);
-        if let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
+        if let Some(h) = self.child_exited(h, now)
+            && let Some(Request::Blank(request)) = self.shown_request(h, Kind::Blank)
             && self.program_blank
         {
             self.blank_request(request, now);

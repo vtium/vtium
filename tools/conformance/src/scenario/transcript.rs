@@ -270,7 +270,7 @@ pub fn differs(want: &str, got: &str) -> Option<String> {
 
 /// The first fault of a transcript on file under the interface's grammar,
 /// or None: each dump's lines, view by view, read as the interface check
-/// reads a golden's block at the scenario's size, and every other line a
+/// reads a baseline's block at the scenario's size, and every other line a
 /// command or a side effect.
 pub fn check(spec: &Spec, s: &Scenario, text: &str) -> Option<String> {
     if !text.is_empty() && !text.ends_with('\n') {

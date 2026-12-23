@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.outline, text.font-change
 # The fonts scene's band in the frit showcase-iosevka: Iosevka Term 34.9.1, an outline font, TrueType.
 # The scene's caption is showcase-fonts.inc's.
 

@@ -249,7 +249,7 @@ fn border_split(placement: Placement, cases: [(Orientation, (u32, u32), [usize; 
 
 // With smooth scrolling off, the default, an odd remainder is split
 // rounding down in the display's own coordinates in every orientation, on
-// both axes, as tier 2's `edges` goldens show it: 5 pixels across and 3
+// both axes, as tier 2's `edges` baselines show it: 5 pixels across and 3
 // down leave 2 left, 3 right, 1 above and 2 below unturned and upside
 // down; a turned display, 3 across and 5 down, leaves 1, 2, 2 and 3.
 //

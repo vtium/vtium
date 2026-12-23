@@ -155,10 +155,10 @@ mod tests {
 
     #[test]
     fn the_top_level_ends_where_the_first_heading_starts() {
-        let text = b"font-size=12\nversion = 1\n\n  [head desk]\nlook = big\n[rules]\n";
+        let text = b"font-size=12\nversion = 1\n\n  [display-group desk]\nlook = big\n[rules]\n";
         let s = split(text);
         assert_eq!(s.top, b"font-size=12\nversion = 1\n\n");
-        assert_eq!(s.sections, b"  [head desk]\nlook = big\n[rules]\n");
+        assert_eq!(s.sections, b"  [display-group desk]\nlook = big\n[rules]\n");
         assert_eq!(s.first_section, Some(4));
         let top: Vec<_> = s.top_lines().collect();
         assert_eq!(
@@ -184,7 +184,7 @@ mod tests {
     // no top-level line, not an empty line 1
     #[test]
     fn a_file_that_opens_with_a_heading_has_no_top_level_line() {
-        for bytes in [&b"["[..], b"[\x0e\t\0", b"[head x]\n", b""] {
+        for bytes in [&b"["[..], b"[\x0e\t\0", b"[display-group x]\n", b""] {
             let s = split(bytes);
             assert_eq!(s.top_lines().count(), 0, "{bytes:?}");
             assert_eq!(s.key_lines().count(), 0, "{bytes:?}");
@@ -193,10 +193,10 @@ mod tests {
 
     #[test]
     fn a_heading_after_a_byte_order_mark_still_starts_the_sections() {
-        let s = split(b"\xef\xbb\xbf[head desk]\n");
+        let s = split(b"\xef\xbb\xbf[display-group desk]\n");
         assert_eq!(s.first_section, Some(1));
         assert_eq!(s.top, b"\xef\xbb\xbf");
-        assert_eq!(s.sections, b"[head desk]\n");
+        assert_eq!(s.sections, b"[display-group desk]\n");
         assert_eq!(s.top_lines().count(), 0);
         let s = split(b"\xef\xbb\xbffont-size=1\n");
         assert_eq!(s.top_lines().next(), Some((1, &b"font-size=1"[..])));

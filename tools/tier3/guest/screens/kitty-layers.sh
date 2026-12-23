@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty
 # kit: kitty
 # look-for: The EXPECTED lines, then three places across over three rows of
 # look-for: text. UNDER: the street at sunset with every word drawn over it.

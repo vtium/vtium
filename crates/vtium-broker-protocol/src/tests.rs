@@ -161,6 +161,10 @@ fn requests() -> Vec<Request> {
             answer: TrialAnswer::Reverted,
         },
         Request::TrialAnswer {
+            trial: 2,
+            answer: TrialAnswer::TimedOut,
+        },
+        Request::TrialAnswer {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoCandidate),
         },
@@ -176,6 +180,18 @@ fn requests() -> Vec<Request> {
             trial: 3,
             answer: TrialAnswer::NotTried(NotTried::NoSupervisor),
         },
+        Request::TrialAnswer {
+            trial: 9,
+            answer: TrialAnswer::NotTried(NotTried::Runs),
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::NoSession),
+        },
+        Request::TrialAnswer {
+            trial: 3,
+            answer: TrialAnswer::NotTried(NotTried::ClosesPolicy),
+        },
         Request::StatePart { bytes: vec![b'{'] },
         Request::StatePart {
             bytes: vec![0xff; STATE_PART_MAX],
@@ -190,6 +206,8 @@ fn requests() -> Vec<Request> {
         Request::HeadActive {
             answer: HeadActive::Isolated,
         },
+        Request::LookTrial { trial: 1 },
+        Request::LookTrialEnd { trial: u32::MAX },
         Request::Identify {
             answer: Identified::Ok,
         },
@@ -327,12 +345,14 @@ fn orders() -> Vec<Order> {
                 bytes: CONF_BYTES_MAX,
             },
             batch: true,
+            session: Some(console()),
         }),
         Order::Trial(Candidate {
             trial: 1,
             kind: TrialKind::Trial,
             conf: ConfFile { bytes: 0 },
             batch: false,
+            session: None,
         }),
         Order::GoBack,
         Order::Keep,
@@ -340,6 +360,14 @@ fn orders() -> Vec<Order> {
             head: Head::new("desk").unwrap(),
         },
         Order::Identify,
+        Order::LookTrial {
+            trial: 1,
+            allowed: true,
+        },
+        Order::LookTrial {
+            trial: u32::MAX,
+            allowed: false,
+        },
     ]
 }
 
@@ -617,6 +645,12 @@ fn each_request_field_is_refused_out_of_range() {
         ),
         (with(sessions_end, AFTER_HEAD, &[1]), Refusal::Padding),
     ]);
+    for request in [
+        Request::LookTrial { trial: 0 },
+        Request::LookTrialEnd { trial: 0 },
+    ] {
+        cases.push((request.encode(), Refusal::Field(words::TRIAL)));
+    }
     let kept = Request::TrialAnswer {
         trial: 1,
         answer: TrialAnswer::Kept,
@@ -634,7 +668,7 @@ fn each_request_field_is_refused_out_of_range() {
     cases.extend([
         (with(kept, BODY, &[0; 4]), Refusal::Field(words::TRIAL)),
         (
-            with(kept, BODY + 4, &[7]),
+            with(kept, BODY + 4, &[11]),
             Refusal::Field(words::TRIAL_ANSWER),
         ),
         (
@@ -658,6 +692,19 @@ fn each_request_field_is_refused_out_of_range() {
 /// field's own name.
 #[test]
 fn each_order_field_is_refused_out_of_range() {
+    let look = Order::LookTrial {
+        trial: 1,
+        allowed: true,
+    }
+    .encode();
+    assert_eq!(
+        Order::decode(&with(look, BODY, &[0; 4])),
+        Err(Refusal::Field(words::TRIAL))
+    );
+    assert_eq!(
+        Order::decode(&with(look, BODY + 4, &[2])),
+        Err(Refusal::Field(words::TRIAL_ANSWER))
+    );
     let device = Order::Device {
         device: 1,
         opened: Ok(()),
@@ -778,6 +825,7 @@ fn each_order_field_is_refused_out_of_range() {
         kind: TrialKind::Trial,
         conf: ConfFile { bytes: 1 },
         batch: false,
+        session: None,
     })
     .encode();
     cases.extend([
@@ -795,7 +843,8 @@ fn each_order_field_is_refused_out_of_range() {
             Refusal::Field(words::CONF_BYTES),
         ),
         (with(trial, BODY + 9, &[2]), Refusal::Field("batch")),
-        (with(trial, BODY + 10, &[1]), Refusal::Padding),
+        (with(trial, BODY + 10, &[2]), Refusal::Field("session")),
+        (with(trial, BODY + 11, &[1]), Refusal::Padding),
         (with(Order::GoBack.encode(), BODY, &[1]), Refusal::Padding),
         (with(Order::Keep.encode(), BODY, &[1]), Refusal::Padding),
     ]);
@@ -822,12 +871,12 @@ fn the_frame_around_the_fields_is_checked() {
         Err(Refusal::Kind(0))
     );
     assert_eq!(
-        Request::decode(&with(ready, 0, &[23, 0])),
-        Err(Refusal::Kind(23))
+        Request::decode(&with(ready, 0, &[25, 0])),
+        Err(Refusal::Kind(25))
     );
     assert_eq!(
-        Order::decode(&with(ready, 0, &[0x18, 1])),
-        Err(Refusal::Kind(0x118))
+        Order::decode(&with(ready, 0, &[0x19, 1])),
+        Err(Refusal::Kind(0x119))
     );
     assert_eq!(
         Request::decode(&with(ready, 2, &[1])),
@@ -1130,6 +1179,13 @@ fn a_refused_request_that_waits_for_an_answer_gets_an_error() {
             },
         ),
         (
+            Request::LookTrial { trial: 5 },
+            Order::LookTrial {
+                trial: 5,
+                allowed: false,
+            },
+        ),
+        (
             Request::TakeMaster { device: 4 },
             Order::Master {
                 device: 4,
@@ -1258,6 +1314,7 @@ fn the_kernels_log_and_font_and_a_reloads_file_come_with_a_descriptor() {
         kind: TrialKind::Trial,
         conf: ConfFile { bytes: 1 },
         batch: true,
+        session: None,
     });
     for order in [
         Order::Kmsg,
@@ -1338,7 +1395,7 @@ fn the_kernels_font_goes_through_a_sealed_file() {
 /// file.
 #[test]
 fn vtium_conf_goes_through_a_sealed_file() {
-    let text = b"palette = solarized\n[head left]\nmode = 1920x1080\n".to_vec();
+    let text = b"palette = solarized\n[display-group left]\nmode = 1920x1080\n".to_vec();
     let (conf, file) = ConfFile::file(&text).unwrap().unwrap();
     assert_eq!(
         conf,
@@ -1403,7 +1460,7 @@ fn the_fuzz_seeds_are_accepted_messages() {
         );
         seen += 1;
     }
-    assert_eq!(seen, 50);
+    assert_eq!(seen, 55);
 }
 
 /// Each kind of message that either reader takes has a fuzz seed of its
@@ -1421,7 +1478,7 @@ fn each_kind_of_message_has_a_fuzz_seed() {
     };
     let kinds: BTreeSet<u16> = (0..=u16::MAX).filter(|k| taken(*k)).collect();
     // the first request and the last order, which the readers know
-    assert!(kinds.contains(&1) && kinds.contains(&0x115), "{kinds:x?}");
+    assert!(kinds.contains(&1) && kinds.contains(&0x118), "{kinds:x?}");
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/protocol");
     let seeded: BTreeSet<u16> = std::fs::read_dir(&dir)
         .unwrap()

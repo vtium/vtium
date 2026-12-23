@@ -210,7 +210,7 @@ fn palette_colors_are_set_and_returned_to_the_default() {
 // ctlseqs; ITU T.416: 38 and 48 with 5 and an index, or 2 and RGB, in the
 // semicolon form and the colon forms with and without a color space. A
 // semicolon component keeps its low byte and an index past 255 is black,
-// as the conformance goldens record; a colon form past 255 is refused.
+// as the conformance baselines record; a colon form past 255 is refused.
 // covers: sgr.extended-color
 #[test]
 fn extended_colors_take_both_forms() {

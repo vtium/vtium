@@ -1,4 +1,4 @@
-//! The generator against the copied corpus: every synthetic case it writes is the copy byte for byte, its stream, its cuts and its fixtures. Every case of `cases.list` that the generator does not write is a recording or a readable case, `corpus/cases/NAME.case`. A readable case is the only source of its case.
+//! The generator against the copied corpus: every synthetic case it writes is the copy byte for byte, its stream, its cuts and its fixtures. Every case of `cases.list` that the generator does not write is a recording, one of vtium's own streams, or a readable case, `corpus/cases/NAME.case`. A readable case is the only source of its case.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -33,6 +33,52 @@ fn fixtures(dir: &Path) -> BTreeMap<String, Vec<u8>> {
         })
         .collect()
 }
+
+/// The recordings of programs, which `conformance-record` writes.
+const RECORDED: [&str; 4] = ["prog-shell", "prog-less", "prog-vim", "prog-tmux"];
+
+/// vtium's own streams, written by hand or recorded from a program, in the
+/// order of `cases.list`.
+const OWN_STREAMS: [&str; 38] = [
+    "sixel-over",
+    "chafa-grid",
+    "iterm2-place",
+    "iterm2-sizes",
+    "iterm2-refusals",
+    "iterm2-parts",
+    "iterm2-scroll",
+    "iterm2-gif",
+    "iterm2-bound",
+    "iterm2-loops",
+    "iterm2-frames-max",
+    "sixel-margins",
+    "sixel-margins-cursor",
+    "iterm2-margins",
+    "bidi-01-mixed",
+    "bidi-02-all-arabic",
+    "bidi-03-all-hebrew",
+    "bidi-04-prompt-arabic",
+    "bidi-05-joining",
+    "bidi-06-mirror",
+    "bidi-07-numbers",
+    "bidi-08-wrap",
+    "bidi-09-explicit-bdsm",
+    "bidi-10-scp-rtl",
+    "bidi-11-autodetect-2501",
+    "bidi-12-box-mirror-2500",
+    "bidi-13-cursor-end",
+    "margins-decslrm",
+    "margins-print",
+    "margins-scroll",
+    "margins-edit",
+    "margins-columns",
+    "margins-origin",
+    "margins-rect",
+    "sgr-rapid-blink",
+    "sgr-blink-reset",
+    "sgr-conceal",
+    "sgr-reveal",
+];
 
 #[test]
 fn the_generator_reproduces_every_synthetic_case() {
@@ -96,11 +142,12 @@ fn the_generator_reproduces_every_synthetic_case() {
         .filter(|name| !made.iter().any(|c| c.name == *name))
         .filter(|name| !dir.join(format!("{name}.case")).exists())
         .collect();
-    assert_eq!(unmade, ["prog-shell", "prog-less", "prog-vim", "prog-tmux"]);
+    assert_eq!(unmade, [&RECORDED[..], &OWN_STREAMS[..]].concat());
     for case in &made {
         let line = format!("{} {} {}", case.name, case.cols, case.rows);
         assert!(
-            list.lines().any(|l| l == line),
+            list.lines()
+                .any(|l| l.split('#').next().map(str::trim) == Some(line.as_str())),
             "cases.list has no line {line:?}"
         );
     }

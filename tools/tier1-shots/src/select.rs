@@ -1,5 +1,4 @@
-//! What the tool draws: every case of the corpus and of vtium's own cases,
-//! with the goldens that judge each, and every screen a behaviour
+//! What the tool draws: every case of tier 1's case list, with the baselines that judge each, and every screen a behaviour
 //! scenario dumps.
 
 use std::path::Path;
@@ -8,16 +7,16 @@ use vtium_conformance::runner::{Case, DISPLAY, VIEWS};
 use vtium_conformance::scenario::{self, Scenario};
 use vtium_conformance::view::View;
 
-/// The sets of replay cases, each a directory of tier 1 laid out as the
-/// corpus is: the copied corpus, then vtium's own cases.
-pub const SETS: [&str; 2] = ["corpus", "vtium"];
+/// The sets of replay cases, each a directory of tier 1 with its
+/// `cases.list`: tier 1's case list.
+pub const SETS: [&str; 1] = ["corpus"];
 
 /// The scenarios' directory in tier 1's.
 pub const SCENARIOS: &str = "scenarios";
 
-/// The views `case` of the set at `set` is judged in, each with its golden
+/// The views `case` of the set at `set` is judged in, each with its baseline
 /// directory: the screen and frame views for every case, and the display
-/// view when `golden-display/` holds the case's golden, as `conformance
+/// view when `baselines-display/` holds the case's baseline, as `conformance
 /// run` judges it.
 pub fn views(set: &Path, case: &Case) -> Vec<(View, &'static str, &'static str)> {
     let mut out = VIEWS.to_vec();
@@ -120,12 +119,12 @@ reply-re "\e\\[\\?.*c"
         assert_eq!(dumps(&s), []);
     }
 
-    // the display view joins a case's views only when its golden exists
+    // the display view joins a case's views only when its baseline exists
     #[test]
-    fn a_case_is_judged_in_the_display_view_only_with_a_golden_there() {
+    fn a_case_is_judged_in_the_display_view_only_with_a_baseline_there() {
         let dir = std::env::temp_dir().join(format!("tier1-shots-views-{}", std::process::id()));
-        std::fs::create_dir_all(dir.join("golden-display")).unwrap();
-        std::fs::write(dir.join("golden-display/rtl.txt"), "").unwrap();
+        std::fs::create_dir_all(dir.join("baselines-display")).unwrap();
+        std::fs::write(dir.join("baselines-display/rtl.txt"), "").unwrap();
         let case = |name: &str| Case {
             name: name.to_owned(),
             cols: 4,

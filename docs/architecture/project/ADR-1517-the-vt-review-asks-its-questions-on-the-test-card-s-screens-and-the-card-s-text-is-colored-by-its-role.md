@@ -64,12 +64,18 @@ status: accepted
 date: 2026-12-03
 deciders:
   - aaronsb
-related: []
+related: [ADR-1516]
 ---
 
 # ADR-1517: The VT review asks its questions on the test card's screens, and the card's text is colored by its role
 
 ## Summary
+
+> Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's visual tests combine into one test repository, named in standard testing terms (ADR-1503 D11). D5 says what that changes here. The card's tests become test cases of 40 columns and up to 25 rows, the review's questions become their verification steps, and the review is user acceptance testing.
+
+> Note 2026-12-19: On 2026-12-09 the maintainer asked the walk to drive vtium-config and ask what changed. Page 74 starts with the size trial from ADR-1516 D10. The macro player tries the review's own 20 pt look on the VT. The console reverts when the countdown expires or the operator presses Esc. The walk checks the result and asks whether the text changed size and returned intact. The full size picker case still runs in tier 3 with its 24 pt bitmap font and fixed display. The review uses a private draft and never saves it.
+
+> Note 2026-12-19: Pages 64 and 76 use the same live player and private draft. Only live playback calls the helpers that draw previews. One highlights the pointer theme and the other builds a font set. The walk checks which preview opened. The operator judges the pictures. All three pages still offer manual steps.
 
 - **Decided by the maintainer (2026-12-03):** the VT review (`make vt-accept`) shows the same pictures as the specimens, and adds the review's questions to them. The card's text uses more colors: yellow marks where a new test starts on a screen, and the text that explains a test is a different shade from the thing under test. The VT review's pages open with the specimens' title card. This record is written during alpha.14, and the build is alpha.15.
 - **This record decides:** the test card becomes the one source of every still picture the review asks about. The card names each of its tests, with a heading, its rows, and the lines that say what right and wrong look like. The review draws the card's screens for the VT's own grid and asks one question for each test, naming it by its yellow heading. Of the review's 63 pages, 23 become tests on the card. Fourteen of them are tests the card already draws, extended with the page's own checks. Three join a new block, and six become screens of their own after the card's blocks. The other 40 stay pages of their own, because what they judge needs a live terminal: time, keys or the pointer, a font set the walk switches to, or pictures. The card's text takes three roles: a heading in palette color 3 (SGR 33), an explanation in palette color 8 (SGR 90), and the thing under test in its own colors or the default ones. No role uses bold, dim, reverse or a background, since each of those is itself a test on the card. The title card is one function in `tools/specimens`, which the card and the walk both call.
@@ -97,6 +103,8 @@ Three terms are used below. A test is one thing the card checks, such as the fiv
 
 The card's source names each test: an id such as `attributes/underline-styles`, its heading, its rows, and its `look-for` and `wrong-looks-like` lines, the guidance the review shows below a page today. Each test opens with its heading row. A block that no longer fits its tests once each has a heading gives the tests that do not fit to a new block after it, under the same title. Every block stays 40×30 cells. A grid shorter than a block is sliced only between tests, so a test is never split across two screens.
 
+> Note 2026-12-10: D5 replaces the 40×30 block with a test case 40 columns wide and up to 25 rows tall (ADR-1503 D11). Test cases lie side by side in a run view. A grid of 25 rows or more shows each test case whole, with no slicing.
+
 The review asks one question for each test on the card. The walk draws the card's screen for the VT's grid, less the rows that its title card and its footer take. It asks the questions of every test on that screen in the card's order, and draws the next screen when the next question's test is on it. The footer names the test by its heading and gives its guidance. The blocks draw the same cells on every grid, as the card's unit tests already check, so a test the review shows is the test the specimens show, cell for cell. The specimens draw a block in each profile's font, and the review in the VT's.
 
 A page stays a page of its own, in `tools/vt/sections/`, when what it judges needs a live terminal. That means something that happens over time, the person's keys or the pointer, a font set the walk switches to, or pictures, which the specimens do not draw. Before a question, the walk still checks the build and the terminal as a page does today, for example by asking DECRQM whether the build has bidirectional text. A screen that cannot show records a skip or a regression by ADR-1501's rules.
@@ -122,6 +130,8 @@ A page stays a page of its own, in `tools/vt/sections/`, when what it judges nee
 | 62-ink, 64-look-pointer, 74-looks-sizes, 76-looks-font-set, 80-links, 94-ink-move | Pages of their own | The person acts: keys step the page, vtium-config's screens answer keys, or the pointer hovers a link. |
 | 21-skip-ink, 33-script, 53-ligatures, 56-glyph-fit, 57-bitmap-outline, 58-double-size-scripts, 79-reflow, and the 13 language pages 81 to 93 | Pages of their own | Each is drawn in font sets the walk switches to, which no specimen profile draws. 79-reflow switches the font while it shows. |
 | 69-kitty-spec, 72-kitty-placeholders, 73-kitty-relative, 95-sixel, 96-kitty, 97-kitty-layers, 98-kitty-png, 99-iterm2 | Pages of their own | Pictures, which the specimens do not draw. 69, 98 and 99 also need the image helper to decode, and 95 sizes its pictures from the cell size the terminal reports. |
+
+> Note 2026-12-16: 69-kitty-spec and 95-sixel are test cases of the test repository, `pictures/kitty-spec` and `pictures/sixel`, because the test repository now draws pictures. Five kitty pages the table names moved there before them: 71-kitty-animation, 72-kitty-placeholders, 73-kitty-relative and 97-kitty-layers became `pictures/kitty-animation`, `pictures/kitty-placeholders`, `pictures/kitty-relative` and `pictures/kitty-layers`, and 96-kitty became `pictures/kitty-below` and `pictures/kitty-above`. `tools/vt/card.map` pairs each page with its test cases. Each new test case leaves out one part of its page. `pictures/kitty-spec` leaves out the bar compressed with zlib (`o=z`), which only the image helper decodes, and tier 1's corpus case `kit-spec-indexed-media` still checks `o=z` with `f=8`. `pictures/sixel` leaves out the cell size the terminal reports: its pictures are made for an 8×16 cell, so it runs only in the configurations whose cell is 8×16.
 
 The specimens gain 23 of the review's pages: the nine extensions to the card's tests, three new tests, and six screens of their own. Overline and double-width and double-height lines leave the list of what the card leaves out (`tools/specimens/README.md`).
 
@@ -163,6 +173,29 @@ Each slice says what it proves. The verification levels (ADR-1505) say which che
 3. **One redraw of the specimens,** once slices 1 and 2 are both in, so the maintainer accepts the new specimens once on the picture sheet. It proves that the roles read on the color, gray and 1-bit profiles, by the maintainer's eye.
 4. **The walk asks on the card's screens.** `specimens` prints the card's screens for a grid less reserved rows at the top and bottom, the list of their questions, and the title card for given fields. The review run stages `specimens`. `accept.sh` draws each card screen and asks its tests' questions, then walks the pages of their own. Its title card is the shared one. It proves that a pass on a pseudo-terminal, at 80×25 and at a wide grid, asks every card test once and every page of its own once. It proves that each question's heading is on the screen the walk shows for it, and that the record holds one answer for each question.
 5. **The record across the change, and the pages the card took over.** The map pairs the 23 pages with their tests, and those pages leave `tools/vt/sections/`. ADR-1501 D2 gains a dated note, and `docs/vt-review.md` and the specimens' READMEs say what the walk shows. It proves that comparing alpha.14's committed pass with a pass of the new walk pairs each of the 23 pages with its test and reports a page that went from yes to no. It also proves that no page of its own duplicates a card test.
+
+### D5: the card in the test repository's terms
+
+> Added 2026-12-10 by the maintainer's decisions of 2026-12-09, which ADR-1503 D11 records.
+
+The test card joins vtium's one test repository of visual tests (ADR-1503 D11), and this record's words map to standard testing terms:
+
+| This record's word | Standard term |
+|---|---|
+| the test card's set of tests | fixtures and the test cases built on them |
+| a test's drawing, its article | its fixture, drawn bare |
+| a test with its heading, `look-for` and `wrong-looks-like` lines | a test case: its title and its acceptance criteria |
+| a screen of the card drawn for a grid, a page of the specimens | a run view |
+| a review question | the test case's verification steps |
+| y, n and u, and a comment | a test result of pass, fail or blocked, and the tester's notes |
+| a specimen golden | an image baseline |
+| a display profile, the GPU path and the CPU path | test configurations of the test matrix |
+| a page of its own that animates or changes the whole screen | an isolated test case |
+| a page of its own that drives vtium-config | a semi-automated test |
+
+A test case is 40 columns wide and up to 25 rows tall, where a block is 40×30 cells today. A run view lays out as many test cases side by side as the terminal's columns hold, so a small console shows one and an 80-column console shows two. Each test case keeps D2's roles.
+
+The VT review is the user acceptance testing of these test cases, and it keeps one question for each test case. Each test case traces to a requirement, a row of a requirement table or a numbered decision of an ADR. Today the card's 38 tests name no requirement, and 30 of the review's 40 pages name a record only in a comment. The consolidation that ADR-1503 D11 orders adds the link to each test case.
 
 ## Consequences
 

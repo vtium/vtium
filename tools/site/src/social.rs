@@ -3,15 +3,15 @@
 //!
 //! When someone shares a link to the site, a chat program or a social
 //! network reads these tags and shows the page's title, its description and
-//! a preview image. The image is the home page's hero, the capture of vtium
-//! drawing a shell session that `make showcase` makes. The theme override in
+//! a preview image. The image is the shell session in Why VTium,
+//! captured by `make showcase`. The theme override in
 //! `tools/site/theme/main.html` writes the tags from `zensical.toml`'s
 //! `[project.extra.social_image]`.
 //!
 //! [`site_faults`] checks a built site: the home page names an image by its
 //! full address under `site_url`, the image is in the built site, its width
 //! and height are the PNG's own, and its alt text is the hero's alt text in
-//! `docs/index.md`. Every other page names the same image, a title, and its
+//! `docs/why-vtium.md`. Every other page names the same image, a title, and its
 //! own address, and a site with no other page to check is a fault. The
 //! check needs a built site, so the test that runs it on `target/site` is
 //! ignored by default. `make site-social` runs it by its exact name and
@@ -19,8 +19,7 @@
 //! build.
 //!
 //! References:
-//! - ADR-1502 D6: the shell session is the front page's hero, the image the
-//!   home page shows and the social card reuses.
+//! - ADR-1530 D2: the social card reuses the shell session in Why VTium.
 
 use std::path::{Path, PathBuf};
 
@@ -96,9 +95,9 @@ fn get<'a>(tags: &'a [(String, String)], key: &str) -> Option<&'a str> {
     tags.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
 }
 
-/// Each fault of the home page's card, one sentence each. `home_md` is the
-/// text of `docs/index.md`, whose hero the card must show.
-fn home_faults(site_dir: &Path, site_url: &str, home_html: &str, home_md: &str) -> Vec<String> {
+/// Each fault of the home page's card, one sentence each. `why_md` is the
+/// text of `docs/why-vtium.md`, whose hero the card must show.
+fn home_faults(site_dir: &Path, site_url: &str, home_html: &str, why_md: &str) -> Vec<String> {
     let tags = meta_tags(home_html);
     let mut out = Vec::new();
     let Some(image) = get(&tags, "og:image") else {
@@ -135,16 +134,16 @@ fn home_faults(site_dir: &Path, site_url: &str, home_html: &str, home_md: &str) 
             }
         },
     }
-    // docs/index.md links the hero relative to itself, as the site does.
-    match image_alt(home_md, path) {
+    // docs/why-vtium.md links the hero relative to itself, as the site does.
+    match image_alt(why_md, path) {
         None => out.push(format!(
-            "docs/index.md shows no image {path}, so the card is not the home page's hero"
+            "docs/why-vtium.md shows no image {path} for the social card"
         )),
         Some(alt) => {
             for key in ["og:image:alt", "twitter:image:alt"] {
                 if get(&tags, key) != Some(alt.as_str()) {
                     out.push(format!(
-                        "the home page's {key} is not the hero's alt text in docs/index.md"
+                        "the home page's {key} is not the hero's alt text in docs/why-vtium.md"
                     ));
                 }
             }
@@ -209,11 +208,11 @@ fn built_pages(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) -> Res
 }
 
 /// Each fault of the social card across the built site in `site_dir`.
-fn site_faults(site_dir: &Path, site_url: &str, home_md: &str) -> Result<Vec<String>, String> {
+fn site_faults(site_dir: &Path, site_url: &str, why_md: &str) -> Result<Vec<String>, String> {
     let home_path = site_dir.join("index.html");
     let home = std::fs::read_to_string(&home_path)
         .map_err(|e| format!("{}: {e} (run make docs first)", home_path.display()))?;
-    let mut out = home_faults(site_dir, site_url, &home, home_md);
+    let mut out = home_faults(site_dir, site_url, &home, why_md);
     let Some(image) = get(&meta_tags(&home), "og:image").map(str::to_owned) else {
         return Ok(out);
     };
@@ -247,8 +246,8 @@ fn the_built_site_carries_the_social_card_on_every_page() {
     let text = std::fs::read_to_string(root().join("zensical.toml")).unwrap();
     let site_url = Site::parse(&text).unwrap().site_url.unwrap();
     let site_dir = root().join("target/site");
-    let home_md = std::fs::read_to_string(root().join("docs/index.md")).unwrap();
-    let found = site_faults(&site_dir, &site_url, &home_md).unwrap();
+    let why_md = std::fs::read_to_string(root().join("docs/why-vtium.md")).unwrap();
+    let found = site_faults(&site_dir, &site_url, &why_md).unwrap();
     assert!(found.is_empty(), "the social card:\n{}", found.join("\n"));
 }
 
@@ -294,8 +293,8 @@ fn card(url: &str, title: &str, width: u32, alt: &str) -> String {
     )
 }
 
-/// The home page's markdown, whose hero's alt text the theme escapes.
-const HOME_MD: &str = "# VTium\n\n![A shell & its prompt](showcase/hero.png)\n";
+/// The markdown for Why VTium, whose hero's alt text the theme escapes.
+const WHY_MD: &str = "# VTium\n\n![A shell & its prompt](showcase/hero.png)\n";
 const ALT: &str = "A shell &amp; its prompt";
 
 #[test]
@@ -306,7 +305,7 @@ fn a_site_whose_pages_carry_the_hero_has_no_faults() {
         &card(URL, "VTium", 3, alt),
         &card(&format!("{URL}keys/"), "Keys", 3, alt),
     );
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert!(found.is_empty(), "{found:?}");
 }
 
@@ -319,19 +318,19 @@ fn each_planted_fault_is_found() {
     let inner = card(&format!("{URL}keys/"), "Keys", 3, alt);
     let dir = fixture("none", "<title>VTium</title>", &inner);
     assert_eq!(
-        site_faults(&dir, URL, HOME_MD).unwrap(),
+        site_faults(&dir, URL, WHY_MD).unwrap(),
         ["the home page has no og:image"]
     );
 
     let dir = fixture("width", &card(URL, "VTium", 1200, alt), &inner);
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert!(
         found.len() == 1 && found[0].contains("og:image:width"),
         "{found:?}"
     );
 
     let dir = fixture("alt", &card(URL, "VTium", 3, "Some other picture"), &inner);
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().all(|f| f.contains("alt text")), "{found:?}");
 
@@ -340,7 +339,7 @@ fn each_planted_fault_is_found() {
         &format!(r#"og:url" content="{URL}"#),
     );
     let dir = fixture("url", &card(URL, "VTium", 3, alt), &home_url);
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert!(
         found.len() == 1 && found[0].starts_with("keys/index.html: og:url"),
         "{found:?}"
@@ -348,7 +347,7 @@ fn each_planted_fault_is_found() {
 
     let dir = fixture("missing", &card(URL, "VTium", 3, alt), &inner);
     std::fs::remove_file(dir.join("showcase/hero.png")).unwrap();
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert!(
         found.len() == 1 && found[0].contains("is not in the built site"),
         "{found:?}"
@@ -368,7 +367,7 @@ fn a_site_with_no_inner_page_to_check_is_a_fault() {
     let inner = dir.join("keys/index.html");
     let html = std::fs::read_to_string(&inner).unwrap();
     std::fs::write(&inner, html.replace(GENERATOR, "")).unwrap();
-    let found = site_faults(&dir, URL, HOME_MD).unwrap();
+    let found = site_faults(&dir, URL, WHY_MD).unwrap();
     assert!(
         found.len() == 1 && found[0].contains("no page besides the home page"),
         "{found:?}"

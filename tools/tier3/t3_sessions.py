@@ -11,7 +11,7 @@ leaves out is ENOSYS. Its pty master comes from the root process.
 The variant split-sessions runs the minspec machine's direct mode with
 vtium built with session-processes (t3.build_features), logs in on tty2,
 draws its screens and switches to tty3 and back as 2d-potato-min does,
-judged by its goldens. The switch starts vtium on tty3 too, so two
+judged by its baselines. The switch starts vtium on tty3 too, so two
 consoles, each with a root process and a session process, run on two VTs.
 Then its checks ask the agent (guest/t3-agent), which runs as root:
 
@@ -118,8 +118,9 @@ KILLS = QUICK_RESTARTS + 2
 # vtium's root process's journal lines (crates/vtium/src/broker/words.rs,
 # session_process_restarted and session_process_too_quick).
 RESTARTED = "the session process ended (Signal(9)), so vtium starts it again with a blank screen"
-TOO_QUICK = ("the session process ended within %d s of its start %d times running, so vtium "
-             "does not start it again" % (QUICK_MS // 1000, QUICK_RESTARTS + 1))
+TOO_QUICK = ("vtium does not start the session process again. The session process ended "
+             "within %d s of its start %d times in a row." % (QUICK_MS // 1000,
+                                                             QUICK_RESTARTS + 1))
 
 
 def parse_sessions(lines):

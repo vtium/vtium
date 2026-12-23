@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: text.bidi, ADR-1004 D2
 # category: scripts and emoji
 # vtium draws the world's scripts. Each line is the first sentence of the
 # Universal Declaration of Human Rights, beside the name of its language.

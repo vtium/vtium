@@ -342,8 +342,9 @@ pub struct Helper {
     /// test that moves its clock only once the helper's frames are in.
     #[cfg(test)]
     taken: u64,
-    /// How many times [`Helper::begin_again`] started the helper afresh,
-    /// for a test that counts the helper's restarts.
+    /// How many times [`Helper::begin_again`] started the helper again,
+    /// for a test that a trial on one head leaves another head's helper
+    /// running.
     #[cfg(test)]
     begun: u32,
     /// The pointer ask the helper has not answered whole, its frames so
@@ -504,6 +505,13 @@ impl Helper {
             .fold(0, |mask, (i, _)| mask | bit(i))
     }
 
+    /// The active fonts' request this helper sends first at each start,
+    /// for a test of which fonts a helper draws.
+    #[cfg(test)]
+    pub(crate) fn active(&self) -> Option<&[u8]> {
+        self.launcher.active()
+    }
+
     /// Tells the helper the active fonts of `launcher`, the console's
     /// launcher once the batch changed at a new login: the request goes to
     /// the running helper at once, and to each helper started after this
@@ -517,17 +525,6 @@ impl Helper {
         if let (Some(running), Some(active)) = (&self.running, &self.launcher.active) {
             let _ = running.requests.send(active.to_vec());
         }
-    }
-
-    /// The active fonts' request this helper sends first at each start.
-    pub(crate) fn active_request(&self) -> Option<&[u8]> {
-        self.launcher.active()
-    }
-
-    /// How many times the helper was started afresh, for a test.
-    #[cfg(test)]
-    pub(crate) fn begun(&self) -> u32 {
-        self.begun
     }
 
     /// Starts the frit's helper afresh under the active fonts of
@@ -848,6 +845,7 @@ impl Helper {
             return Err(NoCell {
                 why: words::FONT_HELPER_STARTING_AGAIN.to_owned(),
                 late: true,
+                missing_text: false,
                 from_frit: false,
             });
         }
@@ -943,6 +941,7 @@ impl Helper {
                     Err(NoCell {
                         why: words::FONT_HELPER_ENDED_STARTS.to_owned(),
                         late: true,
+                        missing_text: false,
                         from_frit: false,
                     })
                 }
@@ -963,6 +962,7 @@ impl Helper {
                     Err(NoCell {
                         why: words::helper_gave_answer_ms(wait.as_millis()),
                         late: true,
+                        missing_text: false,
                         from_frit: false,
                     })
                 }
@@ -1141,7 +1141,7 @@ impl Helper {
     #[cfg(test)]
     pub(crate) fn crashed_on(&mut self, i: usize, now: Instant) {
         assert!(self.use_chance().is_some(), "a chance is left");
-        self.blame(i, "was ended by signal 11", now);
+        self.blame(i, "ended on signal 11", now);
     }
 
     /// How many chances this boot has used, and the bits of the sources
@@ -1149,6 +1149,12 @@ impl Helper {
     #[cfg(test)]
     pub(crate) fn used(&self) -> (u32, u32) {
         (self.restarts(), self.left_out())
+    }
+
+    /// How many times [`Helper::begin_again`] started the helper again.
+    #[cfg(test)]
+    pub(crate) fn begun(&self) -> u32 {
+        self.begun
     }
 
     /// The heights of the cell queries the running helper has been asked

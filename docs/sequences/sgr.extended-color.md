@@ -30,6 +30,13 @@ vtium reads both the colon forms above and the semicolon forms that most program
 These tests check what vtium does with the sequences on this page.
 
 - `extended_colors_take_both_forms` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-color-colon-out-of-range.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-colon-out-of-range.bin)
+- [tools/conformance/corpus/cases/sgr-color-forms-bg.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-forms-bg.bin)
+- [tools/conformance/corpus/cases/sgr-color-forms-fg.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-forms-fg.bin)
+- [tools/conformance/corpus/cases/sgr-color-semicolon-subparams.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-color-semicolon-subparams.bin)
+- [tools/conformance/corpus/cases/sgr-extended-color.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-extended-color.bin)
+- [tools/conformance/corpus/cases/sgr-subparam-overflow.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-subparam-overflow.bin)
+- [tools/conformance/scenarios/view-ansi-print.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/view-ansi-print.scenario)
 
 ## Where to read more
 

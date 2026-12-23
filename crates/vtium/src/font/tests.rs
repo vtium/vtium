@@ -13,7 +13,9 @@ use super::named::one_source;
 use crate::helper::{FritText, OwnCell};
 use crate::layout::Zoom;
 use crate::scratch::Scratch;
+use vtium_font::Source;
 use vtium_font::Width;
+use vtium_font::sprite::Range;
 
 /// With nothing installed, no vtium.conf, no font sets, no font files
 /// and no font helper, vtium draws its terminal, the login prompt among
@@ -163,6 +165,30 @@ fn a_frits_glyph_source_is_its_policy_under_the_keys() {
             frit_policy(frit, face)
         ),
         own.with(Range::Braille, Source::Sprites)
+    );
+}
+
+#[test]
+fn none_treats_a_covered_range_as_missing_until_overridden() {
+    let policy_set = frit_policy("glyph-source-box=none\n", SpritePolicy::SPRITES);
+    let font = vtium_font::Font::new(
+        vtium_font::set::own::face(Cell {
+            width: 8,
+            height: 16,
+        })
+        .unwrap(),
+    )
+    .with_policy(policy_set);
+    assert!(!font.has_glyph('─'));
+    assert!(
+        font.drawn(&['─'], Width::Narrow, Default::default())
+            .unwrap()
+            .missing
+    );
+    assert!(font.has_glyph('█'));
+    assert_eq!(
+        policy(&config(&["--glyph-source-box=sprites"]), policy_set),
+        SpritePolicy::SPRITES
     );
 }
 
@@ -1594,7 +1620,7 @@ fn a_frit_is_read_only_when_the_ownership_check_trusts_it() {
     let read = Ok("source=kbd:x\n".to_owned());
     let refused = |name: &str, file: &Path, failed: &Path, mode: &str| {
         Err(format!(
-            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only its owner can change it.",
+            "vtium does not read the font set {name} from \"{file}\", because other users can change \"{failed}\" (mode {mode}). Run `chmod go-w {failed}` so that only the owner can change that path.",
             file = file.display(),
             failed = failed.display(),
         ))
@@ -1709,7 +1735,7 @@ fn a_frits_layers_go_in_place_under_the_frits_ownership_check() {
         notes,
         [
             format!(
-                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only its owner can change it. vtium draws the font set without that layer.",
+                "font set set: line 4: vtium does not read the layer theirs from {}, because other users can change {} (mode 664). Run `chmod go-w {}` so that only the owner can change that path. vtium draws the font set without that layer.",
                 quoted(&theirs),
                 quoted(&theirs),
                 theirs.display()
@@ -1845,10 +1871,7 @@ fn inactive() -> String {
     )
 }
 fn untrusted(dir: &Path) -> String {
-    format!(
-        "the folder {} fails the trust rule, because ",
-        dir.display()
-    )
+    format!("the folder {} fails the trust rule because ", dir.display())
 }
 
 /// A font file `fonts/sub/a.ttf` in a scratch folder `name`, the
@@ -2311,7 +2334,7 @@ fn a_font_path_through_a_symbolic_link_fails_the_fourth_check() {
     assert_eq!(
         why,
         format!(
-            "{}{} is a symbolic link, and vtium uses no resource reached through one.",
+            "{}{} is a symbolic link. vtium does not follow a symbolic link to a resource.",
             untrusted(&link),
             link.display()
         )
@@ -2516,7 +2539,7 @@ fn a_batch_past_the_error_bound_logs_the_count_of_the_rest() {
     assert_eq!(
         found.more,
         Some(format!(
-            "{}: vtium also ignores 2 more lines of this file. Only the first {} are listed.",
+            "{}: vtium also ignores 2 more lines of this file. Only the first {} of those lines show here.",
             file.display(),
             vtium_settings::ERRORS_MAX
         ))

@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty-placeholders, ADR-1100 D13
 # kit: kitty
 # look-for: Two kitty pictures drawn through Unicode placeholder cells. At row
 # look-for: 3, column 35, red, green, blue and yellow quarters in a white

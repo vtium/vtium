@@ -93,10 +93,10 @@ const ARABIC_CASES: [&str; 4] = [
 #[test]
 fn the_arabic_cases_draw_noto_sans_arabic_and_no_hex_box() {
     let have = vtium_tier2::fonts::check_scripts(&vtium_tier2::fonts::cache_dir()).is_ok();
-    let corpus = Corpus::open(&root().join(CONFORMANCE).join("vtium")).unwrap();
+    let corpus = Corpus::open(&root().join(CONFORMANCE).join("corpus")).unwrap();
     for name in ARABIC_CASES {
         let case = corpus.cases.iter().find(|c| c.name == name).unwrap();
-        let Drawn { shot, picture, .. } = shoot::case(&corpus, Group::Vtium, case, None);
+        let Drawn { shot, picture, .. } = shoot::case(&corpus, Group::Corpus, case, None);
         if !have {
             eprintln!("{name}: the scripts fonts are absent, so only the error is checked");
             let why = shot.error.unwrap_or_default();

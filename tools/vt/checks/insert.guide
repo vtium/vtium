@@ -13,7 +13,7 @@
 # alone. Those steps have no right or wrong answer, quote the manual, and
 # ask only for a note. Tier 1 checks those rules: the cases
 # edit-irm-wrap, line-size-irm-wide and line-size-irm-tall in
-# tools/conformance/vtium. The other steps are checks. The pair-mode step
+# tools/conformance/corpus. The other steps are checks. The pair-mode step
 # checks what a program written for the VT510 shows: it sends each edit to
 # both lines of the tall pair, so the tall letters stay whole.
 #

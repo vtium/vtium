@@ -1,3 +1,4 @@
+# covers: ADR-1401 D8
 # The DRM cards the guest has, for tier 3's display-unplug and
 # display-replug cases (t3_devices.py). The script waits until udev has
 # handled the events queued before it, so a card just pulled out or plugged

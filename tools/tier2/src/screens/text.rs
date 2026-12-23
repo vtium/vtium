@@ -52,25 +52,6 @@ pub(super) const WIDE_DECO: &[u8] = concat!(
 )
 .as_bytes();
 
-/// The `ascii` screen.
-pub(super) const ASCII: &[u8] = concat!(
-    "The quick brown fox jumps over the lazy dog.\r\n",
-    "THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG.\r\n",
-    "0123456789 !\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~\r\n",
-    "iiiiiiii llllllll WWWWWWWW mmmmmmmm\r\n",
-    "func main() { return 0; }  // 80x24 \r\n",
-)
-.as_bytes();
-
-/// The `bold` screen.
-const BOLD: &[u8] = concat!(
-    "regular \x1b[1mbold\x1b[0m regular\r\n",
-    "\x1b[1mThe quick brown fox jumps over\r\n",
-    "the lazy dog 0123456789 !@#$%^&*()\x1b[0m\r\n",
-    "\x1b[1;31mbold red\x1b[0m \x1b[1;32mbold green\x1b[0m \x1b[1;34mbold blue\x1b[0m\r\n",
-)
-.as_bytes();
-
 /// The `palette` screen.
 pub(super) const PALETTE: &[u8] = concat!(
     "\x1b[40m  \x1b[41m  \x1b[42m  \x1b[43m  \x1b[44m  \x1b[45m  \x1b[46m  \x1b[47m  \x1b[100m  \x1b[101m  \x1b[102m  \x1b[103m  \x1b[104m  \x1b[105m  \x1b[106m  \x1b[107m  \x1b[0m\r\n",
@@ -78,15 +59,6 @@ pub(super) const PALETTE: &[u8] = concat!(
     "\x1b[48;5;16m  \x1b[48;5;52m  \x1b[48;5;88m  \x1b[48;5;124m  \x1b[48;5;160m  \x1b[48;5;196m  \x1b[48;5;202m  \x1b[48;5;214m  \x1b[48;5;226m  \x1b[48;5;154m  \x1b[48;5;46m  \x1b[48;5;48m  \x1b[48;5;51m  \x1b[48;5;27m  \x1b[48;5;21m  \x1b[48;5;129m  \x1b[48;5;232m  \x1b[48;5;244m  \x1b[48;5;255m  \x1b[0m\r\n",
     "\x1b[48;2;255;0;0m  \x1b[48;2;223;32;0m  \x1b[48;2;191;64;0m  \x1b[48;2;159;96;0m  \x1b[48;2;127;128;0m  \x1b[48;2;95;160;0m  \x1b[48;2;63;192;0m  \x1b[48;2;31;224;0m  \x1b[48;2;0;255;0m  \x1b[0m\r\n",
 ).as_bytes();
-
-/// The `inverse` screen.
-pub(super) const INVERSE: &[u8] = concat!(
-    "normal \x1b[7minverse\x1b[0m normal\r\n",
-    "\x1b[7mWhole line inverted\x1b[0m\r\n",
-    "\x1b[31;42mred on green \x1b[7mswapped\x1b[0m\r\n",
-    "\x1b[1;7mbold inverse\x1b[0m\r\n",
-)
-.as_bytes();
 
 /// The `cjk` screen.
 pub(super) const CJK: &[u8] = concat!(
@@ -96,18 +68,6 @@ pub(super) const CJK: &[u8] = concat!(
     "ＡＢＣＤ０１２３ abcd 0123\r\n",
     "a日b本c語d\r\n",
     "\x1b[1m日本語 bold\x1b[0m \x1b[7m日本語 inverse\x1b[0m\r\n",
-)
-.as_bytes();
-
-/// The `box` screen.
-pub(super) const BOX: &[u8] = concat!(
-    "┌──────┬──────┐ ╔══════╦══════╗\r\n",
-    "│ cell │ cell │ ║ cell ║ cell ║\r\n",
-    "├──────┼──────┤ ╠══════╬══════╣\r\n",
-    "│      │      │ ║      ║      ║\r\n",
-    "└──────┴──────┘ ╚══════╩══════╝\r\n",
-    "░░▒▒▓▓██ ▀▄▌▐ ▁▂▃▄▅▆▇█ ▏▎▍▌▋▊▉█\r\n",
-    "╭─╮ ╰─╯ ┏━┓ ┗━┛ ┃ ╱╲╳\r\n",
 )
 .as_bytes();
 
@@ -386,28 +346,6 @@ pub(super) const TEXT_CASES: &[Case] = &[
     Case {
         screen: Screen {
             ..Screen::new(
-                "ascii-unifont",
-                "Printable ASCII in the regular face: a pangram in both cases, digits and punctuation, runs of narrow and wide letters, and a line of code. In unifont. Correct: every glyph whole and inside its own cell, with columns aligned down the screen.",
-                ASCII,
-                48,
-                10,
-            )
-        },
-    },
-    Case {
-        screen: Screen {
-            ..Screen::new(
-                "bold-unifont",
-                "Bold beside regular, a bold pangram over two lines, and bold in red, green and blue, in unifont. Correct: the bold text drawn as unifont's glyphs widened by a pixel, at the same cell width; the colored words in their colors.",
-                BOLD,
-                48,
-                10,
-            )
-        },
-    },
-    Case {
-        screen: Screen {
-            ..Screen::new(
                 "palette-unifont",
                 "The 16 ANSI background colors, the 16 foreground colors on letter pairs, a ramp through the 256-color palette, and a 24-bit gradient from red to green. In unifont. Correct: each block filled edge to edge in its own color, with no gaps between cells.",
                 PALETTE,
@@ -419,31 +357,9 @@ pub(super) const TEXT_CASES: &[Case] = &[
     Case {
         screen: Screen {
             ..Screen::new(
-                "inverse-unifont",
-                "Reverse video (SGR 7): one word, a whole line, red on green swapped, and bold with reverse. In unifont. Correct: foreground and background exchanged, so the swapped word is green on red.",
-                INVERSE,
-                48,
-                10,
-            )
-        },
-    },
-    Case {
-        screen: Screen {
-            ..Screen::new(
                 "cjk-unifont",
                 "Double-width Japanese, Chinese and Korean, full-width Latin, narrow letters between wide characters, and wide text in bold and in reverse. In unifont. Correct: each wide character takes two cells and the narrow letters between them keep their own columns.",
                 CJK,
-                48,
-                10,
-            )
-        },
-    },
-    Case {
-        screen: Screen {
-            ..Screen::new(
-                "box-unifont",
-                "Box drawing in light and double lines, shades and block elements, eighth blocks, and rounded, heavy and diagonal pieces. In unifont. Correct: lines join from cell to cell with no gaps, and blocks fill their cells.",
-                BOX,
                 48,
                 10,
             )

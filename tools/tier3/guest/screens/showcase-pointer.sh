@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: window.pointer-shape
 # category: input and pointer
 # hero: yes
 # A program changes the mouse pointer's shape with OSC 22, and vtium draws

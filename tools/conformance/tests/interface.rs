@@ -1,4 +1,4 @@
-//! The interface check: the copied interface, goldens and examples hold
+//! The interface check: the copied interface, baselines and examples hold
 //! for vtium-replay, and each kind of fault is caught on inputs written
 //! here.
 
@@ -46,19 +46,18 @@ fn faults(tally: &Tally) -> String {
 }
 
 #[test]
-fn the_interface_holds_for_vtium_replay_on_the_copied_corpus_and_vtiums_own_cases() {
+fn the_interface_holds_for_vtium_replay_on_tier_1s_case_list() {
     let texts = texts();
     let spec = spec(&texts);
     let corpus = Corpus::open(&Path::new(TOOL).join("corpus")).unwrap_or_else(|e| panic!("{e}"));
-    let own = Corpus::open(&Path::new(TOOL).join("vtium")).unwrap_or_else(|e| panic!("{e}"));
     let check = interface::check(
         &spec,
         &strs(&texts),
-        &[&corpus, &own],
+        &corpus,
         &vtium_conformance::describe(),
     );
     assert!(check.faults().is_empty(), "{}", check.faults().join("\n"));
-    assert!(check.goldens > 0, "no golden was read");
+    assert!(check.baselines > 0, "no baseline was read");
     assert!(check.examples.count > 0, "no example ran");
     assert_eq!(check.palettes.count, 9);
     assert!(check.refusals.count > 0 && check.controls.count > 0);

@@ -21,84 +21,88 @@
 //!   host names a font, and once the host says the font in use has no
 //!   name the query can report
 //!   ([`Terminal::clear_font_name`](crate::Terminal::clear_font_name)).
-//! - `OSC 50 ; trial:SIZE:NAME ST`, `OSC 50 ; keep:NAME ST` and
-//!   `OSC 50 ; back:NAME ST` are vtium-config's Try live. The first starts
-//!   a live trial of NAME at SIZE points, the second ends it and keeps the
-//!   font and the size, and the third ends it and puts back NAME at the
-//!   size before the trial. SIZE is empty for the size in use, or 1 to 4
-//!   digits, where 0 asks for the automatic size. NAME takes the rules of
-//!   a plain request. The host reads the trial from
-//!   [`Terminal::take_font_switch`](crate::Terminal::take_font_switch). No
-//!   set, family or absolute path starts with these words and a colon, so
-//!   a terminal that does not know them refuses them as a relative path.
-//! - `OSC 50 ; trial:? ST` asks whether a live trial runs. The reply is
-//!   `OSC 50 ; trial:SIZE:NAME ST` while one does, NAME the font tried
-//!   and SIZE the size in points the console draws at, 0 for the
-//!   automatic size and empty for a size in pixels, and `OSC 50 ; trial:
-//!   ST` while none does, each ended as the query was. The host says
-//!   which trial runs with
-//!   [`Terminal::set_font_trial`](crate::Terminal::set_font_trial). A
-//!   terminal that does not know the trial's forms ignores this query, so
-//!   vtium-config tells such a console from one that refused the font.
+//! - `OSC 50 ; trial:look:TEXT ST` asks for the trial of a look. TEXT is
+//!   base64 (RFC 4648, section 4) of vtium.conf text, UTF-8 of at most
+//!   [`LOOK_TRIAL_MAX`](crate::LOOK_TRIAL_MAX) bytes, that holds the look's
+//!   `[look NAME]` section, and after it the font set the look names
+//!   where that set exists only in the client's draft, which the terminal
+//!   passes on as it is. The host reads the look from
+//!   [`Terminal::take_look_trial`](crate::Terminal::take_look_trial), tries
+//!   it on its own display, with its own banner and countdown, and keeps it
+//!   only when a person at the machine says so. Text that is not base64,
+//!   is longer, or is not UTF-8 is ignored. The input call returns after
+//!   the request, as after a font request.
+//! - `OSC 50 ; trial:? ST` asks how the last trial of a look went. The
+//!   reply is `OSC 50 ; trial:OUTCOME:NAME ST`, ended as the query was,
+//!   once the host has said how a trial of a look went with
+//!   [`Terminal::set_trial_outcome`](crate::Terminal::set_trial_outcome).
+//!   NAME is the look, and OUTCOME is `running`, `kept`, `reverted` or
+//!   `timed-out`, or, for a request the host refused, `inactive` (the look
+//!   needs a resource that is not active), `invalid` (the text is no look
+//!   the host takes, and NAME may be empty) or `busy` (another trial
+//!   runs). The reply stays until the host says how the next trial goes.
+//!   Before the host says how a trial went, the query gets no reply, as in
+//!   a terminal that does not know the trial's forms.
+//! - Any other Pt that starts with `trial:`, and `keep:NAME` and
+//!   `back:NAME`, which an earlier vtium took for a trial of a font, is a
+//!   plain request's Pt. No set or family name holds `:`, so it names a
+//!   font only as a relative path, which the host refuses.
 //! - xterm's font menu, a Pt starting with `#`, is ignored: vtium has no
 //!   menu.
 //!
-//! Until the host turns font operations on, OSC 50 and its query are
-//! ignored, as xterm ignores them under `allowFontOps: false`.
+//! Until the host turns font operations on, a plain request and the
+//! query `?` are ignored, as xterm ignores them under
+//! `allowFontOps: false`. The trial of a look and `trial:?` are taken
+//! whether font operations are on or off. The setting keeps a program
+//! from switching the font unasked, and a trial lasts only once a person
+//! at the machine keeps it, so the setting stops no trial.
+//!
+//! References:
+//! - ADR-1200 D5: OSC 50's request and query, and `allow-font-ops`.
+//! - The UI spec's rules on every screen, rules 4 and 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, `trial:?` reads its outcome, and allow-font-ops stops no trial.
 
 use vtium_parse::StringEnd;
 
 use super::State;
 use super::reply::{Query, osc_end};
 
-/// A font set OSC 50 asked for, with the live trial the request starts or
-/// ends.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FontRequest {
-    /// The set's name, a family's or a font file's path, as a plain
-    /// request names it.
-    pub name: String,
-    /// What the request does to vtium-config's live trial, `None` for a
-    /// plain request.
-    pub trial: Option<FontTrial>,
-}
-
-/// What an OSC 50 request of vtium-config's Try live does to its trial.
+/// How the last trial of a look went, as `trial:?` reports it.
 ///
 /// References:
-/// - ADR-1201 D4, its note of 2026-11-28: the forms of the live trial's request.
+/// - The UI spec's rules on every screen, rule 5: vtium reports a trial's outcome, kept, reverted or timed out, until the next trial starts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FontTrial {
-    /// `trial:SIZE:NAME`: starts a trial of the font at `points`, `None`
-    /// for the size in use and `Some(0)` for the automatic size.
-    Start { points: Option<u32> },
-    /// `keep:NAME`: ends the trial, and the font and the size stay.
-    Keep,
-    /// `back:NAME`: ends the trial and puts back NAME at the size the
-    /// console drew before the trial.
-    Back,
+pub enum TrialOutcome {
+    /// The trial runs, and waits for a person's key.
+    Running,
+    /// A person pressed `k`, and the look stays.
+    Kept,
+    /// A person pressed another key, or the host went back for another
+    /// reason, such as the end of the session that asked.
+    Reverted,
+    /// The countdown ended with no key pressed, and the host went back.
+    TimedOut,
+    /// The host refused the trial: the look needs a resource that is not
+    /// active.
+    Inactive,
+    /// The host refused the trial: the text is no look it takes.
+    Invalid,
+    /// The host refused the trial: another trial runs.
+    Busy,
 }
 
-/// The most digits a trial's size has.
-const SIZE_DIGITS_MAX: usize = 4;
-
-/// The trial `pt` asks for and the font it names, or `None` where `pt` is
-/// no trial's request.
-fn trial(pt: &[u8]) -> Option<(FontTrial, &[u8])> {
-    if let Some(name) = pt.strip_prefix(b"keep:") {
-        return Some((FontTrial::Keep, name));
+impl TrialOutcome {
+    /// The outcome's word in `trial:?`'s reply.
+    pub fn word(self) -> &'static str {
+        match self {
+            TrialOutcome::Running => "running",
+            TrialOutcome::Kept => "kept",
+            TrialOutcome::Reverted => "reverted",
+            TrialOutcome::TimedOut => "timed-out",
+            TrialOutcome::Inactive => "inactive",
+            TrialOutcome::Invalid => "invalid",
+            TrialOutcome::Busy => "busy",
+        }
     }
-    if let Some(name) = pt.strip_prefix(b"back:") {
-        return Some((FontTrial::Back, name));
-    }
-    let rest = pt.strip_prefix(b"trial:")?;
-    let mut parts = rest.splitn(2, |&b| b == b':');
-    let (size, name) = (parts.next()?, parts.next()?);
-    if size.len() > SIZE_DIGITS_MAX || !size.iter().all(u8::is_ascii_digit) {
-        return None;
-    }
-    let points = core::str::from_utf8(size).ok().and_then(|s| s.parse().ok());
-    Some((FontTrial::Start { points }, name))
 }
 
 /// Whether `pt` names a font a request can take: a set, a family or a
@@ -192,6 +196,28 @@ pub(super) fn is_set_name(name: &[u8]) -> bool {
 impl State {
     /// OSC 50 from its `Pt`, the string past `50;`.
     pub(super) fn osc_font(&mut self, pt: &[u8], end: StringEnd) {
+        if pt == b"trial:?" {
+            // Silent until the host says how a trial of a look went, so a
+            // client tells a terminal that runs no such trial by its
+            // silence.
+            if let Some(outcome) = &self.host.trial_outcome {
+                let reply = format!("\x1b]50;trial:{outcome}{}", osc_end(end));
+                self.reply(Query::TrialOutcome, reply.as_bytes());
+            }
+            return;
+        }
+        if let Some(text) = pt.strip_prefix(b"trial:look:") {
+            let look = super::clipboard::decode(text, crate::LOOK_TRIAL_MAX)
+                .and_then(|bytes| String::from_utf8(bytes).ok());
+            if look.is_some() {
+                self.look_trial = look;
+                // The input call returns here, so the host takes the
+                // request before the next byte, and a `trial:?` that
+                // follows reads the trial it started.
+                self.pause = Some(super::InputStop::LookTrial);
+            }
+            return;
+        }
         if !self.host.font_ops {
             return;
         }
@@ -202,28 +228,11 @@ impl State {
                 osc_end(end)
             );
             self.reply(Query::Font, reply.as_bytes());
-        } else if pt == b"trial:?" {
-            let reply = format!(
-                "\x1b]50;trial:{}{}",
-                self.host.font_trial.as_deref().unwrap_or_default(),
-                osc_end(end)
-            );
-            self.reply(Query::FontTrial, reply.as_bytes());
-        } else {
-            let (trial, name) = match trial(pt) {
-                Some((trial, name)) => (Some(trial), name),
-                None => (None, pt),
-            };
-            if !is_font(name) {
-                return;
-            }
-            self.font_request = core::str::from_utf8(name).ok().map(|name| FontRequest {
-                name: name.to_owned(),
-                trial,
-            });
+        } else if is_font(pt) {
+            self.font_request = core::str::from_utf8(pt).ok().map(str::to_owned);
             // The input call returns here, so the host switches before
             // the next byte, and a query that follows names the new font.
-            self.pause = true;
+            self.pause = Some(super::InputStop::Font);
         }
     }
 }

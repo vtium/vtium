@@ -83,7 +83,7 @@ const NAME: Bound = bound! {
 const HEADS: Bound = bound! {
     name: "HEADS_MAX",
     value: 16,
-    what: "Heads vtium.conf declares, each a `[head NAME]` section",
+    what: "Heads vtium.conf declares, each a `[display-group NAME]` section",
     past: "Every section is dropped but for the `policy` lines, the first head past it named",
     cite: "vtium's own: a head a display, with room for a machine of many outputs",
 };
@@ -266,7 +266,7 @@ pub const TOKENS_MAX: usize = TOKENS.value as usize;
 /// with a warning.
 pub const CONSOLES_MAX: u32 = CONSOLES.value;
 
-/// Consoles a head gets at most when vtium.conf's `head-consoles-max`
+/// Consoles a head gets at most when vtium.conf's `display-group-consoles-max`
 /// is unset (ADR-1401 D10).
 pub const HEAD_CONSOLES_DEFAULT: u32 = 4;
 

@@ -206,7 +206,7 @@ pub(crate) mod tests {
         assert_eq!(
             logged(),
             [
-                "/dev/null is not a VT, so vtium cannot mark it to keep a login prompt off it (closed policy)"
+                "vtium cannot mark /dev/null to keep a login prompt away, because /dev/null is not a VT (closed policy)"
             ]
         );
         mark(&dir, Some(Path::new("/dev/null")), Policy::Open);

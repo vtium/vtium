@@ -14,8 +14,7 @@ use std::fmt;
 
 /// Why vtium treats a resource file as missing: its path is not plain,
 /// after "because" in a refusal.
-pub const CHECK_NOT_PLAIN: &str =
-    "its path is not an absolute path without `..`, which a resource needs.";
+pub const CHECK_NOT_PLAIN: &str = "the path of a resource must be absolute and must not hold `..`.";
 
 /// Why vtium treats a resource file as missing: no file is there.
 pub const CHECK_MISSING: &str = "no file exists at that path.";
@@ -25,7 +24,7 @@ pub const CHECK_MISSING: &str = "no file exists at that path.";
 pub fn check_link(f: &mut fmt::Formatter<'_>, at: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "{at} is a symbolic link, and vtium uses no resource reached through one."
+        "{at} is a symbolic link. vtium does not follow a symbolic link to a resource."
     )
 }
 
@@ -59,7 +58,7 @@ pub fn check_not_a_folder(f: &mut fmt::Formatter<'_>, at: impl fmt::Display) -> 
 pub fn check_swapped(f: &mut fmt::Formatter<'_>, at: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "{at} was swapped for another file or folder while vtium opened it."
+        "another file or folder took the place of {at} while vtium opened that path."
     )
 }
 
@@ -76,7 +75,10 @@ pub fn check_unreadable(
 /// Why vtium treats a resource file as missing: the batch,
 /// `batch_file`, does not list it.
 pub fn check_inactive(f: &mut fmt::Formatter<'_>, batch_file: impl fmt::Display) -> fmt::Result {
-    write!(f, "it is not active: {batch_file} does not list it.")
+    write!(
+        f,
+        "the file is not active: {batch_file} does not list the file."
+    )
 }
 
 /// A resource file `path` that vtium treats as missing, with the
@@ -88,7 +90,7 @@ pub fn refused(
 ) -> fmt::Result {
     write!(
         f,
-        "{path}: vtium treats this file as missing, because {check}"
+        "{path}: vtium treats this file as missing because {check}"
     )
 }
 
@@ -104,7 +106,7 @@ pub fn unsteady_unknown(f: &mut fmt::Formatter<'_>, path: impl fmt::Display) -> 
 /// The start of why a resource is unsteady: the mount point `point` it
 /// sits on, which one of the clauses below follows.
 pub fn sits_on(f: &mut fmt::Formatter<'_>, point: impl fmt::Display) -> fmt::Result {
-    write!(f, "it sits on {point}")
+    write!(f, "the file is on {point}")
 }
 
 /// After [`sits_on`]: the filesystem is a network one, of type `fstype`.
@@ -124,28 +126,26 @@ pub fn on_fuse(f: &mut fmt::Formatter<'_>, fstype: impl fmt::Display) -> fmt::Re
 }
 
 /// After [`sits_on`]: the mount point is an automount point.
-pub const ON_AUTOMOUNT: &str = ", an automount point, which the system mounts only on demand";
+pub const ON_AUTOMOUNT: &str =
+    ", an automount point, which the system mounts only when a program asks for it";
 
 /// After [`sits_on`]: the mount point is below the automount point
 /// `automount`.
 pub fn below_automount(f: &mut fmt::Formatter<'_>, automount: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        ", which is mounted below the automount point {automount}, so the system mounts it only on demand"
+        ", below the automount point {automount}, which the system mounts only when a program asks for it"
     )
 }
 
 /// After [`sits_on`]: the filesystem is on the removable disk `disk`.
 pub fn on_removable(f: &mut fmt::Formatter<'_>, disk: impl fmt::Display) -> fmt::Result {
-    write!(f, ", which is on the removable disk {disk}")
+    write!(f, ", on the removable disk {disk}")
 }
 
 /// After [`sits_on`]: the filesystem is on `disk`, a disk on a USB bus.
 pub fn on_usb(f: &mut fmt::Formatter<'_>, disk: impl fmt::Display) -> fmt::Result {
-    write!(
-        f,
-        ", which is on {disk}, a disk on a USB bus that can be unplugged"
-    )
+    write!(f, ", on {disk}, a USB disk that a person can unplug")
 }
 
 /// After [`sits_on`]: the filesystem is a loop device whose file
@@ -166,7 +166,7 @@ pub fn on_loop(
 pub fn on_unknown_disk(f: &mut fmt::Formatter<'_>, source: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        ", and vtium cannot read from sysfs whether {source} is on a removable disk"
+        ", and sysfs does not tell vtium whether {source} is on a removable disk"
     )
 }
 
@@ -182,7 +182,7 @@ pub fn palette_bad_color(
 ) -> fmt::Result {
     write!(
         f,
-        "The color {value} of {key} is not one vtium can read. A color is #rrggbb, rrggbb or an X11 color name such as DarkSlateGray."
+        "vtium cannot read the color {value} of {key}. A color is #rrggbb, rrggbb or an X11 color name, such as DarkSlateGray."
     )
 }
 
@@ -190,7 +190,7 @@ pub fn palette_bad_color(
 pub fn palette_bad_entry(f: &mut fmt::Formatter<'_>, value: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "The palette line {value} does not read N=COLOR. N is the number of a color from 0 to 255, in decimal, or in binary, octal or hexadecimal after 0b, 0o or 0x."
+        "The value {value} does not read N=COLOR. N is a color number from 0 to 255: decimal, or binary, octal or hexadecimal after 0b, 0o or 0x."
     )
 }
 
@@ -201,7 +201,7 @@ pub fn palette_past_last_color(
 ) -> fmt::Result {
     write!(
         f,
-        "The color number {index} is past 255, the last of the 256 colors."
+        "The color number {index} is larger than 255. The 256 colors have the numbers 0 to 255."
     )
 }
 
@@ -216,7 +216,7 @@ pub fn palette_too_large(
 ) -> fmt::Result {
     write!(
         f,
-        "The file is larger than {palette_file_max} bytes, the most a color scheme may hold."
+        "The file is larger than {palette_file_max} bytes. A color scheme holds at most {palette_file_max} bytes."
     )
 }
 
@@ -228,7 +228,7 @@ pub fn palette_shadows_custom(
 ) -> fmt::Result {
     write!(
         f,
-        "The file takes the name {custom}, which stands for the colors of vtium.conf's palette-* keys, so vtium never reads it. Give the file another name."
+        "vtium never reads this file. Its name, {custom}, stands for the colors that vtium.conf's keys palette-black to palette-background set. Give the file another name."
     )
 }
 
@@ -236,14 +236,14 @@ pub fn palette_shadows_custom(
 pub fn palette_shadows(f: &mut fmt::Formatter<'_>, name: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "The file takes the name of the built-in color scheme {name}, so vtium never reads it. Give the file another name."
+        "vtium never reads this file, because the built-in color scheme {name} has the same name. Give the file another name."
     )
 }
 
 /// The error on a color scheme file that the trust rule refuses,
 /// `check`.
 pub fn palette_refused(f: &mut fmt::Formatter<'_>, check: impl fmt::Display) -> fmt::Result {
-    write!(f, "vtium treats the file as missing, because {check}")
+    write!(f, "vtium treats the file as missing because {check}")
 }
 
 /// The error on a color scheme that is not active, with how to activate
@@ -251,7 +251,7 @@ pub fn palette_refused(f: &mut fmt::Formatter<'_>, check: impl fmt::Display) -> 
 pub fn palette_inactive(f: &mut fmt::Formatter<'_>, batch_file: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "The color scheme is not active, so vtium treats the file as missing. A color scheme is active while {batch_file} lists the file's path. To activate it, press Space on it in vtium-config's Looks tab, or run vtium-config activate with the file's path, then install the change."
+        "vtium treats the file as missing, because the color scheme is not active. A color scheme is active while {batch_file} lists the file's path. To activate the color scheme, select it on vtium-config's Looks tab and press [Space]. Or run vtium-config activate with the file's path. Then install the change."
     )
 }
 
@@ -293,17 +293,18 @@ pub fn unnamed_display(n: impl fmt::Display) -> String {
 /// Why vtium-config cannot replace the file at `path`: it is not a
 /// regular file.
 pub fn not_replaceable(path: impl fmt::Display) -> String {
-    format!("{path} is not a regular file, so it cannot be replaced")
+    format!("vtium-config cannot replace {path}, because the path is not a regular file")
 }
 
 /// Why vtium-config keeps no copy of the earlier file: it is not a
 /// regular file.
-pub const EARLIER_NOT_A_FILE: &str = "the earlier file is not a regular file, so it is not kept";
+pub const EARLIER_NOT_A_FILE: &str =
+    "vtium-config cannot back up the previous file because it is not a regular file";
 
 /// Why vtium-config cannot replace the file at `path`: `name` is not
 /// the name of a file in its folder.
 pub fn not_in_folder(path: impl fmt::Display, name: impl fmt::Debug) -> String {
-    format!("{path} cannot be replaced: {name:?} is not the name of a file in its folder")
+    format!("vtium-config cannot replace {path}: {name:?} is not the name of a file in the folder")
 }
 
 /// Why vtium-config cannot replace a file: its path has no file name.
@@ -315,6 +316,6 @@ pub const NO_FILE_NAME: &str = "the path has no file name";
 /// filters.
 pub fn no_filters_build(head: impl fmt::Display, vtlook: impl fmt::Display) -> String {
     format!(
-        "This build of vtium has no frame filters, so head {head} draws the built-in vtlook instead of vtlook {vtlook}."
+        "Display group {head} draws the built-in vtlook instead of vtlook {vtlook}. This build of vtium has no frame filters."
     )
 }

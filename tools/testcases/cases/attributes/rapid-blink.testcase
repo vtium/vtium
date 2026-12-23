@@ -1,0 +1,19 @@
+# Rapid blink, SGR 6, beside blinking text, SGR 5. vtium shows SGR 6 for
+# 200 ms and hides it for 200 ms, 150 blinks a minute, the slowest rate
+# ECMA-48 gives SGR 6; a cell with both blinks at SGR 6's rate. SGR 25
+# ends both.
+title: Rapid blink, SGR 6, beside SGR 5
+covers: sgr.rapid-blink, sgr.blink.style
+expected: Each "rapid:" run blinks faster than the "blink:" run, about two and a half times a second, in the blink style vtium runs with; after 25 the text is steady, and steady text stays still.
+fail: A rapid run blinking at the slow rate or not at all, one that stays gone, or steady text that flickers.
+isolated: Its text blinks, so it runs alone.
+size: 40x8
+fixture:
+1 \e[90m5       \e[m\e[5mblink: the slow rate\e[m steady
+2 \e[90m6       \e[m\e[6mrapid: the fast rate\e[m steady
+3 \e[90m6;31    \e[m\e[6;31mrapid: red text\e[m steady
+4 \e[90m6;33;44 \e[m\e[6;33;44mrapid: yellow on blue\e[m steady
+5 \e[90m6;4     \e[m\e[6;4mrapid: underlined\e[m steady
+6 \e[90m5;6     \e[m\e[5;6mrapid: both 5 and 6\e[m steady
+7 \e[90m6, 25   \e[m\e[6mrapid: here\e[25m, steady now
+8 \e[90mno SGR  \e[mblink: none, a reference

@@ -13,7 +13,7 @@ use std::fmt;
 
 /// A refused message whose size, `n` bytes, is not the size of its kind.
 pub fn wrong_size(f: &mut fmt::Formatter<'_>, n: impl fmt::Display) -> fmt::Result {
-    write!(f, "it has {n} bytes, not the size of its kind")
+    write!(f, "invalid message size ({n} bytes) for this message type")
 }
 
 /// A refused message that the socket cut short.
@@ -47,7 +47,7 @@ pub const UNSEALED: &str = "the memory file lacks its seals";
 pub fn wrong_file_size(f: &mut fmt::Formatter<'_>, n: impl fmt::Display) -> fmt::Result {
     write!(
         f,
-        "the memory file holds {n} bytes, not the bytes its message names"
+        "the memory file size ({n} bytes) does not match the size specified in the message"
     )
 }
 
@@ -83,7 +83,7 @@ pub const SPAN_TOO_LONG: &str = "the span is too long";
 
 /// A screen file's writer's error when a frame has more moves of rows
 /// than the table holds.
-pub const TOO_MANY_MOVES: &str = "the frame has more moves of rows than the table holds";
+pub const TOO_MANY_MOVES: &str = "the frame contains more row moves than the table can store";
 
 /// The field "picture budget" of a message, a row or a memory file, which
 /// the log line of a refused one names.
@@ -249,13 +249,13 @@ pub const TEXT_KIND: &str = "text kind";
 /// line of a refused one names.
 pub const COPY_ID: &str = "copy id";
 
-/// The field "font trial" of a message, a row or a memory file, which the
-/// log line of a refused one names.
-pub const FONT_TRIAL: &str = "font trial";
+/// The field "trial outcome" of a message, a row or a memory file, which
+/// the log line of a refused one names.
+pub const TRIAL_OUTCOME: &str = "trial outcome";
 
-/// The field "trial size" of a message, a row or a memory file, which the
-/// log line of a refused one names.
-pub const TRIAL_SIZE: &str = "trial size";
+/// The field "look name bytes" of a message, a row or a memory file,
+/// which the log line of a refused one names.
+pub const LOOK_NAME_BYTES: &str = "look name bytes";
 
 /// The field "copy target" of a message, a row or a memory file, which the
 /// log line of a refused one names.

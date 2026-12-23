@@ -1,3 +1,4 @@
+# covers: ADR-1401 D8
 # The keyboards the guest has, for tier 3's keyboard-hotplug case
 # (t3_devices.py): each by-path name and its event node on the event port as
 # T3-KBD NAME NODE, once udev has handled the events queued before, so a

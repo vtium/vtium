@@ -1,0 +1,58 @@
+size 40x15
+cursor 28,14
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 600
+frame-cursor 28,14 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |2 Latin      ä̧́ ŏ̤̃ ệ̀ ǘ̈ x̴̵̶|
+cells 0 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |2 Armenian   Բարեւ աշխարհ|
+cells 1 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 2 |2 Hebrew     שָׁלוֹם עוֹלָם|
+cells 2 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 3 |2 Arabic     مرحبا بالعالم|
+cells 3 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 4 |3 Polytonic  ἀρχὴ ᾅδης ῥῆμα|
+cells 4 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 5 |3 Devanagari नमस्ते दुनिया|
+cells 5 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 15-15 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 16-16 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 21-21 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 5 22-22 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 6 |3 Tamil      வணக்கம் உலகம்|
+cells 6 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 7 |3 Thai       สวัสดีชาวโลก|
+cells 7 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 8 |3 Georgian   გამარჯობა|
+cells 8 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 9 |3 Ethiopic   ሰላም ለዓለም|
+cells 9 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 10 |3 Jamo       ᄒᆞᆫ ᄀᆞᆯ ᄋᆞᆫ|
+cells 10 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 10 13-13 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 10 14-14 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 10 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 10 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 10 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 10 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 11 |4 CJK Ext B  𠀀 𠀋 𡈽 𠀃 𠜎|
+cells 11 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 11 13-13 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 14-14 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 16-16 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 17-17 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 19-19 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 20-20 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 22-22 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 23-23 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 25-25 w=2 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+cells 11 26-26 w=0 fg=#e5e5e5 bg=#000000 ul=#e5e5e5
+row 12 |4 Math       𝐀𝐁𝐂 𝑥𝑦𝑧 𝔄𝔅 𝕏𝕐 𝟘𝟙𝟚|
+cells 12 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 13 |4 Gothic     𐌲𐌿𐍄𐌹𐍃𐌺|
+cells 13 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 14 |4 Legacy     🯰🯱🯲🯳🯴🯵🯶🯷🯸🯹 🯀🯁🯂🯃|
+cells 14 0-12 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f

@@ -116,6 +116,9 @@ impl Range {
     /// draw as a sprite.
     pub fn of(c: char) -> Option<Range> {
         let cp = u32::from(c);
+        if cp < 0x2500 {
+            return None;
+        }
         Range::ALL.into_iter().find(|r| {
             r.spans()
                 .iter()

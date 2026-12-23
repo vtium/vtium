@@ -589,6 +589,37 @@ impl Pty {
     }
 }
 
+/// Give the child the calling thread's current signal mask, even if the
+/// parent blocks more signals before it spawns the child.
+///
+/// References:
+/// - ADR-1401 D12: a terminal interrupt reaches the installer while
+///   the caller waits for its result.
+#[expect(unsafe_code, reason = "restoring a signal mask between fork and exec")]
+pub fn inherit_signal_mask(command: &mut Command) -> io::Result<()> {
+    // SAFETY: sigset_t holds integer words. Linux only writes the
+    // kernel-sized part of libc's larger buffer.
+    let mut mask = unsafe { std::mem::zeroed::<libc::sigset_t>() };
+    // SAFETY: a null input reads the calling thread's mask into mask.
+    let code = unsafe { libc::pthread_sigmask(libc::SIG_BLOCK, std::ptr::null(), &mut mask) };
+    if code != 0 {
+        return Err(io::Error::from_raw_os_error(code));
+    }
+    // SAFETY: pthread_sigmask is async-signal-safe and respects libc's
+    // reserved signals. The child uses a copy of the mask and constructs
+    // any error from its raw code without allocating.
+    unsafe {
+        command.pre_exec(move || {
+            let code = libc::pthread_sigmask(libc::SIG_SETMASK, &mask, std::ptr::null_mut());
+            if code != 0 {
+                return Err(io::Error::from_raw_os_error(code));
+            }
+            Ok(())
+        });
+    }
+    Ok(())
+}
+
 /// Sets every signal's disposition to its default and empties the mask,
 /// as a child starts in [`Pty::spawn`] and the suspend shell
 /// ([`crate::power`]). The dispositions go first, so a signal that arrives

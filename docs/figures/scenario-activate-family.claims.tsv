@@ -4,7 +4,7 @@ element	file	symbol
 the tree: Bitmap or Outline, the class, the family, its styles	crates/vtium-config-tab-fonts/src/act.rs	space_on
 a family's row: its mark, its styles and how many files	crates/vtium-config-tab-fonts/src/words.rs	family_aside
 ○ not active, ● active	crates/vtium-config-tab-fonts/src/words.rs	family_mark
-the detail says [Space] activates its 2 fonts	crates/vtium-config-tab-fonts/src/words.rs	family_hint
+the detail says [Space] Activate 2 fonts	crates/vtium-config-tab-fonts/src/words.rs	family_hint
 transition [Space] on a family or one style	docs/architecture/platform/ADR-1403-keys.tsv	space.view.fonts
 [Space] on a family activates each of its files that passes the trust rule, and leaves the rest	crates/vtium-config-tab-fonts/src/act.rs	family
 Undo names the change Activate JetBrains Mono (2 fonts)	crates/vtium-config-tab-fonts/src/words.rs	activate_family_step

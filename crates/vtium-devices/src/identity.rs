@@ -208,7 +208,7 @@ mod tests {
         let number = edid("BBB".into(), 2, &Serial::Number(0x1234));
         let none = edid("CCC".into(), 3, &Serial::None);
         let config = parse(
-            "version = 1\n[head a]\n[head b]\n[head c]\n[rules]\ndisplay edid:AAA:0x0001:LARGE00001 -> a\ndisplay edid:BBB:0x0002:0x00001234 -> b\ndisplay * -> c\n",
+            "version = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[rules]\ndisplay edid:AAA:0x0001:LARGE00001 -> a\ndisplay edid:BBB:0x0002:0x00001234 -> b\ndisplay * -> c\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -246,28 +246,28 @@ mod tests {
         // Neither part: the EDID is missing and udev gave the card no path.
         assert_eq!(
             reason(None, None, true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and udev gave its card no path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and udev gave the graphics card no path (ID_PATH)."
         );
         // No udev daemon runs at all.
         assert_eq!(
             reason(None, None, false),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and no udev daemon runs to give its card a path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and no udev daemon runs to give the graphics card a path (ID_PATH)."
         );
         // An EDID without a serial number, and no card path.
         assert_eq!(
             reason(no_serial(), None, true),
-            "vtium cannot write a rule that names this display, because its monitor's EDID carries no serial number, and udev gave its card no path (ID_PATH)."
+            "vtium cannot write a rule that names this display, because the display's EDID contains no serial number, and udev gave the graphics card no path (ID_PATH)."
         );
         // The opposite: no EDID, and a card path a rule could hold, so only
         // the EDID is named.
         assert_eq!(
             reason(None, card, true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID."
+            "vtium cannot write a rule that names this display, because the display reports no EDID."
         );
         // A serial with a space, which rule_for refuses, and a card path.
         assert_eq!(
             reason(spaced(), card, true),
-            "vtium cannot write a rule that names this display, because its monitor's EDID names a maker or serial number that a rule cannot hold."
+            "vtium cannot write a rule that names this display, because the display's EDID names a maker or serial number that a rule cannot hold."
         );
         // A maker id outside A to Z, which the rule reader refuses, and a
         // card path.
@@ -293,7 +293,7 @@ mod tests {
         // A card path a rule cannot hold.
         assert_eq!(
             reason(None, Some("pci 0000"), true),
-            "vtium cannot write a rule that names this display, because its monitor reports no EDID, and its card's path or its connector's name has a character that a rule cannot hold."
+            "vtium cannot write a rule that names this display, because the display reports no EDID, and the graphics card's path or the connector's name holds a character that a rule cannot hold."
         );
         // Each reason agrees with rule_for: with a writable card the line is
         // written, so no reason is asked for.
@@ -323,7 +323,7 @@ mod tests {
         assert!(id.lit_at_start && id.on_boot_card);
         assert_eq!((id.card_order, id.order), (1, 4));
         let config = parse(
-            "version = 1\n[head desk]\n[rules]\ndisplay connector:pci-0000:03:*/DP-* -> desk\n",
+            "version = 1\n[display-group desk]\n[rules]\ndisplay connector:pci-0000:03:*/DP-* -> desk\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -346,7 +346,7 @@ mod tests {
             lit_at_start: false,
         };
         let config = parse(
-            "version = 1\n[head desk]\n[head side]\n[rules]\ndisplay connector-path:mst:213-1 -> desk\ndisplay connector-path:mst:213-2 -> side\n",
+            "version = 1\n[display-group desk]\n[display-group side]\n[rules]\ndisplay connector-path:mst:213-1 -> desk\ndisplay connector-path:mst:213-2 -> side\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -394,7 +394,7 @@ mod tests {
         assert!(!id.classes.has(Class::Mouse));
         assert!(!id.counts_as_keyboard(), "VTIUM_ROLE=numpad");
         let config = parse(
-            "version = 1\n[head a]\n[head b]\n[head c]\n[head d]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\ninput * -> d\n",
+            "version = 1\n[display-group a]\n[display-group b]\n[display-group c]\n[display-group d]\n[rules]\ninput path:pci-0000:15:00.0-usb-0:3.4.1 serial:aaaa:0002:NUMPAD0001 -> a\ninput * -> d\n",
         )
         .map(|p| p.config)
         .unwrap_or_default();
@@ -407,7 +407,7 @@ mod tests {
             "class:key",
         ] {
             let config = parse(&format!(
-                "version = 1\n[head a]\n[rules]\ninput {rule} -> a\n"
+                "version = 1\n[display-group a]\n[rules]\ninput {rule} -> a\n"
             ))
             .map(|p| p.config)
             .unwrap_or_default();

@@ -26,7 +26,7 @@
 <text x="44" y="258" font-size="12" xml:space="preserve" fill="#3e4c59">Regular  JetBrainsMono-Regular.ttf  ○ not active</text>
 <text x="44" y="274" font-size="12" xml:space="preserve" fill="#3e4c59">Bold     JetBrainsMono-Bold.ttf     ○ not active</text>
 <text x="44" y="290" font-size="12" fill="#1f2933">and its detail says</text>
-<text x="44" y="306" font-size="12" fill="#3e4c59">"[Space] activates its 2 fonts".</text>
+<text x="44" y="306" font-size="12" fill="#3e4c59">"[Space] Activate 2 fonts".</text>
 <rect x="32" y="340" width="416" height="112" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="44" y="360" font-size="13" fill="#2f6fb0">[Space] on the family</text>
 <text x="44" y="376" font-size="12" fill="#1f2933">Every file of the family that passes the trust</text>
@@ -41,8 +41,8 @@
 <text x="32" y="568" font-size="12" fill="#1f2933">Until Save, the activations wait beside your draft,</text>
 <text x="32" y="584" font-size="12" fill="#1f2933">in ~/.config/vtium/drafts/NAME.batch.</text>
 <text x="32" y="600" font-size="12" fill="#1f2933">[Space] on Outline or Monospace activates nothing:</text>
-<text x="32" y="616" font-size="12" fill="#3e4c59">"[Space] activates a family or one style, not a</text>
-<text x="32" y="632" font-size="12" fill="#3e4c59">whole group. Open it first."</text>
+<text x="32" y="616" font-size="12" fill="#3e4c59">"[Space] activates a family or a style, not a</text>
+<text x="32" y="632" font-size="12" fill="#3e4c59">whole group. Open the group first."</text>
 <!-- root's files -->
 <rect x="496" y="56" width="432" height="64" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
 <text x="508" y="76" font-size="13" fill="#1f2933">/etc/vtium/batch.conf</text>
@@ -55,7 +55,7 @@
 <text x="496" y="214" font-size="12" fill="#1f2933">that fail it are left as they are.</text>
 <text x="496" y="242" font-size="12" fill="#1f2933">[Space] on a family that is wholly active takes its</text>
 <text x="496" y="258" font-size="12" fill="#1f2933">files out the same way, as its detail says:</text>
-<text x="496" y="274" font-size="12" fill="#3e4c59">"[Space] deactivates its 2 fonts".</text>
+<text x="496" y="274" font-size="12" fill="#3e4c59">"[Space] Deactivate 2 fonts".</text>
 <line x1="56" y1="184" x2="56" y2="204" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <line x1="56" y1="318" x2="56" y2="338" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <line x1="56" y1="452" x2="56" y2="472" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>

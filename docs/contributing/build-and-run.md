@@ -51,7 +51,7 @@ A run takes the VT that `make vt-install` set up, when there is one. Otherwise i
 
 ## Run the console in tier 3's virtual machine
 
-Tier 3 installs vtium in a pinned Arch Linux guest under QEMU/KVM and starts it on a VT, as a real system would. It then compares screen captures with their goldens, the saved results a test expects. It needs no root and no free VT, so it shows the console starting without giving up a VT of your own. The host needs `qemu-system-x86_64` with `/dev/kvm`, `qemu-img`, `xorriso`, `gpg`, `curl`, `tic`, `git` and Python 3.12 or later.
+Tier 3 installs vtium in a pinned Arch Linux guest under QEMU/KVM and starts it on a VT, as a real system would. It then compares screen captures with their baselines, the saved results a test expects. It needs no root and no free VT, so it shows the console starting without giving up a VT of your own. The host needs `qemu-system-x86_64` with `/dev/kvm`, `qemu-img`, `xorriso`, `gpg`, `curl`, `tic`, `git` and Python 3.12 or later.
 
 The install tree carries font files that two targets stage first, once. `make font-files` fetches Terminus and Unifont, and `make cullet-mono` builds the font Cullet Mono, which needs FontForge and Python. Both need the network the first time.
 
@@ -62,6 +62,8 @@ make tier3 VARIANTS="2d-1280x800"
 ```
 
 `make tier3-minimal` runs the smallest machine, with 1 vCPU and 512 MB, and takes a few minutes. `make tier3` runs the five default variants, and `VARIANTS` names others. The first run fetches and prepares the guest image. The report lands in `target/tier3/report.json`, and each variant's captures in `target/tier3/run/<variant>/`. See [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md) for every variant.
+
+To test vtium-config on VT 5 in the guest, use `make tier3 CASE=looks/` for all Looks cases or `make tier3 CASE=looks/try-a-size-of-a-look-on-the-console` for the size trial. The name matches the start of a path under [the acceptance cases](https://github.com/vtium/vtium/tree/main/crates/vtium-config/tests/acceptance), without the `.case` suffix.
 
 ## Install a branch on a test machine
 

@@ -3,7 +3,7 @@
 by tier 3's variant showcase-1920x1080 for the documentation (ADR-1502 D6).
 
 The variant's cases carry the status `capture`: they pass and judge
-nothing, and no golden judges them. This module holds what the variant needs
+nothing, and no baseline judges them. This module holds what the variant needs
 beyond the harness:
 
 - the fonts, each pinned by its URL and SHA-256 and fetched into a cache
@@ -15,13 +15,18 @@ beyond the harness:
   the gallery tool, which t3_showcase_gallery.py puts on the disc;
 - vtium's named palettes, read from vtium-term's table for the color scene
   (`palettes`);
+- the run views: a scene that shows test cases of vtium's test repository
+  names them and its grid on a line `run_view GRID ID...` (`run_views`),
+  and the specimens tool lays them out side by side and writes their
+  bytes, which the disc carries in run-views/ (`specimens_run_view`); the
+  scene's requirements are its test cases' (`run_view_links`);
 - the scenes, which it finds by the category and hero lines in their
   headers (`scenes`), and the figures of behaviours in docs/figures/
   (`figures`), with the check of both sets of header lines
   (`header_faults`);
 - the pages: each scene's capture copied into docs/showcase/, the fonts
   scene's four captures cropped to their bands and stacked, the two
-  small-machine goldens copied beside them, the grid of nine panes cut
+  small-machine baselines copied beside them, the grid of nine panes cut
   out of nine screens (`grid`), the showcase page with each category's
   hero, and a page for each category with its scenes and figures, with
   the source of each font and each photograph (`compose`).
@@ -202,13 +207,40 @@ BUILTIN = {"name": "GNU Unifont", "version": "17.0.03, built into vtium",
 
 
 def pinned(file):
-    """The font of FONTS whose file is `file`. Tier 3's text font set takes
-    its CJK font from here (t3_scenario.TEXT_FONTS), so one font that both
-    draw with is pinned once."""
+    """The font of FONTS whose file is `file`."""
     for font in FONTS:
         if font.file == file:
             return font
     raise ValueError("t3_showcase.FONTS pins no font %s" % file)
+
+
+def tier2_pinned(file, rs=TIER2_FONTS):
+    """The font `file` as tools/tier2/src/fonts.rs (`rs`) pins it, its
+    `Pinned` block naming its file, its SHA-256 and where it comes from: a
+    URL (`Origin::Url`), or a member of an archive (`Origin::Member`) whose
+    `Archive` block in the same source names the archive's URL and
+    SHA-256. Tier 3's text font set takes its fonts from here
+    (t3_scenario.TEXT_FONTS), so tier 2 and tier 3 draw the same files."""
+    with open(rs) as f:
+        text = f.read()
+    for block in re.findall(r"Pinned \{(.*?)\}", text, re.S):
+        fields = dict(re.findall(r'(\w+): "([^"]*)"', block))
+        if fields.get("file") != file:
+            continue
+        url = re.search(r'Origin::Url\(\s*"([^"]*)"', block)
+        if url:
+            return Font(file, None, None, "tier 3's text font set",
+                        "pinned by tools/tier2/src/fonts.rs", url.group(1), fields["sha256"], file)
+        member = re.search(r'Origin::Member\(\s*&(\w+),\s*"([^"]*)"', block)
+        if member:
+            archive = re.search(r"const %s: Archive = Archive \{(.*?)\}" % member.group(1),
+                                text, re.S)
+            if archive:
+                a = dict(re.findall(r'(\w+): "([^"]*)"', archive.group(1)))
+                return Font(file, None, None, "tier 3's text font set",
+                            "pinned by tools/tier2/src/fonts.rs", a["url"], a["sha256"], file,
+                            fields["sha256"], member=member.group(2))
+    raise ValueError("%s pins no font %s by a URL or an archive" % (rel(rs), file))
 
 
 def sha256_file(path):
@@ -233,11 +265,14 @@ def fault(directory, font):
 
 def extract(font, download):
     """The bytes of `font`'s file in the archive `download`: a zip archive,
-    or a pacman package (a tar archive compressed with zstd, which the
-    zstd program decompresses)."""
+    a tar archive compressed with bzip2, or a pacman package (a tar archive
+    compressed with zstd, which the zstd program decompresses)."""
     if download.endswith(".zip"):
         with zipfile.ZipFile(download) as z:
             return z.read(font.member)
+    if download.endswith(".tar.bz2"):
+        with tarfile.open(download, "r:bz2") as t:
+            return t.extractfile(font.member).read()
     if download.endswith(".tar.zst"):
         tar = subprocess.run(["zstd", "-dc", download], check=True,
                              capture_output=True).stdout
@@ -537,7 +572,7 @@ def header_faults(screens=SCREENS_DIR, figure_dir=FIGURES):
             if scene.hero:
                 named.append(scene.script)
     if SMALL_MACHINES in heroes:
-        # the small machines' hero is a golden, which carries no header
+        # the small machines' hero is a baseline, which carries no header
         heroes[SMALL_MACHINES].append(SMALL_HERO)
     for category, named in heroes.items():
         if not named:
@@ -566,19 +601,19 @@ def header_faults(screens=SCREENS_DIR, figure_dir=FIGURES):
 # for each screen of every scene, in that order.
 SCENES = scenes()
 SCREENS = [case for scene in SCENES for case in scene.cases]
-# The two small-machine goldens of the category small machines, copied into
+# The two small-machine baselines of the category small machines, copied into
 # docs/showcase/small/ so the README and the site share one copy: each its
-# golden, the copy's name, its alt text and its caption. They are tier 3
-# goldens, not scenes of the variant, so they carry no header lines. The
+# baseline, the copy's name, its alt text and its caption. They are tier 3
+# baselines, not scenes of the variant, so they carry no header lines. The
 # category's hero is the 320x240 screen, the smallest display vtium
 # supports (SMALL_HERO), so each caption stands on its own: the page shows
 # either one without the other.
 SMALL_INTRO = ("The same console runs on a machine with 512 MB of memory and no GPU. These "
-               "screens come from vtium's smallest build, minspec. They are tier 3 goldens: "
+               "screens come from vtium's smallest build, minspec. They are tier 3 baselines: "
                "saved screens that vtium's tests in a virtual machine compare its output "
                "against.")
 SMALL = [
-    ("tools/tier3/goldens/2d-640x480-psf16/sgr.png", "small/sgr.png",
+    ("tools/tier3/baselines/2d-640x480-psf16/sgr.png", "small/sgr.png",
      "vtium on a 640×480 display: the labels fg30 to fg97 in their own colors and bg40 to "
      "bg107 on their own backgrounds, each set wrapped over two rows, with fg30 and bg40 "
      "drawn black on black; the words bold, underline, reverse, bold-underline-red, faint "
@@ -589,7 +624,7 @@ SMALL = [
      "Unifont's glyphs, and the grid is 80 by 30 cells. The font has no italic face, so "
      "vtium slants the word `italic` itself. It moves the upper rows of each letter to the "
      "right in steps of one pixel, and the lowest rows stay where they are."),
-    ("tools/tier3/goldens/2d-320x240-psf8/small-console.png", "small/small-console.png",
+    ("tools/tier3/baselines/2d-320x240-psf8/small-console.png", "small/small-console.png",
      "vtium on a 320×240 display: a ruler of 40 columns, a colored directory listing, the 16 "
      "background colors, six color names, bold, faint, underlined, reversed and struck "
      "words, a box of sprite lines around cpu, mem and load figures, a line of Latin-1, "
@@ -742,17 +777,97 @@ def palettes(path=PALETTE_RS):
     return out
 
 
-def disc_screens(screens):
+# The run views: a scene of test cases calls `run_view GRID ID...`
+# (screens/showcase.inc) on a line of its own, GRID written COLSxROWS, and
+# the IDs the test cases of vtium's test repository, tools/testcases/.
+RUN_VIEW = re.compile(r"^run_view (\d+)x(\d+)((?: \S+)+)$", re.M)
+TESTCASES = os.path.join(ROOT, "tools", "testcases", "cases")
+
+
+def run_views(screens=SCREENS_DIR):
+    """{scene: (cols, rows, [id])} for each scene in `screens` that draws a
+    run view, from its `run_view` line. The scene names the test cases and
+    the grid; nothing here lists them.
+
+    References:
+    - ADR-1503 D11: a run view holds as many test cases side by side as the
+      terminal's columns hold."""
+    out = {}
+    for script in sorted(os.listdir(screens)):
+        if not (script.startswith("showcase-") and script.endswith(".sh")):
+            continue
+        with open(os.path.join(screens, script)) as f:
+            m = RUN_VIEW.search(f.read())
+        if m:
+            out[script[:-len(".sh")]] = (int(m.group(1)), int(m.group(2)), m.group(3).split())
+    return out
+
+
+def testcase(id, cases=TESTCASES):
+    """{field: value} of the test case `id`: the lines of its file above
+    `fixture:`, each `NAME: VALUE`. tools/testcases/README.md describes the
+    fields; the requirements are the field `covers`."""
+    out = {}
+    with open(os.path.join(cases, id + ".testcase")) as f:
+        for line in f:
+            if line.strip() == "fixture:":
+                break
+            name, sep, value = line.partition(": ")
+            if sep and not line.startswith("#"):
+                out[name] = value.strip()
+    return out
+
+
+def run_view_links(screens=SCREENS_DIR):
+    """{scene: link} for each scene that draws a run view: the requirements
+    its test cases' `covers` fields name, each once, in the form of a
+    screen's `# covers:` line (t3_requirements). The scene carries no link
+    of its own, since its test cases carry theirs. `none`, an orphan test
+    case's word, adds nothing."""
+    out = {}
+    for scene, (_, _, ids) in run_views(screens).items():
+        named = []
+        for id in ids:
+            for part in testcase(id).get("covers", "").split(","):
+                part = part.strip()
+                if part and part != "none" and part not in named:
+                    named.append(part)
+        out[scene] = ", ".join(named)
+    return out
+
+
+def specimens_run_view(cols, rows, ids):
+    """The bytes of the run view of the test cases `ids` on a grid `cols`
+    by `rows`, as the specimens tool lays it out and checks it
+    (tools/specimens, `specimens run-view`). It raises when the tool
+    refuses them, saying why."""
+    r = subprocess.run(["cargo", "run", "--release", "--quiet", "-p", "vtium-specimens",
+                        "--bin", "specimens", "--", "run-view", str(cols), str(rows)] + ids,
+                       cwd=ROOT, capture_output=True)
+    if r.returncode != 0:
+        raise RuntimeError("specimens run-view %dx%d %s: %s"
+                           % (cols, rows, " ".join(ids), r.stderr.decode(errors="replace").strip()))
+    return r.stdout
+
+
+def disc_screens(screens, run_view=specimens_run_view):
     """What the scenes read beside the screen scripts on the disc, in
     `screens`/showcase: the pictures, the gallery's pictures in pictures/
-    and the gallery tool in bin/, and palettes.txt, one named palette a
-    line, its name then its 16 colors as r;g;b."""
+    and the gallery tool in bin/, palettes.txt, one named palette a line,
+    its name then its 16 colors as r;g;b, and in run-views/ the bytes of
+    each scene's run view, under the scene's name, from `run_view(cols,
+    rows, ids)`."""
     out = os.path.join(screens, "showcase")
     pictures(out)
     gallery.disc(out)
     with open(os.path.join(out, "palettes.txt"), "w") as f:
         for name, colors, _, _ in palettes():
             f.write("%s %s\n" % (name, " ".join("%d;%d;%d" % c for c in colors)))
+    views = os.path.join(out, "run-views")
+    os.makedirs(views, exist_ok=True)
+    for scene, (cols, rows, ids) in run_views(screens).items():
+        with open(os.path.join(views, scene), "wb") as f:
+            f.write(run_view(cols, rows, ids))
 
 
 def faults(events, name):
@@ -761,8 +876,10 @@ def faults(events, name):
     vtium did not take (T3-FONT-REFUSED FRIT NAMED, showcase.inc), pictures
     missing from the disc (T3-NO-PICTURES), a gallery the gallery tool did
     not draw (T3-NO-GALLERY, showcase-shell.sh), and a pointer the scene
-    could not aim (T3-NO-POINT, showcase.inc). The scenario fails the case
-    on any of them."""
+    could not aim (T3-NO-POINT, showcase.inc), and a run view drawn on a
+    terminal of another grid than the one it was laid out for
+    (T3-RUN-VIEW-GRID LAID DRAWN) or missing from the disc (T3-NO-RUN-VIEW,
+    showcase.inc). The scenario fails the case on any of them."""
     seen = []
     for e in events:
         if e == "T3-DONE %s" % name:
@@ -779,11 +896,17 @@ def faults(events, name):
         elif e == "T3-NO-POINT":
             seen.append("the scene asked for the pointer, and the terminal did not report "
                         "its cell size, so the pointer was not moved")
+        elif e.startswith("T3-RUN-VIEW-GRID "):
+            laid, drawn = (e.split()[1:] + ["?", "?"])[:2]
+            seen.append("the run view is laid out for a grid of %s, and the terminal is %s"
+                        % (laid, drawn))
+        elif e == "T3-NO-RUN-VIEW":
+            seen.append("the scene's run view is not on the disc")
     return []
 
 
 # The page: the scenes' captures, the fonts scene's bands stacked, the
-# small-machine goldens, and docs/showcase/README.md.
+# small-machine baselines, and docs/showcase/README.md.
 
 def bands(events):
     """{frit: (rows, cell height)} from the event port's lines `T3-BAND FRIT
@@ -822,11 +945,13 @@ GRID_LINE = (0x3a, 0x3a, 0x3a)
 # in that screen, row by row. Text rows are 40 pixels tall (38 in the hero),
 # so each pane's top and bottom edges fall where no text is drawn.
 GRID_PANES = [
-    # The title "Lines of double size", the lines under it and the doubled
-    # words in their five underlines, strike and overline.
-    ("double-size.png", 64, 26),
-    # The emoji rows Faces, Nature, Food, Things and People, with their names.
-    ("emoji.png", 16, 323),
+    # The title "DECDWL, DECDHL and DECSWL: ESC # 3 to 6" and the lines
+    # under it, in letters and digits of double width and double height
+    # beside the same text at single size.
+    ("double-size.png", 0, 0),
+    # The heading "Emoji: skin tones, ZWJ, flags, keycaps" and its rows of
+    # emoji, keycaps and emoji in cells between bars.
+    ("emoji.png", 304, 400),
     # The Mandelbrot set that the scene draws with sixel. Neither picture of
     # the scene fits a pane, so the pane holds the set's main body, the bulb
     # left of it and the spike.
@@ -842,8 +967,10 @@ GRID_PANES = [
     ("color.png", 16, 100),
     # Lines 1 to 9 of the code drawn with programming ligatures.
     ("ligatures.png", 32, 117),
-    # The box "Load, the last 48 minutes" with its bar graph.
-    ("boxes.png", 32, 34),
+    # The heading "Box drawing", its four boxes in light, heavy, double and
+    # round lines, the lines and dashes under them, and the first row of
+    # blocks under their heading.
+    ("boxes.png", 304, 0),
     # Chinese, Japanese, Korean, Thai, Vietnamese, Hindi and Bengali.
     ("scripts.png", 16, 81),
 ]
@@ -851,12 +978,13 @@ GRID_PANES = [
 # on the showcase page. The README at the repository's root shows the grid
 # with the same alt text.
 GRID_ALT = ("Nine parts of vtium's showcase screens, in three rows of three. The first "
-            "row shows a title in letters of double size, rows of color emoji, and the "
-            "Mandelbrot set drawn in sixel. The second row shows Tamil, Hindi and Kannada "
-            "syllables, a shell prompt above a gallery of pictures, and three cubes of the "
-            "256 colors. The third row shows Rust code with programming ligatures and a bar "
-            "graph in a box. Last comes one sentence in Chinese, Japanese, Korean, Thai, "
-            "Vietnamese, Hindi and Bengali.")
+            "row shows lines of letters and digits in double width and double height, rows "
+            "of color emoji with skin tones, flags and keycaps, and the Mandelbrot set drawn "
+            "in sixel. The second row shows Tamil, Hindi and Kannada syllables, a shell prompt "
+            "above a gallery of pictures, and three cubes of the 256 colors. The third row "
+            "shows Rust code with programming ligatures and four boxes drawn in light, heavy, "
+            "double and round lines. Last comes one sentence in Chinese, Japanese, Korean, "
+            "Thai, Vietnamese, Hindi and Bengali.")
 GRID_CAPTION = ("Nine parts of the screens on this page, each cropped at full size with no "
                 "scaling.")
 
@@ -999,7 +1127,7 @@ def shown(screens, figure_dir):
     """{category: ([(alt, image, caption)], [Figure])}: what each category
     of CATEGORIES shows, its hero first and its other scenes in the order of
     their names, then its figures in the order `figures` gives them. The
-    small machines show their goldens, the hero first. A category that
+    small machines show their baselines, the hero first. A category that
     shows nothing is left out."""
     out = {}
     for scene in scenes(screens):
@@ -1028,7 +1156,7 @@ def kinds(images, figs):
 
 def made(report, date):
     """The section "How these screens are made": the build's commit, the
-    date, the machine, each font, each photograph and each copied golden."""
+    date, the machine, each font, each photograph and each copied baseline."""
     v = report["variants"][VARIANT]
     commit = report["tools"]["vtium"]
     console = v.get("console") or {}
@@ -1071,7 +1199,7 @@ def made(report, date):
               "| File | What it shows | Author | License | Source | Made by | "
               "SHA-256 of the file |", "|---|---|---|---|---|---|---|"]
     lines += ["| %s |" % " | ".join(row) for row in photo_rows()]
-    lines += ["", "The small-machine screens are copies of these goldens:", "",
+    lines += ["", "The small-machine screens are copies of these baselines:", "",
               "| Image | Copied from | SHA-256 |", "|---|---|---|"]
     for src, name, _, _ in SMALL:
         lines.append("| `%s` | [`%s`](https://github.com/vtium/vtium/blob/main/%s) | `%s` |"
@@ -1139,7 +1267,7 @@ def category_page(category, images, figs):
 def compose(run=None, report=REPORT, out=OUT, screens=SCREENS_DIR, figure_dir=FIGURES,
             panes=GRID_PANES, size=GRID_PANE):
     """Writes the showcase into `out` from the last run of the variant: each
-    scene's image, the small-machine goldens in small/, the grid of `panes`
+    scene's image, the small-machine baselines in small/, the grid of `panes`
     cut from those images (write_grid), README.md and a page for each
     category that shows something. Refuses while a scene's or a
     figure's header lines are wrong (header_faults), and refuses a run in

@@ -1,3 +1,4 @@
+# covers: ADR-1401 D10, ADR-1401 D12
 # What the running vtium wrote into its run directory, and what vtium status
 # reads of it, for tier 3's vtium-status case (ADR-1401 D10, D12). The
 # session's user, who is no root, runs it, since any user may read the

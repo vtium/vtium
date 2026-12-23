@@ -11,7 +11,7 @@ pics=$here/pictures
 
 # Exits with a message unless the test pictures are there. Under tier 3 the
 # missing pictures are also reported on the event port, and the screen's
-# capture then fails against its golden.
+# capture then fails against its baseline.
 pictures_there() {
 	if [ ! -f "$pics/quad.six" ]; then
 		printf '%s: no test pictures in %s;\n' "$(basename "$0" .sh)" "$pics"
@@ -34,7 +34,7 @@ pic64() {
 
 # Reports $1, a kitty reply or what the screen found, on the event port under
 # tier 3, where the driver holds it to the replies the screen must get
-# (t3_evaluate.REPLIES), whether or not the screen's golden is reviewed yet.
+# (t3_evaluate.REPLIES), whether or not the screen's baseline is reviewed yet.
 reply_event() {
 	[ -n "$T3_EVENTS" ] && echo "T3-REPLY $1" >"$T3_EVENTS"
 	return 0

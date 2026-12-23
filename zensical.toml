@@ -14,94 +14,110 @@ edit_uri = "edit/main/docs/"
 docs_dir = "docs"
 site_dir = "target/site"
 
-# The menu sorts the pages by what the reader is doing (ADR-1502 D1). A page
-# keeps its path whatever section it sits in.
+# Group tasks and their references by subject (ADR-1529). Keep page URLs
+# independent of the menu, including links into the generated references.
 nav = [
-  { "Home" = [
-      "index.md",
-      { "Text in any script" = "home/text.md" },
-      { "A terminal on each display" = "home/displays.md" },
-      { "Images" = "home/images.md" },
-      { "Keyboards and mice" = "home/input.md" },
-      { "The terminal's language" = "home/language.md" },
-      { "Where vtium runs" = "home/where-it-runs.md" },
-      { "Security and the system" = "home/security-and-system.md" },
-      { "What vtium leaves to other tools" = "home/leaves-to-other-tools.md" },
-      { "Showcase" = "showcase/README.md" },
-      { "Releases" = "releases/index.md" },
+  { "About VTium" = "index.md" },
+  { "Install" = [
+      { "Installation" = "install.md" },
+      { "Downloads" = "https://packages.vtium.org/" },
+      { "Try VTium in your browser" = "try-in-browser.md" },
+      { "Where to find VTium" = "projects.md" },
+      { "Hardware requirements" = "home/where-it-runs.md" },
+      { "Try VTium on one VT" = "tutorial-try-vtium.md" },
+      { "Set up an Arch desktop" = "express-setup.md" },
+      { "Test signed packages" = "signed-packages.md" },
+      { "Release notes" = ["releases/index.md"] },
   ] },
-  { "Tutorials" = [
-      { "Try vtium in your browser" = "try-in-browser.md" },
-      { "Try vtium on one VT" = "tutorial-try-vtium.md" },
+  { "Configuration" = [
+      { "Overview" = "configure.md" },
+      { "Edit and save settings" = "change-the-configuration.md" },
+      { "Option reference" = "config.md" },
+      { "Keybindings" = "keys.md" },
+      { "vtium-config controls" = "reference/vtium-config-keys.md" },
+      { "vtium.conf file format" = "head-file.md" },
+      { "Fonts" = [
+          { "Choose a font" = "fonts.md" },
+          { "Your first font set" = "tutorial-first-frit.md" },
+          { "Fonts for other scripts" = "fonts-for-scripts.md" },
+      ] },
+      { "Appearance" = [
+          { "Looks and effects" = "concepts/looks.md" },
+          { "Look files (.vtlook)" = "looks.md" },
+          { "Color schemes" = "palettes.md" },
+          { "The pointer file" = "reference/pointer-file.md" },
+          { "Use a shader written for Ghostty" = "ghostty-shaders.md" },
+      ] },
   ] },
-  { "How-to guides" = [
-      "managing-vtium.md",
-      { "Set up vtium on an Arch desktop" = "express-setup.md" },
-      { "Install vtium and give it VTs" = "install.md" },
-      { "Configure vtium" = "configure.md" },
-      { "Change vtium's configuration" = "change-the-configuration.md" },
-      { "Get a usable console back" = "get-a-usable-console-back.md" },
-      { "Choose a font" = "fonts.md" },
-      { "Fonts for other scripts" = "fonts-for-scripts.md" },
-      { "Use a shader written for Ghostty" = "ghostty-shaders.md" },
-      { "Set up heads" = "heads.md" },
-      { "Find out what went wrong" = "troubleshooting.md" },
+  { "Linux" = [
+      { "Startup and login" = "concepts/start-up.md" },
+      { "systemd, logind, and PID 1" = "systemd.md" },
+      { "Seats and sessions" = "concepts/seats-and-sessions.md" },
+      { "Displays and input" = [
+          { "Connect displays and input devices" = "heads.md" },
+          { "Display groups" = "concepts/heads.md" },
+          { "From keyboards to displays" = "concepts/flows.md" },
+      ] },
+      { "Security" = [
+          { "Permissions and isolation" = "home/security-and-system.md" },
+          { "How permissions work" = "concepts/security.md" },
+          { "Active resources and trust" = "concepts/resources.md" },
+      ] },
   ] },
-  { "Reference" = [
-      { "What vtium does" = "features.md" },
-      { "Keys" = "keys.md" },
-      { "Configuration keys" = "config.md" },
-      { "vtium-config's screens and keys" = "reference/vtium-config-keys.md" },
-      { "The pointer file" = "reference/pointer-file.md" },
-      { "The sections of vtium.conf" = "head-file.md" },
-      { "Vtlook files" = "looks.md" },
-      { "Color schemes" = "palettes.md" },
-      { "Modes" = "modes.md" },
-      { "Escape sequences" = "sequences/index.md" },
-      { "systemd, logind and PID 1" = "systemd.md" },
-      { "Specimens" = "specimens/README.md" },
-  ] },
-  { "Explanation" = [
-      { "VTium in depth" = "vtium-in-depth.md" },
-      { "Why vtium" = "why-vtium.md" },
+  { "Features" = [
+      { "Overview" = "features.md" },
+      { "Screenshots" = ["showcase/README.md"] },
+      { "Why VTium" = "why-vtium.md" },
+      { "Fonts and writing systems" = "home/text.md" },
+      { "How fonts are rendered" = "concepts/fonts.md" },
+      { "Display samples" = ["specimens/README.md"] },
+      { "Multiple displays" = "home/displays.md" },
+      { "Keyboard and mouse input" = "home/input.md" },
+      { "Inline images" = "home/images.md" },
+      { "View ANSI art" = "ansi-art.md" },
+      { "Links, clipboard, and panes" = "home/leaves-to-other-tools.md" },
+      { "On-screen display and notices" = "concepts/osd-and-notices.md" },
       { "Concepts" = [
           "concepts/index.md",
-          { "What vtium is" = "concepts/what-vtium-is.md" },
-          { "How vtium works" = "concepts/how-vtium-works.md" },
-          { "Escape sequences" = "concepts/escape-sequences.md" },
+          { "VTium in depth" = "vtium-in-depth.md" },
+          { "What VTium is" = "concepts/what-vtium-is.md" },
+          { "How VTium works" = "concepts/how-vtium-works.md" },
           { "The suite" = "concepts/suite.md" },
-          { "Deployment and start-up" = "concepts/start-up.md" },
-          { "Seats and sessions" = "concepts/seats-and-sessions.md" },
-          { "Heads" = "concepts/heads.md" },
-          { "The on-screen display and notices" = "concepts/osd-and-notices.md" },
-          { "From keyboards to displays" = "concepts/flows.md" },
-          { "Security" = "concepts/security.md" },
-          { "Fonts, generated at run time" = "concepts/fonts.md" },
-          { "Active resources and the trust rule" = "concepts/resources.md" },
-          { "Looks and effects" = "concepts/looks.md" },
-          { "Using vtium" = "concepts/using-vtium.md" },
-          { "How vtium is judged" = "concepts/how-vtium-is-judged.md" },
-          { "How vtium is built" = "concepts/how-vtium-is-built.md" },
-          { "What vtium does not do" = "concepts/what-vtium-does-not-do.md" },
+          { "Using VTium" = "concepts/using-vtium.md" },
+          { "What VTium leaves to other tools" = "concepts/what-vtium-does-not-do.md" },
       ] },
   ] },
-  { "Decisions" = "architecture/INDEX.md" },
+  { "Terminal API" = [
+      { "Overview" = "home/language.md" },
+      { "Sequence reference" = ["sequences/index.md"] },
+      { "Terminal modes" = "modes.md" },
+      { "How escape sequences work" = "concepts/escape-sequences.md" },
+  ] },
+  { "Help" = [
+      { "Troubleshooting" = "troubleshooting.md" },
+      { "Recover an unreadable console" = "get-a-usable-console-back.md" },
+      { "Manage VTium" = "managing-vtium.md" },
+  ] },
   { "For contributors" = [
       { "Architecture" = "architecture.md" },
-      { "The VT review" = "vt-review.md" },
-      { "The Linux console's unverified rows" = "vt-review-linux.md" },
+      { "Design decisions" = "architecture/INDEX.md" },
+      { "Rust library guide" = "https://lib.vtium.org/" },
+      { "The crates' interfaces" = ["api/index.md"] },
       { "Guides for contributors" = [
           "contributing/index.md",
-          { "Build and run vtium locally" = "contributing/build-and-run.md" },
-          { "Find a string vtium shows" = "contributing/find-a-string.md" },
-          { "Edit the words vtium shows" = "contributing/strings.md" },
+          { "Build and run VTium locally" = "contributing/build-and-run.md" },
+          { "Find a string VTium shows" = "contributing/find-a-string.md" },
+          { "Edit the words VTium shows" = "contributing/strings.md" },
           { "Check a change before it lands" = "contributing/check-a-change.md" },
       ] },
+      { "How VTium is built" = "concepts/how-vtium-is-built.md" },
+      { "How VTium is tested" = "concepts/how-vtium-is-judged.md" },
+      { "The VT review" = "vt-review.md" },
+      { "The Linux console's unverified rows" = "vt-review-linux.md" },
       { "Steering the work" = "contributing/steering.md" },
       { "Finding code nothing uses" = "contributing/unused.md" },
       { "AGENTS.md" = "https://github.com/vtium/vtium/blob/main/AGENTS.md" },
       { "CONTRIBUTING.md" = "https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md" },
-      { "The crates' interfaces" = ["api/index.md"] },
       { "The crates" = "https://github.com/vtium/vtium/tree/main/crates" },
   ] },
 ]
@@ -112,6 +128,7 @@ nav = [
 # is made. The patterns are read as a .gitignore's are.
 exclude_docs = """
 /scripts/
+/signing/AGENTS.md
 /AGENTS.md
 /CLAUDE.md
 *.tsv
@@ -122,22 +139,19 @@ exclude_docs = """
 # architecture/INDEX.md links, the acceptance passes, which ADR-1501 and
 # vt-review.md describe, the specimen profiles, which specimens/README.md
 # links, the showcase's category pages, which showcase/README.md links, one
-# line for each of t3_showcase.CATEGORIES as ShowcaseTest checks, and the
-# tutorial Your first frit, which joins the menu once it is written.
+# line for each of t3_showcase.CATEGORIES as ShowcaseTest checks.
 # The release pages, other than their index, are reached from the index, and
 # so are the pages of the escape sequences (ADR-1507 D1). The design notes
 # under design-notes/ are reached from the decision records that link them.
-# The crates' interfaces: Getting started and Conventions are reached from
-# the index under api/, which the menu lists. The index sits in a
-# sub-section of its own because the theme's navigation.indexes makes an
-# index.md listed straight in a section that section's landing page, and
-# For contributors opens on Architecture.
+# navigation.indexes makes a direct index.md the landing page of its tab.
+# Nest the release, specimen, sequence, and Rust indexes to keep the
+# introductory page first in each tab.
 not_in_nav = """
-/tutorial-first-frit.md
 /architecture/*/ADR-*.md
 /acceptance/*.md
 /design-notes/*.md
 /design-notes/vtium-config/*.md
+/design-notes/vtium-config/ui-spec/*.md
 /specimens/*/README.md
 /specimens/simulated/*/README.md
 /assets/logo/README.md
@@ -190,12 +204,8 @@ scheme = "slate"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to light mode"
 
-# The social card: the preview image a chat program or a social network
-# shows for a link to any page of the site. It is the home page's hero, the
-# capture of vtium drawing a shell session that make showcase makes, so it
-# never drifts from what the home page shows. width and height are the
-# PNG's own, and alt is the hero's alt text in docs/index.md. tools/site's
-# test of the built site fails when any of the three no longer matches.
+# Link previews use the shell session in Why VTium. The site test checks
+# the dimensions against the PNG and the alt text against that page.
 [project.extra.social_image]
 path = "showcase/hero.png"
 width = 1920

@@ -104,7 +104,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           sparse-checkout: tools/release
@@ -147,7 +147,7 @@ jobs:
       # A draft run checks out the commit it started on. The draft job has
       # checked that the tag names this commit, and each attestation names
       # it too, so a tag moved later cannot change what is built.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.draft && github.sha || inputs.ref || github.ref }}
           fetch-depth: ${{ inputs.draft && 1 || 0 }}
@@ -206,7 +206,7 @@ jobs:
           echo SHA256SUMS >> "$RUNNER_TEMP/files"
           while read -r f; do cp "$f" "$RUNNER_TEMP/release/"; done < "$RUNNER_TEMP/files"
           ls -l "$RUNNER_TEMP/release"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vtium-release
           path: ${{ runner.temp }}/release/
@@ -226,7 +226,7 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: vtium-release
           path: release
@@ -248,13 +248,13 @@ jobs:
       contents: write
       attestations: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           sparse-checkout: tools/release
           path: source
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: vtium-release
           path: release
@@ -289,7 +289,7 @@ jobs:
       contents: read
       attestations: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           sparse-checkout: tools/release

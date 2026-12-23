@@ -3,11 +3,11 @@
 
 Stdlib only. The work is split across the modules beside this one:
 
-    t3_common.py     paths, the goldens' pin and the logger
+    t3_common.py     paths, the baselines' pin and the logger
     t3_qemu.py       one headless QEMU: QMP, VNC captures, key mapping
     t3_impl.py       the install tree under test and its size
     t3_scenario.py   the variants and the scenario each runs
-    t3_evaluate.py   the cases, their screen text and the compare with a golden
+    t3_evaluate.py   the cases, their screen text and the compare with a baseline
     t3_runner.py     the worker pool, the run lock and the report
     t3img.py         PNG/PPM reading and writing and the image compare
 
@@ -187,14 +187,14 @@ def _provision(args, log, base):
 
 # --- a run ------------------------------------------------------------------
 
-def preflight(log, golden=None):
-    """Every reason the goldens cannot judge a run, checked before anything is
-    built or booted: a golden under `golden` (default GOLDEN) that no case
-    compares with, and a provisional row for a golden that does not exist."""
-    golden = golden or t3_common.GOLDEN
-    log("goldens: %s" % rel(golden))
-    return t3_evaluate.check_goldens(t3_scenario.golden_cases(), golden,
-                                     t3_evaluate.PROVISIONAL)
+def preflight(log, baseline=None):
+    """Every reason the baselines cannot judge a run, checked before anything is
+    built or booted: a baseline under `baseline` (default BASELINES) that no case
+    compares with, and an unapproved row for a baseline that does not exist."""
+    baseline = baseline or t3_common.BASELINES
+    log("baselines: %s" % rel(baseline))
+    return t3_evaluate.check_baselines(t3_scenario.baseline_cases(), baseline,
+                                     t3_evaluate.UNAPPROVED)
 
 
 def mem_available_mb():
@@ -265,10 +265,10 @@ def run(args, log):
     if interrupted is not None:
         return 130 if isinstance(interrupted, KeyboardInterrupt) else 128 + signal.SIGTERM
     # "near" is a difference within the case's reviewed tolerance,
-    # "provisional" a case whose golden is not yet reviewed, "capture" a
-    # showcase case, which no golden judges, and "skip" a case the guest
+    # "unapproved" a case whose baseline is not yet reviewed, "capture" a
+    # showcase case, which no baseline judges, and "skip" a case the guest
     # lacks what it needs for: all pass.
-    passed = all(c["status"] in ("pass", "near", "provisional", "capture", "skip")
+    passed = all(c["status"] in ("pass", "near", "unapproved", "capture", "skip")
                  for c in cases)
     return 0 if passed and t3_impl.within_budget(impl) else 1
 

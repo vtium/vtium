@@ -10,7 +10,7 @@
 <rect x="32" y="56" width="288" height="208" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="78" font-size="13" text-anchor="middle" fill="#1f2933">the Fonts tab</text>
 <text x="48" y="102" font-size="12" fill="#1f2933">▾ Outline</text>
-<text x="60" y="118" font-size="12" fill="#1f2933">▾ Monospace</text>
+<text x="60" y="118" font-size="12" fill="#1f2933">▾ Latin</text>
 <text x="72" y="134" font-size="12" fill="#1f2933">▾ JetBrains Mono</text>
 <text x="104" y="150" font-size="12" fill="#1f2933">Regular</text>
 <text x="104" y="166" font-size="12" fill="#1f2933">Bold</text>
@@ -24,12 +24,12 @@
 <rect x="32" y="276" width="288" height="96" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="298" font-size="13" text-anchor="middle" fill="#1f2933">the Looks tab</text>
 <text x="48" y="320" font-size="12" fill="#2f6fb0">[n] New font set</text>
-<text x="48" y="336" font-size="12" fill="#1f2933">the text font brings its family's</text>
-<text x="48" y="352" font-size="12" fill="#1f2933">Bold and Italic; a look's Font set</text>
-<text x="48" y="368" font-size="12" fill="#1f2933">line names the font set</text>
+<text x="48" y="336" font-size="12" fill="#1f2933">Choose a regular font and styles.</text>
+<text x="48" y="352" font-size="12" fill="#1f2933">Assign symbols and emoji. Select</text>
+<text x="48" y="368" font-size="12" fill="#1f2933">the set in a look.</text>
 <rect x="32" y="384" width="288" height="52" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="176" y="406" font-size="13" text-anchor="middle" fill="#1f2933">Save (Ctrl+S)</text>
-<text x="176" y="426" font-size="12" text-anchor="middle" fill="#1f2933">installs it all, with one sudo</text>
+<text x="176" y="426" font-size="12" text-anchor="middle" fill="#1f2933">uses sudo when needed</text>
 <line x1="320" y1="410" x2="366" y2="410" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <!-- root owns: /etc/vtium -->
 <rect x="368" y="16" width="272" height="436" fill="#e6eef7" stroke="#9aa5b1" stroke-width="1"/>
@@ -76,11 +76,11 @@
 <line x1="624" y1="276" x2="686" y2="276" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <!-- vtium reads -->
 <line x1="504" y1="452" x2="504" y2="498" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
-<text x="512" y="470" font-size="12" fill="#1f2933">read at start, and the batch</text>
-<text x="512" y="486" font-size="12" fill="#1f2933">again at each new login</text>
+<text x="512" y="470" font-size="12" fill="#1f2933">read on startup and reload,</text>
+<text x="512" y="486" font-size="12" fill="#1f2933">and fonts at login</text>
 <!-- the console -->
 <rect x="16" y="500" width="544" height="268" fill="#e6eef7" stroke="#2f6fb0" stroke-width="2"/>
-<text x="32" y="524" font-size="14" fill="#1f2933">vtium, the console, as root</text>
+<text x="32" y="524" font-size="14" fill="#1f2933">vtium console</text>
 <rect x="32" y="540" width="512" height="56" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="288" y="562" font-size="12" text-anchor="middle" fill="#1f2933">reads the look's frit, and the batch with both lists,</text>
 <text x="288" y="580" font-size="12" text-anchor="middle" fill="#1f2933">once each passes the ownership check</text>
@@ -104,18 +104,18 @@
 <rect x="672" y="500" width="272" height="140" fill="#e5f1e8" stroke="#9aa5b1" stroke-width="1"/>
 <text x="808" y="522" font-size="14" text-anchor="middle" fill="#1f2933">vtium-font-helper</text>
 <text x="808" y="542" font-size="13" text-anchor="middle" fill="#1f2933">the font helper</text>
-<text x="808" y="562" font-size="12" text-anchor="middle" fill="#1f2933">as nobody, in a sandbox;</text>
+<text x="808" y="562" font-size="12" text-anchor="middle" fill="#1f2933">sandboxed as nobody,</text>
 <text x="808" y="578" font-size="12" text-anchor="middle" fill="#1f2933">opens only the active font</text>
 <text x="808" y="594" font-size="12" text-anchor="middle" fill="#1f2933">files, and draws each style</text>
 <text x="808" y="610" font-size="12" text-anchor="middle" fill="#1f2933">from its own file at the</text>
 <text x="808" y="626" font-size="12" text-anchor="middle" fill="#1f2933">character cell's size</text>
-<!-- the session switches the font -->
+<!-- the session uses a look, and so its font set -->
 <rect x="672" y="660" width="272" height="108" fill="#fbecd0" stroke="#9aa5b1" stroke-width="1"/>
 <text x="688" y="682" font-size="14" fill="#1f2933">your session</text>
-<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config use-frit NAME</text>
-<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">switches the console's font</text>
-<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">with OSC 50 until the session</text>
-<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">ends, while allow-font-ops is on</text>
+<text x="808" y="702" font-size="13" text-anchor="middle" fill="#1f2933">vtium config look use NAME</text>
+<text x="808" y="722" font-size="12" text-anchor="middle" fill="#1f2933">tries the look with OSC 50;</text>
+<text x="808" y="738" font-size="12" text-anchor="middle" fill="#1f2933">k keeps the look until</text>
+<text x="808" y="754" font-size="12" text-anchor="middle" fill="#1f2933">the session ends</text>
 <line x1="672" y1="714" x2="562" y2="714" stroke="#1f2933" stroke-width="1.5" marker-end="url(#arrow)"/>
 <text x="615" y="706" font-size="12" text-anchor="middle" fill="#1f2933">OSC 50</text>
 <!-- legend -->

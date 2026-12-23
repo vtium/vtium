@@ -1,0 +1,81 @@
+/* The screenshot and introduction share a row when both fit. */
+.md-content {
+  max-width: 54rem;
+  margin-inline: auto;
+}
+.md-content__button[rel="edit"] {
+  display: none;
+}
+.welcome {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: clamp(1.5rem, 4vw, 3rem);
+  align-items: center;
+}
+.md-typeset .welcome > p,
+.md-typeset .welcome p:last-child {
+  margin: 0;
+}
+.welcome img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: .4rem;
+}
+.md-typeset h1 {
+  margin-bottom: .5em;
+  font-size: 2.15em;
+}
+@media (max-width: 48rem) {
+  .md-content {
+    max-width: 28rem;
+  }
+  .welcome {
+    grid-template-columns: 1fr;
+    gap: 1rem;
+  }
+  .md-main__inner {
+    margin-top: .4rem;
+  }
+  .md-content__inner {
+    padding-top: 0;
+    margin-top: 0;
+  }
+  .md-typeset h1 {
+    margin: 0;
+    font-size: 1.65em;
+  }
+  .md-typeset h2 {
+    margin: 1em 0 .25em;
+  }
+}
+.md-typeset p:has(.md-button) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .6em;
+}
+.md-typeset ul:not([hidden]) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14em), 1fr));
+  list-style: none;
+  margin: 0 0 1em;
+  column-gap: 1em;
+}
+.md-typeset ul:not([hidden]) li {
+  margin: 0;
+}
+.md-typeset li a {
+  display: inline-block;
+  padding-block: .45em;
+}
+@media (max-width: 30rem) {
+  .md-typeset .md-button {
+    padding-inline: 1.15em;
+  }
+  .md-typeset .welcome div p {
+    margin-block: .65em;
+  }
+  .md-typeset ul:not([hidden]) {
+    grid-template-columns: 1fr 1fr;
+  }
+}

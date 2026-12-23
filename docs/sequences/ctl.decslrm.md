@@ -45,6 +45,14 @@ These tests check what vtium does with the sequences on this page.
 - `rectangles_in_origin_mode_count_from_the_left_margin` in [crates/vtium-term/tests/margins.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/margins.rs)
 - `su_and_sd_scroll_the_region_between_the_margins` in [crates/vtium-term/tests/margins.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/margins.rs)
 - `scosc_and_scorc_save_and_restore_the_cursor_as_decsc_and_decrc_do` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/cursor-motion.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/cursor-motion.bin)
+- [tools/conformance/corpus/cases/margins-columns.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-columns.bin)
+- [tools/conformance/corpus/cases/margins-decslrm.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-decslrm.bin)
+- [tools/conformance/corpus/cases/margins-edit.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-edit.bin)
+- [tools/conformance/corpus/cases/margins-origin.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-origin.bin)
+- [tools/conformance/corpus/cases/margins-print.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-print.bin)
+- [tools/conformance/corpus/cases/margins-rect.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-rect.bin)
+- [tools/conformance/corpus/cases/margins-scroll.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/margins-scroll.bin)
 
 ## Where to read more
 

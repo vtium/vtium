@@ -13,8 +13,8 @@ filter it declares itself, reads it in Ghostty's dialect by its suffix,
 and the render thread translates it for virgl's desktop OpenGL context.
 
 The variant draws SCREENS, two of the GL variant's screens, under the
-shader, and judges each capture against its own golden, which stays
-provisional until the maintainer reviews it. The VT switch starts a second
+shader, and judges each capture against its own baseline, which stays
+unapproved until the maintainer reviews it. The VT switch starts a second
 vtium on tty3 under the same vtlook, and the switch back sets tty2's
 pipeline up again, which translates the file again.
 
@@ -26,7 +26,7 @@ warning. A GPU that offers no desktop OpenGL, a file the
 driver refuses and a display too large for one tile each log a warning
 that names the file, and the display draws the built-in vtlook instead.
 The check's capture is the screen when it read the log, judged by no
-golden.
+baseline.
 """
 
 import os
@@ -79,7 +79,7 @@ def verdict(serial):
 
 def check_loaded(_v, vm, work, caps, errors, log):
     """The ghostty-loaded check (CHECKS), on the console's log once the
-    screens are drawn. As with every check without a golden, the case keeps
+    screens are drawn. As with every check without a baseline, the case keeps
     its capture only when it passes."""
     path = os.path.join(work, CASE + ".ppm")
     try:

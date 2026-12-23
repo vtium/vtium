@@ -176,6 +176,24 @@ const NOTO_SANS_BENGALI: Pinned = Pinned {
     color: false,
 };
 
+/// VileR's Ultimate Oldschool PC Font Pack 2.2, the archive that
+/// vtium-fonts uses for the VGA face.
+const PC_FONTS: Archive = Archive {
+    file: "oldschool_pc_font_pack_v2.2_linux.zip",
+    url: "https://int10h.org/oldschool-pc-fonts/download/oldschool_pc_font_pack_v2.2_linux.zip",
+    sha256: "b30dc3ecc9931ad2dd8be7517dd01813c8834a1911b582ab7643191b41a3d759",
+};
+
+/// The ANSI viewer's default VGA face, with nine pixels per column.
+pub const VGA: Pinned = Pinned {
+    file: "Px437_IBM_VGA_9x16.ttf",
+    sha256: "6e28fafe0d5d85a4697eeb34c3a408c96cda863a7350ef5d05df76878c030184",
+    origin: Origin::Member(&PC_FONTS, "ttf - Px (pixel outline)/Px437_IBM_VGA_9x16.ttf"),
+    style: FritStyle::Regular,
+    cover: &[],
+    color: false,
+};
+
 /// Iosevka Term 34.9.1's TrueType release archive, a zip.
 pub const IOSEVKA: Archive = Archive {
     file: "PkgTTF-IosevkaTerm-34.9.1.zip",
@@ -516,6 +534,25 @@ pub const FONTS: [Pinned; 8] = [
     },
 ];
 
+/// The fonts of the layers that end every catalog font set that tier 2
+/// fetches beside [`FONTS`]: Symbols Nerd Font Mono 3.4.0, the font of the
+/// layer `nerd-symbols`, which draws Nerd Fonts' icons, the file the
+/// specimens pin. The layers name their fonts by family, and the engine
+/// finds each family in the cache, its only font directory. Its licenses
+/// are those the layer's file gives: MIT, CC-BY-4.0 and Apache-2.0 for
+/// its icon sets, and no license grant for its Font Logos. vtium ships no
+/// copy, and tier 2 commits none.
+pub const LAYER_FONTS: [Pinned; 1] = [Pinned {
+    file: "SymbolsNerdFontMono-Regular.ttf",
+    sha256: "f0f624d9b474bea1662cf7e862d44aebe1ae1f6c7f9cb7a0ca5d0e5ac9561c60",
+    origin: Origin::Url(
+        "https://github.com/ryanoasis/nerd-fonts/raw/v3.4.0/patched-fonts/NerdFontsSymbolsOnly/SymbolsNerdFontMono-Regular.ttf",
+    ),
+    style: FritStyle::Regular,
+    cover: &[],
+    color: false,
+}];
+
 /// The height in pixels the outline screens draw at, which gives DejaVu
 /// Sans Mono its own 9x16 cell.
 pub const HEIGHT: u32 = 16;
@@ -595,6 +632,21 @@ pub fn check_shipped(dir: &Path) -> Result<(), String> {
     }
 }
 
+/// The viewer's Classic font set with its Unifont fallback.
+pub(crate) fn ansi_vga(dir: &Path) -> Result<String, String> {
+    if let Some(why) = fault(dir, VGA.file, VGA.sha256) {
+        return Err(format!(
+            "{why}; `make tier2-fonts` fetches the pinned fonts"
+        ));
+    }
+    let text = include_str!("../../../crates/vtium-ansi/frits/ansi-ibm-vga-9x16.vtfrit");
+    Ok(vtium_font::set::layer::expand(
+        text,
+        &mut |name| Ok((name == "unifont").then(unifont_layer)),
+    )
+    .text)
+}
+
 /// The scripts frit's text, its sources the fonts in `dir`: each of
 /// [`SCRIPT_FONTS`] named by its path, with its `cover=` lines.
 pub fn scripts_frit_text(dir: &Path) -> String {
@@ -609,6 +661,102 @@ pub fn scripts_frit_text(dir: &Path) -> String {
         }
     }
     text
+}
+
+/// The font files the VT review's font sets name that tier 2 pins a copy
+/// of: the path a set in `tools/vt/sections/frits/` names, and the pinned
+/// file that stands in for it. Arch Linux's Noto Sans CJK is one
+/// collection, whose first face is the Japanese one, so the Japanese file
+/// stands in for it. A set whose every source is here, or is GNU Unifont,
+/// is a test configuration tier 2 can draw.
+const VT_STAND_INS: [(&str, &str); 7] = [
+    (
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "DejaVuSansMono.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansHebrew-Regular.ttf",
+        "NotoSansHebrew-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansArabic-Regular.ttf",
+        "NotoSansArabic-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansDevanagari-Regular.ttf",
+        "NotoSansDevanagari-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoSansThai-Regular.ttf",
+        "NotoSansThai-Regular.ttf",
+    ),
+    (
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "NotoSansCJKjp-Regular.otf",
+    ),
+    (
+        "/usr/share/fonts/noto/NotoColorEmoji.ttf",
+        "NotoColorEmoji.ttf",
+    ),
+];
+
+/// Where the file of GNU Unifont that every build installs is, as the VT
+/// review's font sets name it.
+const UNIFONT_INSTALLED: &str = "/usr/share/vtium/fonts/unifont_all-17.0.03.hex";
+
+/// The VT review's font set `name`, the file
+/// `tools/vt/sections/frits/<name>.vtfrit`.
+pub fn vt_frit_path(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../vt/sections/frits/{name}.vtfrit"))
+}
+
+/// The text of a VT review's font set, `text`, with each source's path
+/// replaced by its pinned stand-in in `dir` ([`VT_STAND_INS`]), and GNU
+/// Unifont's by the tree's file; or why tier 2 cannot draw it: the first
+/// source that has no stand-in.
+pub fn vt_frit_text(text: &str, dir: &Path) -> Result<String, String> {
+    let mut out = String::new();
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some(source) = line.strip_prefix("source=") else {
+            out.push_str(line);
+            out.push('\n');
+            continue;
+        };
+        let (kind, path) = source
+            .split_once(':')
+            .ok_or_else(|| format!("{line:?} is no source: write source=KIND:PATH"))?;
+        let stand_in = if path == UNIFONT_INSTALLED {
+            UNIFONT_HEX.to_owned()
+        } else {
+            let (_, file) = VT_STAND_INS
+                .iter()
+                .find(|(p, _)| *p == path)
+                .ok_or_else(|| format!("tier 2 pins no copy of {path}"))?;
+            dir.join(file).display().to_string()
+        };
+        out.push_str(&format!("source={kind}:{stand_in}\n"));
+    }
+    Ok(out)
+}
+
+/// Why the pinned stand-ins in `dir` cannot be drawn from, as [`check`]
+/// says it for the test frit's.
+pub fn check_stand_ins(dir: &Path) -> Result<(), String> {
+    let pinned = || FONTS.iter().chain(&SCRIPT_FONTS).chain(&SHIPPED_FONTS);
+    for (_, file) in VT_STAND_INS {
+        let font = pinned()
+            .find(|f| f.file == file)
+            .ok_or_else(|| format!("{file} is no font tier 2 pins"))?;
+        if let Some(why) = fault(dir, font.file, font.sha256) {
+            return Err(format!(
+                "{why}; `make tier2-fonts` fetches the pinned fonts"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Downloads `url` into `dir` as `file` with curl, through a `.part` file,
@@ -716,6 +864,81 @@ pub fn frit_text(dir: &Path, color: bool, spacing: u32) -> String {
     if spacing > 0 {
         text.push_str(&format!("line-spacing={spacing}\n"));
     }
+    text
+}
+
+/// The font set of the test configuration `outline`, its sources the fonts
+/// in `dir`: the test frit's fonts but its color emoji font, then the
+/// layers every catalog font set ends with, in their order: `nerd-symbols`,
+/// Nerd Fonts' icons, `noto-emoji`, the color emoji, and `unifont`, GNU
+/// Unifont from the tree's file, which draws every character the fonts
+/// before it lack but the private-use areas. So a test case draws each
+/// character a catalog set draws, from the same layers.
+///
+/// References:
+/// - ADR-1204 D5 and D6: the layers and their place at the end of a set.
+pub fn outline_layers_frit_text(dir: &Path) -> String {
+    let text = format!(
+        "{}layer=nerd-symbols\nlayer=noto-emoji\nlayer=unifont\n",
+        frit_text(dir, false, 0)
+    );
+    vtium_font::set::layer::expand(&text, &mut |name| {
+        Ok(match name {
+            "nerd-symbols" => Some(
+                include_str!("../../../crates/vtium-config/frits/layers/nerd-symbols.vtlayer")
+                    .to_owned(),
+            ),
+            "noto-emoji" => Some(
+                include_str!("../../../crates/vtium-config/frits/layers/noto-emoji.vtlayer")
+                    .to_owned(),
+            ),
+            "unifont" => Some(unifont_layer()),
+            _ => None,
+        })
+    })
+    .text
+}
+
+/// Why the fonts of the test configuration `outline` in `dir` cannot be
+/// drawn from, as [`check`] says it for the test frit's.
+pub fn check_outline_layers(dir: &Path) -> Result<(), String> {
+    check(dir)?;
+    match LAYER_FONTS
+        .iter()
+        .find_map(|f| fault(dir, f.file, f.sha256))
+    {
+        Some(why) => Err(format!(
+            "{why}; `make tier2-fonts` fetches the pinned fonts"
+        )),
+        None => Ok(()),
+    }
+}
+
+/// The text of tier 3's font set `tier3-text`, its sources the fonts in
+/// `dir`: DejaVu Sans Mono's four faces, each with its `style=` line and
+/// no `cover=` line, then Noto Sans CJK SC, then Noto Color Emoji, then
+/// GNU Unifont from the tree's file with the layer `unifont`'s two
+/// `cover=` lines, as `tools/tier3/guest/frits/tier3-text.vtfrit` names
+/// them. The test frit's Noto Sans Hebrew and Noto Sans Arabic are not in
+/// it, so DejaVu Sans Mono draws the Arabic it holds, and Unifont the
+/// Hebrew and every other character the fonts before it lack.
+pub fn tier3_text_frit_text(dir: &Path) -> String {
+    let mut text = String::new();
+    for font in FONTS
+        .iter()
+        .filter(|f| f.file.starts_with("DejaVu") || f.file == NOTO_SANS_CJK_SC.file || f.color)
+    {
+        text.push_str(&format!(
+            "source=outline:{}\n",
+            dir.join(font.file).display()
+        ));
+        if let Some(style) = font.style.line() {
+            text.push_str(&format!("style={style}\n"));
+        }
+    }
+    text.push_str(&format!(
+        "source=hex:{UNIFONT_HEX}\ncover=U+0000-U+DFFF\ncover=U+F900-U+EFFFF\n"
+    ));
     text
 }
 
@@ -920,8 +1143,6 @@ pub fn chosen_frit(
     let Chosen::Frit { generated, .. } = &chosen else {
         return Err(format!("the frit {name} is not taken as a frit"));
     };
-    // whether a set of normal glyphs is held, which gives the font's lines
-    let mut lines = false;
     for one in &shown(at.cell)? {
         let clusters: Vec<Vec<u32>> = one
             .clusters
@@ -938,52 +1159,56 @@ pub fn chosen_frit(
             .map_err(|why| format!("the frit {name}: {why}"))?;
             continue;
         }
-        let added = hold(
+        hold(
             &engine,
             generated,
             (at, one.variant),
             (&one.chars, &clusters),
         )
         .map_err(|why| format!("the frit {name}: {why}"))?;
-        lines |= added && one.variant.script == vtium_font::Script::Baseline;
     }
     // the console starts the helper's fill at each cell it draws at, and
-    // the fill's first answer holds regular glyphs, printable Latin and
-    // box drawing first, whatever the screen shows; those glyphs bring the
-    // font's own lines, so a screen that shows no character, such as a
-    // line of underlined spaces, draws its lines where the font puts them.
-    // The fill's glyphs change no pixel of a screen whose asks hold a set,
-    // so tier 2 holds the fill's first answer only where they hold none.
-    if !lines {
-        let fill: Vec<char> = vtium_font_helper::serve::LATIN_AND_BOX
-            .iter()
-            .flat_map(|&(a, b)| a..=b)
-            .filter_map(char::from_u32)
-            .collect();
-        hold(
-            &engine,
-            generated,
-            (at, vtium_font::Variant::default()),
-            (&fill, &[]),
-        )
-        .map_err(|why| format!("the frit {name}: {why}"))?;
-    }
+    // the fill's first answer holds regular glyphs, printable Latin, box
+    // drawing and the geometric shapes first, whatever the screen shows.
+    // Among them is U+25A1, which the console draws for a character no
+    // source of the frit holds, so a missing character draws as the
+    // frit's own U+25A1, as on the console, and not as the built-in font's
+    // hollow box. The same glyphs bring the font's own lines to a screen
+    // that shows no character, such as a line of underlined spaces. The
+    // rest of the fill brings glyphs of characters the screen does not
+    // show, which change none of its pixels, so tier 2 holds the fill's
+    // first answer alone.
+    //
+    // References:
+    // - ADR-1200 D22, step 6: the replacement glyph is U+25A1.
+    let fill: Vec<char> = vtium_font_helper::serve::LATIN_AND_BOX
+        .iter()
+        .flat_map(|&(a, b)| a..=b)
+        .filter_map(char::from_u32)
+        .collect();
+    hold(
+        &engine,
+        generated,
+        (at, vtium_font::Variant::default()),
+        (&fill, &[]),
+    )
+    .map_err(|why| format!("the frit {name}: {why}"))?;
     Ok(chosen)
 }
 
 /// Adds to the console's store `generated` the glyphs of `chars` and of
 /// `clusters` that the engine draws for the cell `at` in `variant`, as the
-/// helper answers an ask and the console takes the answer: whether the
-/// store took a set, which it does not when the engine draws none.
+/// helper answers an ask and the console takes the answer. The store
+/// takes no set when the engine draws no glyph.
 fn hold(
     engine: &vtium_font_helper::serve::Engine,
     generated: &vtium::deferred::Shared,
     (at, variant): (vtium_font::spacing::SpacedCell, vtium_font::Variant),
     (chars, clusters): (&[char], &[Vec<u32>]),
-) -> Result<bool, String> {
+) -> Result<(), String> {
     let want: Vec<u32> = chars.iter().map(|&c| u32::from(c)).collect();
     let Some(bytes) = engine.draw_variant(at, variant, &want, (clusters, true))? else {
-        return Ok(false);
+        return Ok(());
     };
     let len = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
     let set = Arc::new(Set::from_bytes(bytes).map_err(|e| format!("{e:?}"))?);
@@ -1000,7 +1225,8 @@ fn hold(
     let fresh = store
         .fresh((at, variant), set, &runs(&held), len)
         .ok_or("the store refused its glyphs")?;
-    Ok(store.add(fresh).is_some())
+    store.add(fresh);
+    Ok(())
 }
 
 /// Adds to the console's store `generated` the glyphs of `chars` and of
@@ -1439,5 +1665,39 @@ mod tests {
             [(0x61, 3), (0x78, 1), (0x7a, 1)]
         );
         assert!(runs(&[]).is_empty());
+    }
+
+    // Each of the VT review's font sets whose sources tier 2 pins draws
+    // from the pinned stand-ins and the tree's GNU Unifont; a set that
+    // names a file tier 2 does not pin, such as Terminus, is refused,
+    // naming the file. Each stand-in is a font tier 2 fetches.
+    #[test]
+    fn a_vt_review_font_set_draws_from_the_pinned_stand_ins() {
+        let dir = Path::new("/c");
+        let read = |name: &str| std::fs::read_to_string(vt_frit_path(name)).unwrap();
+        let text = vt_frit_text(&read("acceptance-outline"), dir).unwrap();
+        let sources: Vec<&str> = text.lines().filter(|l| l.starts_with("source=")).collect();
+        assert_eq!(
+            sources,
+            [
+                "source=outline:/c/DejaVuSansMono.ttf",
+                "source=outline:/c/NotoSansHebrew-Regular.ttf",
+                "source=outline:/c/NotoSansArabic-Regular.ttf",
+                "source=outline:/c/NotoSansDevanagari-Regular.ttf",
+                "source=outline:/c/NotoSansThai-Regular.ttf",
+                "source=outline:/c/NotoSansCJKjp-Regular.otf",
+                "source=outline:/c/NotoColorEmoji.ttf",
+                &format!("source=hex:{UNIFONT_HEX}"),
+            ]
+        );
+        assert!(text.contains("cover=U+F900-U+EFFFF\n"), "{text}");
+        assert_eq!(
+            vt_frit_text(&read("acceptance-bitmap"), dir),
+            Err("tier 2 pins no copy of /usr/share/kbd/consolefonts/ter-v16n.psf.gz".to_owned())
+        );
+        let pinned = || FONTS.iter().chain(&SCRIPT_FONTS).chain(&SHIPPED_FONTS);
+        for (_, file) in VT_STAND_INS {
+            assert!(pinned().any(|f| f.file == file), "{file}");
+        }
     }
 }

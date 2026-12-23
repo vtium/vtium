@@ -25,6 +25,10 @@ vtium accepts S7C1T and S8C1T, and its replies stay 7-bit either way. A program 
 These tests check what vtium does with the sequences on this page.
 
 - `c1_controls_and_their_announcers` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/c1-raw-bytes.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c1-raw-bytes.case)
+- [tools/conformance/corpus/cases/c1-utf8-controls.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c1-utf8-controls.case)
+- [tools/conformance/corpus/cases/c1-utf8-introducers.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c1-utf8-introducers.case)
+- [tools/conformance/corpus/cases/c1-utf8-unused.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/c1-utf8-unused.case)
 
 ## Where to read more
 

@@ -124,8 +124,8 @@ fn with_no_gl_each_screen_only_the_gpu_path_draws_is_not_run_with_the_reason() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("shaders-not-run");
     let run = OnlyRun {
         root: &root(),
-        goldens: &root().join("goldens"),
-        provisional: &[],
+        baselines: &root().join("baselines"),
+        unapproved: &[],
         actual_dir: &dir,
         diff_dir: &dir,
         rel: &dir,
@@ -152,25 +152,29 @@ fn with_no_gl_each_screen_only_the_gpu_path_draws_is_not_run_with_the_reason() {
 
 #[test]
 fn each_screen_only_the_gpu_path_draws_has_its_judge_s_files() {
-    // a screen judged against a drawing has a sidecar and no golden; one
-    // judged against its golden has no sidecar here, since its golden's
+    // a screen judged against a drawing has a sidecar and no baseline; one
+    // judged against its baseline has no sidecar here, since its baseline's
     // own sidecar, if any, lies beside it, as does a Ghostty shader's;
     // one drawn on the frame clock or while the grid slides is judged
     // against both, so it has both
     for c in GPU_ONLY {
         let name = c.screen.name;
-        let golden = root().join("goldens").join(format!("{name}.ppm"));
+        let baseline = root().join("baselines").join(format!("{name}.ppm"));
         let sidecar = root().join("gpu").join(format!("{name}.tol"));
         let look = matches!(
             c.judge,
-            Judge::Reference | Judge::Golden | Judge::OneTile { .. }
+            Judge::Reference | Judge::Baseline | Judge::OneTile { .. }
         );
         assert!(
             c.screen.vtlook.is_some() == look,
             "{name} draws a vtlook, or its clock's shader, or a slide"
         );
-        assert_eq!(golden.exists(), c.judge.by_golden(), "{name}: its golden");
-        if !matches!(c.judge, Judge::Golden | Judge::Ghostty(_)) {
+        assert_eq!(
+            baseline.exists(),
+            c.judge.by_baseline(),
+            "{name}: its baseline"
+        );
+        if !matches!(c.judge, Judge::Baseline | Judge::Ghostty(_)) {
             gpu::sidecar(&root(), name).unwrap_or_else(|e| panic!("{name}: {e}"));
         } else {
             assert!(!sidecar.exists(), "{name}: a sidecar judges nothing");

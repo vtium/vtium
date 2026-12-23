@@ -1,0 +1,22 @@
+title: Ink's colors, set with OSC 4, 10 and 11
+covers: color.palette.set, color.dynamic.set, ADR-1205 D10
+expected: The whole screen turns to white paper with black text. Red, yellow and magenta, normal and bright, print the same red, as the heading does. Black, green, blue, cyan and the gray explanations print black, and white vanishes into the paper. White text shows only on the red and black backgrounds.
+fail: Any color other than black, red and white, the dark background left at the edges, or text other than white lost in the paper.
+isolated: OSC 4, 10 and 11 change the colors of the whole screen.
+size: 40x12
+fixture:
+1 \e]4;0;#000000\e\\\e]4;1;#ff0000\e\\\e]4;2;#000000\e\\\e]4;3;#ff0000\e\\\e]4;4;#000000\e\\
++ \e]4;5;#ff0000\e\\\e]4;6;#000000\e\\\e]4;7;#ffffff\e\\\e]4;8;#000000\e\\\e]4;9;#ff0000\e\\
++ \e]4;10;#000000\e\\\e]4;11;#ff0000\e\\\e]4;12;#000000\e\\\e]4;13;#ff0000\e\\\e]4;14;#000000\e\\
++ \e]4;15;#ffffff\e\\\e]11;#ffffff\e\\\e]10;#000000\e\\\e[m\e[90mInk's 16 colors, as it prints them:
+2 \e[90m30-33 \e[m\e[30mblack   \e[31mred     \e[32mgreen   \e[33myellow \x20
+3 \e[90m34-37 \e[m\e[34mblue    \e[35mmagenta \e[36mcyan    \e[37mwhite  \x20
+4 \e[90m90-93 \e[m\e[90mblack   \e[91mred     \e[92mgreen   \e[93myellow \x20
+5 \e[90m94-97 \e[m\e[94mblue    \e[95mmagenta \e[96mcyan    \e[97mwhite  \x20
+6 \e[90mwhite text, SGR 97, on each background:
+7 \e[90m40-43 \e[m\e[40;97m black  \e[41;97m red    \e[42;97m green  \e[43;97m yellow\x20
+8 \e[90m44-47 \e[m\e[44;97m blue   \e[45;97m magenta\e[46;97m cyan   \e[47;97m white \x20
+9 \e[1;31merror:\e[22;39m the build failed in \e[34mmain.rs
+10 \e[31m- a deleted line
+11 \e[32m+ an added line
+12 \e[7m reverse video on the paper\x20

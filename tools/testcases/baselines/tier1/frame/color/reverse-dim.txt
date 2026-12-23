@@ -1,0 +1,14 @@
+size 40x2
+cursor 39,1
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 80
+frame-cursor 39,1 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 | red on blue  reversed  dimmed|
+cells 0 0-12 w=1 fg=#cd0000 bg=#0000ee ul=#cd0000
+cells 0 13-22 w=1 fg=#0000ee bg=#cd0000 ul=#0000ee inverse
+cells 0 23-30 w=1 fg=#660077 bg=#0000ee ul=#660077 dim
+row 1 | orange on navy  dim  reversed  default|
+cells 1 0-15 w=1 fg=#ff8700 bg=#000087 ul=#ff8700
+cells 1 16-20 w=1 fg=#7f4343 bg=#000087 ul=#7f4343 dim
+cells 1 21-30 w=1 fg=#000087 bg=#ff8700 ul=#000087 inverse

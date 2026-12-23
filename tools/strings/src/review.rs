@@ -69,12 +69,25 @@ pub struct WordsItem {
     /// and each literal of a function's body, a format template with its
     /// `{name}` parts as the source writes them.
     pub texts: Vec<String>,
+    /// Where each of its texts is in its words.rs, in the order of
+    /// `texts`.
+    pub sources: Vec<TextSource>,
     /// Its doc comment, its lines joined by spaces.
     pub doc: String,
     /// The code outside tests that names it, one entry for each function.
     pub shown_by: Vec<Place>,
     /// A line of a snapshot that shows its text, where one does.
     pub snapshot: Option<Place>,
+}
+
+/// Where a text of a words item is in its words.rs: the line of its
+/// literal, and the byte range of each literal that holds it. A function
+/// that writes the same literal twice in a row has one text with two
+/// ranges, and `vtium-strings import` rewrites both.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TextSource {
+    pub line: u32,
+    pub spans: Vec<(usize, usize)>,
 }
 
 /// A line of a file, and what to call it.
@@ -118,7 +131,7 @@ pub fn collect(root: &Path) -> Result<Review, String> {
             if item.test {
                 continue;
             }
-            let texts = texts(file, index);
+            let (texts, sources) = texts(file, index).into_iter().unzip();
             let mut found = WordsItem {
                 id: id(file, &item.name),
                 name: item.name.clone(),
@@ -142,6 +155,7 @@ pub fn collect(root: &Path) -> Result<Review, String> {
                     .collect(),
                 snapshot: None,
                 texts,
+                sources,
             };
             found.snapshot = snapshots.find(&found.texts);
             items.push(found);
@@ -410,10 +424,11 @@ fn captures(literal: &str) -> Vec<&str> {
     out
 }
 
-/// The texts of the item at `index`: each string literal of its body
-/// outside attributes, in order, with a repeat of the one before left out.
-fn texts(file: &File, index: usize) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+/// The texts of the item at `index`, with where each is: each string
+/// literal of its body outside attributes, in order, with a repeat of the
+/// one before folded into it.
+fn texts(file: &File, index: usize) -> Vec<(String, TextSource)> {
+    let mut out: Vec<(String, TextSource)> = Vec::new();
     for l in file
         .scan
         .literals
@@ -421,8 +436,15 @@ fn texts(file: &File, index: usize) -> Vec<String> {
         .filter(|l| l.item == Some(index) && l.passed_over != Some(PassedOver::Attribute))
     {
         let text = lex::value(&l.source);
-        if out.last() != Some(&text) {
-            out.push(text);
+        match out.last_mut() {
+            Some((last, source)) if *last == text => source.spans.push((l.start, l.end)),
+            _ => out.push((
+                text,
+                TextSource {
+                    line: l.line,
+                    spans: vec![(l.start, l.end)],
+                },
+            )),
         }
     }
     out

@@ -26,6 +26,8 @@ vtium draws a line through the middle of the text that follows SGR 9.
 These tests check what vtium does with the sequences on this page.
 
 - `strike_is_set_and_cleared` in [crates/vtium-term/tests/sgr.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sgr.rs)
+- [tools/conformance/corpus/cases/sgr-basic.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-basic.bin)
+- [tools/conformance/corpus/cases/sgr-strike.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/sgr-strike.bin)
 
 ## Where to read more
 

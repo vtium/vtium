@@ -24,8 +24,7 @@ use crate::scratch::Scratch;
 
 /// Head `a` with two displays: `A` on the device at `/dev/mem0`, and `B`
 /// on the one at `/dev/mem1`.
-const TWO_DISPLAYS: &str =
-    "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> a\n";
+const TWO_DISPLAYS: &str = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\ndisplay connector:mem/B -> a\n";
 
 /// The vtlook the tests measure: one spatial filter and a color filter,
 /// so a display that keeps it holds both a chain and a color table.

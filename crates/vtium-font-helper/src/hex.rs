@@ -279,8 +279,16 @@ mod tests {
             );
             assert!(e.contains(says), "{bad:?}: {e}");
         }
-        assert!(font(b"").unwrap_err().contains("empty"));
-        assert!(font(b"\n").unwrap_err().contains("empty"));
+        assert!(
+            font(b"")
+                .unwrap_err()
+                .contains(words::HEX_FONT_EMPTY_HOLDS_NO_GLYPH)
+        );
+        assert!(
+            font(b"\n")
+                .unwrap_err()
+                .contains(words::HEX_FONT_EMPTY_HOLDS_NO_GLYPH)
+        );
         assert!(font(b"\xff\n").unwrap_err().contains("not text"));
         // a gzipped file is not text either
         let gz = crate::decode::tests::gzip(good.as_bytes());

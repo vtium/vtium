@@ -136,18 +136,7 @@ impl Way {
 /// References:
 /// - ADR-1310 D6, "The ring inside the buffer": the margin, and the K slots the ring keeps for a slide.
 #[cfg(feature = "scroll-pan")]
-pub(super) const RING_MARGIN: u32 = 256 * (1 + SLIDE_ROWS);
-
-/// The rows the ring keeps beyond the screen for a slide: the overscan's
-/// K rows in a build with `smooth-scroll`, none without it.
-#[cfg(all(feature = "scroll-pan", feature = "smooth-scroll"))]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the overscan's bound is a few rows, and a const takes no `try_from`"
-)]
-const SLIDE_ROWS: u32 = vtium_render::OVERSCAN_ROWS as u32;
-#[cfg(all(feature = "scroll-pan", not(feature = "smooth-scroll")))]
-const SLIDE_ROWS: u32 = 0;
+pub(super) const RING_MARGIN: u32 = 256 * vtium_render::RING_EXTRA_ROWS;
 
 /// The buffer `view` asks its display for: under `auto` and `pan` on the
 /// CPU path, one longer than the screen by the ring that `renderer` draws

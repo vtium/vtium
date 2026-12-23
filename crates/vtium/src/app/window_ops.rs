@@ -78,7 +78,7 @@ impl App {
         };
         if head.views.is_empty() {
             log::info!(
-                "head {}: a program asked for a text area while the head has no display, so vtium ignores the request",
+                "display-group {}: a program asked for a text area while the head has no display, so vtium ignores the request",
                 head.name()
             );
             return;
@@ -164,7 +164,7 @@ impl App {
         if target != want {
             let asked = |n: Option<usize>, now: usize| n.unwrap_or(now);
             log::info!(
-                "head {name}: a program asked for a text area of {} rows and {} columns, which the displays cannot hold; the text area is {} rows and {} columns",
+                "display-group {name}: a program asked for a text area of {} rows and {} columns, which the displays cannot hold; the text area is {} rows and {} columns",
                 asked(want.1, grid.1),
                 asked(want.0, grid.0),
                 grid.1,
@@ -173,7 +173,7 @@ impl App {
         }
         if self.take_size(h, at, Some(grid)) {
             log::debug!(
-                "head {name}: a program asked for a text area of {} rows and {} columns, which vtium draws at {at} pixels high",
+                "display-group {name}: a program asked for a text area of {} rows and {} columns, which vtium draws at {at} pixels high",
                 grid.1,
                 grid.0
             );

@@ -1,0 +1,7 @@
+size 40x4
+cursor 16,3
+flags AUTO_WRAP
+row 0 |漢字 中文 日本語 ひらがな カタカナ|
+row 1 |한국어 한글 훈민정음 ＡＢＣ１２３|
+row 2 ||一|二|三|四|五|  a中b文c|
+row 3 ||ab|cd|ef|gh|ij||

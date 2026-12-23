@@ -30,6 +30,10 @@ These tests check what vtium does with the sequences on this page.
 - `no_reply_carries_the_requests_bytes` in [crates/vtium-term/src/terminal/reply.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/reply.rs)
 - `da1_reports_a_vt220_with_color` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
 - `da1_reports_sixel_while_sixel_is_offered` in [crates/vtium-term/tests/sixel.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/sixel.rs)
+- [tools/conformance/corpus/cases/host-identify.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/host-identify.bin)
+- [tools/conformance/corpus/cases/replies-da1.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/replies-da1.bin)
+- [tools/conformance/corpus/cases/six-off.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/six-off.bin)
+- [tools/conformance/corpus/cases/six-replies.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/six-replies.bin)
 - [tools/conformance/scenarios/reply-device-attributes.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/reply-device-attributes.scenario)
 
 ## Where to read more

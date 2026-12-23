@@ -96,6 +96,8 @@ standins=${VTIUM_VT_STANDINS:-}
 [ -n "$standins" ] || unset VTIUM_VT_DIR
 # shellcheck source=tools/vt/common.sh
 . "$here/common.sh"
+# shellcheck source=tools/vt/frit.inc
+. "$here/frit.inc"
 
 vt=${VTIUM_VT_NR:-}
 extra=()
@@ -206,37 +208,53 @@ if [ "$mode" = accept ]; then
 fi
 
 # The acceptance pass judges each font page in the font sets that the page's
-# "# frits:" and "# font-switch:" lines name. vtium draws a font only while
+# "# frits:" and "# font-switch:" lines name, and each test case the card
+# leaves out in the font sets its configurations name, which accept.sh reads
+# from the specimens binary. vtium draws a font only while
 # the batch file lists it, and treats any other font as missing, so a font
 # set whose fonts are not active draws in vtium's built-in font, and the
 # pass would judge that font instead. So before vtium starts, vt.sh asks
 # vtium check-config, with the binary the run starts, about each font set
 # the chosen pages use, and refuses the run when the check finds a font file
-# that vtium would treat as missing. A font file that does not exist is the
-# pass's own to report: accept.sh shows such a page as one it cannot show.
-inactive_re=": The font (/.+) is not active, so vtium treats it as missing and draws its characters from the next font in the set\. A font is active while (/.+) lists the file's path\."
-refused_re=": vtium treats the font (/.+) as missing, because (.+) vtium draws its characters from the next font in the set\.$"
-check_fonts() {
+# that vtium would treat as missing. An absent file skips its pages, so
+# offer to stop before sudo. ADR-1501 D6 keeps the reason with each skip.
+inactive_re=": The font (/.+) is not active\. vtium treats the font as missing and draws its characters from the next font in the font set\. A font is active while (/.+) lists the path of the font file\."
+refused_re=": vtium draws the characters of the font (/.+) from the next font in the font set\. vtium treats /.+ as missing, because (.+)$"
+check_fonts() (
+	local file font answer absent=() root=
+	if [ -n "$standins" ]; then root=${BIN_FONT_ROOT:-}; fi
+	local ACCEPT_FONT_ROOT=$root
 	local names name dir out status line batch='' refused='' found=() activate=() wanted=() seen=" "
-	names=$(ACCEPT_ONLY=${VTIUM_VT_PAGES:-} ACCEPT_PAGES='' "$here/accept.sh" --frits) ||
+	names=$(ACCEPT_ONLY=${VTIUM_VT_PAGES:-} ACCEPT_PAGES='' ACCEPT_SPECIMENS=$specimens "$here/accept.sh" --frits) ||
 		die "accept.sh cannot list the font sets the pass uses (above)"
 	[ -n "$names" ] || return 0
 	mapfile -t wanted <<<"$names"
-	dir=$(mktemp -d "${TMPDIR:-/tmp}/vt-fonts.XXXXXX") || die "cannot create a directory for the font check"
+	# The checkout may be under /tmp. Check private copies as the caller,
+	# since check-config rejects a font set under a world-writable parent.
+	# run-vt.sh still checks and stages the originals independently.
+	dir=$(mktemp -d "$HOME/.vtium-vt-fonts.XXXXXX") || die "cannot create a directory for the font check"
+	trap 'rm -rf -- "$dir"' EXIT
 	for name in "${wanted[@]}"; do
-		[ -f "$here/sections/frits/$name.vtfrit" ] || continue
+		file=$here/sections/frits/$name.vtfrit
+		[[ $name =~ ^[a-zA-Z0-9_.-]+$ && -f $file && ! -L $file ]] || die "cannot check font set $name at $file"
+		install -m 0600 -- "$file" "$dir/$name.vtfrit"
+		while IFS= read -r font; do
+			[[ -f $root$font || ( -n $root && $font == "$root/"* && -f $font ) ]] ||
+				absent+=("  $name: $font")
+		done < <(frit_files "$dir/$name.vtfrit")
 		printf 'font-name=%s\n' "$name" >"$dir/vtium.conf"
 		status=0
-		out=$("$bin" --font-frits="$here/sections/frits" check-config --no-devices "$dir/vtium.conf" 2>&1 >/dev/null) ||
+		out=$("$bin" --font-frits="$dir" check-config --no-devices "$dir/vtium.conf" 2>&1 >/dev/null) ||
 			status=$?
 		case $status in
 		0 | 1 | 6) ;;
 		*)
-			rm -rf -- "$dir"
 			die "vtium check-config failed with status $status on the font set $name, so vt.sh cannot tell whether its fonts are active:"$'\n'"$out" ;;
 		esac
 		while IFS= read -r line; do
-			if [[ $line =~ $inactive_re ]]; then
+			if [[ $line == "vtium does not read the font set $name from "* ]]; then
+				die "cannot check the fonts in $name. Check the permissions on the home directory."
+			elif [[ $line =~ $inactive_re ]]; then
 				found+=("  font set $name: ${BASH_REMATCH[1]} is not active")
 				batch=${BASH_REMATCH[2]}
 				[[ $seen == *" ${BASH_REMATCH[1]} "* ]] || activate+=("${BASH_REMATCH[1]}")
@@ -247,7 +265,15 @@ check_fonts() {
 			fi
 		done <<<"$out"
 	done
-	rm -rf -- "$dir"
+	if ((${#absent[@]})); then
+		echo "vt: Missing font files. The review skips pages that use these font sets." >&2
+		printf '%s\n' "${absent[@]}" >&2
+		if ((!${#found[@]})) && [ -z "${VTIUM_VT_DRY_RUN:-}" ]; then
+			printf 'Continue with skipped pages? [y/N] ' >&2
+			IFS= read -r answer && [[ $answer =~ ^[Yy]([Ee][Ss])?$ ]] ||
+				die "review canceled before starting vtium"
+		fi
+	fi
 	[ ${#found[@]} -gt 0 ] || return 0
 	{
 		echo "vt: vtium cannot use some fonts that the acceptance pass needs."
@@ -264,8 +290,8 @@ check_fonts() {
 			echo "For each other font, its line says why vtium refuses the file. Fix that, then start the pass again."
 	} >&2
 	exit 1
-}
-[ "$mode" != accept ] || check_fonts
+)
+if [ "$mode" = accept ]; then check_fonts; fi
 
 # The acceptance pass with a vtlook judges that look, so vtium must be able to
 # draw it. vtium reads a vtlook from its folders, /etc/vtium/looks and the
@@ -278,7 +304,7 @@ check_fonts() {
 # vt.sh refuses the run and prints what the check says of the vtlook. The
 # check's notes, such as a filter the CPU path skips, are printed, and the
 # run goes on.
-look_failed_re=": (The vtlook .+ has errors|This build of vtium has no frame filters), so "
+look_failed_re=": (The vtlook .+ has errors|This build of vtium has no frame filters)\. "
 check_look() {
 	local dir out status line path_opt=() lines=() failed=
 	[ -n "$look" ] || return 0

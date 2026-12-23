@@ -28,7 +28,7 @@ pub fn frits(config: &Config) -> PathBuf {
 
 /// Whether `name` is a frit's name (ADR-1200 D1): 1 to 64 characters of
 /// `A-Z a-z 0-9 . _ + -`, not starting with `.`.
-pub(super) fn frit_name(name: &str) -> bool {
+pub fn frit_name(name: &str) -> bool {
     (1..=64).contains(&name.len())
         && !name.starts_with('.')
         && name
@@ -418,26 +418,18 @@ pub(super) fn frit_outline(text: &str) -> bool {
     })
 }
 
-/// Whether a frit's `text`, with its layers in place, names no source of
-/// its own, only its layers' sources. The built-in font then draws the
-/// text in its own cell, and the layers' fonts draw the characters the
-/// built-in font lacks, so the frit has no cell of its own to ask the
-/// font helper for.
+/// The sources in the set itself. A layer supplies glyphs but
+/// never sets the text cell.
 ///
 /// References:
-/// - ADR-1204 D5: a layer's font never sets the cell, and the built-in
-///   font takes the place of a missing text font.
-pub(super) fn frit_layers_only(text: &str) -> bool {
-    !text
-        .split('\n')
+/// - ADR-1204 D5: the set's own first source is the text font.
+pub(super) fn set_sources(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n')
         .zip(layer::lines(text))
-        .any(|(line, from)| {
-            matches!(from, layer::Line::Set(_))
-                && line
-                    .split('#')
-                    .next()
-                    .and_then(|body| body.split_once('='))
-                    .is_some_and(|(k, _)| k.trim() == "source")
+        .filter(|(_, from)| matches!(from, layer::Line::Set(_)))
+        .filter_map(|(line, _)| {
+            let (key, value) = line.split('#').next()?.split_once('=')?;
+            (key.trim() == "source").then(|| value.trim())
         })
 }
 

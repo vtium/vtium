@@ -26,6 +26,8 @@ These tests check what vtium does with the sequences on this page.
 
 - `no_reply_carries_the_requests_bytes` in [crates/vtium-term/src/terminal/reply.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/src/terminal/reply.rs)
 - `osc_4_reports_palette_colors` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/host-palette.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/host-palette.bin)
+- [tools/conformance/corpus/cases/osc-long.case](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/osc-long.case)
 
 ## Where to read more
 

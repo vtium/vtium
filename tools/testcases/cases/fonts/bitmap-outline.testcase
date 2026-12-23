@@ -1,0 +1,32 @@
+# Outline glyphs that fill the gaps of a bitmap font. Both font sets start
+# with Terminus at 8x16 and fill the characters it lacks from outline fonts:
+# DejaVu Sans for the symbols, Noto Sans for Hebrew and Devanagari, Noto
+# Sans CJK. In bitmap-outline those outline glyphs draw 1-bit and hinted to
+# the pixel grid, so the test case reads as one bitmap font.
+# bitmap-outline-smooth adds render=smooth under each outline source, and
+# its outline glyphs draw antialiased. Box drawing and blocks are vtium's
+# own sprites in both.
+#
+# References:
+# - ADR-1200 D1, the render= row: the 1-bit default behind a bitmap first
+#   source, the threshold, and render=smooth.
+title: Outline glyphs behind a bitmap font
+covers: text.outline, ADR-1200 D1
+expected: In bitmap-outline every character has hard edges, each pixel fully on or off: the symbols, Hebrew, Devanagari and CJK match Terminus's Latin letters. In bitmap-outline-smooth those characters have soft grey edges. Emoji stay in color in both.
+fail: Soft grey edges in bitmap-outline, hard edges on the outline characters in bitmap-outline-smooth, a stroke broken or missing, or an emoji in one color.
+configurations: bitmap-outline, bitmap-outline-smooth
+configurations-reason: It judges how the outline fonts behind a bitmap first font draw, so it runs in the two font sets that put them there, one with each render= setting.
+size: 40x12
+fixture:
+1 \e[90mLatin, from Terminus:
+2 Hamburgefonstiv 0123456789 AEOU aeou
+3 \e[90mSymbols, from DejaVu Sans:
+4 ★ ☆ ♠ ♣ ♥ ∀ ∃ ∑ ≠ ∂ ∫ ⇒ ⇔ ✓ ✗ ♪ ♫ ℃
+5 \e[90mHebrew, Noto:   \e[mשלום עולם
+6 \e[90mDevanagari:     \e[mनमस्ते दुनिया
+7 \e[90mCJK, Noto:      \e[m中文 日本語 한국어
+8 \e[90mBold:           \e[m\e[1mHamburg ★ ∀ ∑ 中文
+9 \e[90mReverse:        \e[m\e[7mHamburg ★ ∀ ∑ 中文
+10 \e[90mEmoji, color:   \e[m😀 🚀 🌈
+11 \e[90mBoxes, vtium:   \e[m┌──┬──┐ ▀▄█ ░▒▓
+12                 └──┴──┘ ▄▀█ ░▒▓

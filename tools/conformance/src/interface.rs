@@ -1,8 +1,8 @@
-//! The interface check: vtium-replay, the copied goldens and vtium's own
-//! goldens against the interface's own blocks, beside the verdict on each
+//! The interface check: vtium-replay and tier 1's baselines against the
+//! interface's own blocks, beside the verdict on each
 //! case.
 //!
-//! Every line of every golden is a form of its kind in the grammar, the
+//! Every line of every baseline is a form of its kind in the grammar, the
 //! kinds come in the order of the view's `structure`, and each block keeps
 //! the numbering rules of INTERFACE.md's "Blocks"; every worked example
 //! replays to the output the interface shows, but one that needs a
@@ -26,15 +26,14 @@ mod refusals;
 
 pub use refusals::{exit_code, refusals};
 
-/// The goldens by view, in the copied corpus and in vtium's own cases;
-/// the draw2 goldens were not copied, as vtium has no draw2 view.
-/// Each view with the directory of its goldens, and whether a corpus must
-/// have the directory: the display view's goldens are only for vtium's own
-/// cases of right-to-left text.
-const GOLDENS: [(&str, &str, bool); 3] = [
-    ("screen", "golden", true),
-    ("frame", "golden-frame", true),
-    ("display", "golden-display", false),
+/// The baselines by view; the draw2 baselines were not copied, as vtium
+/// has no draw2 view. Each view with the directory of its baselines, and
+/// whether a case list must have the directory: the display view's
+/// baselines are only for the cases of right-to-left text.
+const BASELINES: [(&str, &str, bool); 3] = [
+    ("screen", "baselines", true),
+    ("frame", "baselines-frame", true),
+    ("display", "baselines-display", false),
 ];
 
 /// What one check counted, and the faults it found.
@@ -49,8 +48,8 @@ pub struct Tally {
 /// Every check's tally.
 #[derive(Clone, Debug, Default)]
 pub struct Check {
-    pub goldens: usize,
-    pub golden_faults: Vec<String>,
+    pub baselines: usize,
+    pub baseline_faults: Vec<String>,
     pub examples: Tally,
     pub palettes: Tally,
     pub refusals: Tally,
@@ -60,7 +59,7 @@ pub struct Check {
 impl Check {
     pub fn faults(&self) -> Vec<String> {
         [
-            &self.golden_faults,
+            &self.baseline_faults,
             &self.examples.faults,
             &self.palettes.faults,
             &self.refusals.faults,
@@ -79,9 +78,9 @@ impl Check {
             n => format!(", {n} left out for features or views not declared"),
         };
         format!(
-            "replay-interface: {} goldens parse; {} examples replay as shown{skipped}; \
+            "replay-interface: {} baselines parse; {} examples replay as shown{skipped}; \
              {} palettes match; {} refusals exit as given; {} grammar controls hold",
-            self.goldens,
+            self.baselines,
             self.examples.count,
             self.palettes.count,
             self.refusals.count,
@@ -91,23 +90,18 @@ impl Check {
 }
 
 /// Runs every check: `texts` are the interface's documents, in order,
-/// `corpora` the copied corpus and vtium's own cases, whose goldens are
-/// read, and `describe` what vtium-replay's `--describe` prints.
-pub fn check(spec: &Spec, texts: &[&str], corpora: &[&Corpus], describe: &str) -> Check {
+/// `corpus` tier 1's case list, whose baselines are read, and `describe`
+/// what vtium-replay's `--describe` prints.
+pub fn check(spec: &Spec, texts: &[&str], corpus: &Corpus, describe: &str) -> Check {
     let declared: BTreeSet<String> = describe
         .lines()
         .filter_map(|l| l.strip_prefix("feature "))
         .map(str::to_owned)
         .collect();
-    let (mut goldens_read, mut golden_faults) = (0usize, Vec::new());
-    for corpus in corpora {
-        let (count, faults) = goldens(spec, corpus);
-        goldens_read = goldens_read.saturating_add(count);
-        golden_faults.extend(faults);
-    }
+    let (baselines_read, baseline_faults) = baselines(spec, corpus);
     Check {
-        goldens: goldens_read,
-        golden_faults,
+        baselines: baselines_read,
+        baseline_faults,
         examples: examples(texts, spec, &declared),
         palettes: palettes(texts),
         refusals: refusals(exit_code),
@@ -115,10 +109,10 @@ pub fn check(spec: &Spec, texts: &[&str], corpora: &[&Corpus], describe: &str) -
     }
 }
 
-/// Every golden of `corpus` against the grammar, sized by its
-/// `cases.list`. A fault names the golden by the corpus's directory, such
-/// as `vtium/golden/kit-anim.txt`.
-fn goldens(spec: &Spec, corpus: &Corpus) -> (usize, Vec<String>) {
+/// Every baseline of `corpus` against the grammar, sized by its
+/// `cases.list`. A fault names the baseline by the corpus's directory, such
+/// as `corpus/baselines/kit-anim.txt`.
+fn baselines(spec: &Spec, corpus: &Corpus) -> (usize, Vec<String>) {
     let set = corpus
         .root
         .file_name()
@@ -132,7 +126,7 @@ fn goldens(spec: &Spec, corpus: &Corpus) -> (usize, Vec<String>) {
         .collect();
     let mut faults = Vec::new();
     let mut count = 0usize;
-    for (view, dir, required) in GOLDENS {
+    for (view, dir, required) in BASELINES {
         let mut files: Vec<PathBuf> = match std::fs::read_dir(corpus.root.join(dir)) {
             Ok(entries) => entries
                 .filter_map(|e| e.ok().map(|e| e.path()))
@@ -146,7 +140,7 @@ fn goldens(spec: &Spec, corpus: &Corpus) -> (usize, Vec<String>) {
         };
         files.sort();
         if files.is_empty() {
-            faults.push(format!("no goldens in {set}/{dir}/"));
+            faults.push(format!("no baselines in {set}/{dir}/"));
         }
         for path in files {
             count = count.saturating_add(1);

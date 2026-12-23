@@ -3,23 +3,35 @@
 //! its parts and written back as the line that was sent.
 //!
 //! vtium listens on `/run/vtium/ttyN/control`. A request is one line:
-//! `reload` reads vtium.conf and the batch again; `trial` tries the
+//! `reload` reads vtium.conf and the batch again; `next-session` says that
+//! a new vtium.conf and batch are installed and wait, so vtium reads them
+//! again, as `reload` does, when the next session starts on the VT, and
+//! leaves the running sessions as they are until then; `trial` tries the
 //! candidate staged in the VT's `trial/` until a person keeps it with
-//! `k`; `preview` shows that candidate for a while and always goes back;
-//! `revert` ends a trial that runs; `head active NAME` makes the head
-//! named NAME the active head, the one roaming keyboards type into; and
+//! `k`; `preview HEAD CONSOLE` shows that candidate for a while, keeps
+//! it for the session in console CONSOLE of the display group HEAD when a
+//! person presses `k`, and goes back otherwise; `head active NAME` makes
+//! the head named NAME the active head, the one roaming keyboards type into; and
 //! `identify` labels every lit display for a few seconds with its name and
 //! its head's. On a trial's connection, vtium-config sends one more line,
 //! `installed`, once it has written the kept candidate into `/etc/vtium`.
-//! Only `head active` takes an argument.
+//! Only `head active` and `preview` take arguments.
+//! vtium answers `next-session` with `ok` at once, and the reload it waits
+//! for answers no request.
 //!
 //! An answer is one line of codes: `ok`, then an item
 //! `next-session=KEY`, `restart=KEY` or `sessions-end=head:NAME` for each
 //! change that waits after a reload; `kept`, on a trial's connection once
-//! `k` keeps the candidate; or `error` and a code, `not-applied` with its
-//! reason, `not-allowed`, `no-candidate`, `candidate-invalid`,
-//! `trial-running`, `no-trial`, `no-supervisor`, `reverted` or
-//! `unknown-request`. `head active` has codes of its own, which
+//! `k` keeps the candidate; `runs`, to a `trial` whose candidate changes
+//! nothing that the VT runs already, so vtium tries nothing; or `error`
+//! and a code, `not-applied` with its reason, `not-allowed`,
+//! `no-candidate`, `candidate-invalid`, `trial-running`, `no-supervisor`,
+//! `no-session`, `closes-policy`, `reverted`, `timed-out` or
+//! `unknown-request`. A trial ends in one of
+//! three outcomes, each with its answer: `kept`, `error reverted` and
+//! `error timed-out`. A trial's connection that closes before `installed`
+//! goes back, which is how vtium-config ends a trial it does not go on
+//! with. `head active` has codes of its own, which
 //! [`HeadAnswer`] reads: `ok`, `error no-such-head` and the name asked
 //! for, and `error isolated`. `identify` has codes of its own too, which
 //! [`IdentifyAnswer`] reads: `ok`, and `error osd-off` when the on-screen
@@ -34,6 +46,7 @@
 //! - ADR-1406 D7: the answer to `reload`, its codes, and that a code keeps its meaning.
 //! - ADR-1401 D5: which head can be the active head.
 //! - ADR-1401 D12, "The overlay" and the bullets after it: `identify`, its answer type and its codes.
+//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, and the next login on a VT takes the change, which `next-session` tells vtium.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -44,16 +57,19 @@ pub const FILE: &str = "control";
 /// The request that asks vtium to reload vtium.conf and the batch.
 pub const RELOAD: &str = "reload";
 
+/// The request that tells vtium that a new vtium.conf and batch are
+/// installed, and that it reads them again, as `reload` does, when the
+/// next session starts on its VT.
+pub const NEXT_SESSION: &str = "next-session";
+
 /// The request that asks vtium to try the candidate staged in its VT's
 /// `trial/` until a person keeps it.
 pub const TRIAL: &str = "trial";
 
 /// The request that asks vtium to show the candidate staged in its VT's
-/// `trial/` for a while and then go back.
+/// `trial/` for a while, and keep it for the session that asked when a
+/// person presses `k`; the session's display group and console follow.
 pub const PREVIEW: &str = "preview";
-
-/// The request that asks vtium to end the trial that runs and go back.
-pub const REVERT: &str = "revert";
 
 /// The line vtium-config sends on a trial's connection once it has
 /// written the kept candidate into `/etc/vtium`, which ends the trial.
@@ -81,16 +97,19 @@ pub const HEAD_NAME_MAX: usize = crate::NAME_MAX;
 pub enum Request {
     /// Read vtium.conf and the batch again and apply them.
     Reload,
+    /// A new vtium.conf and batch are installed: read them again and apply
+    /// them, as [`Request::Reload`] does, when the next session starts on
+    /// the VT, so the sessions that run keep what they run until then.
+    NextSession,
     /// Apply the candidate staged in the VT's `trial/`, show the
     /// countdown's notice, and keep the candidate only if a person
     /// presses `k` at the machine.
     Trial,
-    /// Apply the candidate staged in the VT's `trial/`, show the
-    /// countdown's notice, and always go back once it ends.
-    Preview,
-    /// End the trial that runs and go back to the configuration that ran
-    /// before it.
-    Revert,
+    /// Apply the candidate staged in the VT's `trial/` and show the
+    /// countdown's notice. `k` keeps the candidate for the session named,
+    /// until it ends; anything else goes back. `None` where the line names
+    /// no session, which vtium refuses.
+    Preview(Option<Session>),
     /// On a trial's connection after `kept`: the kept candidate is now in
     /// `/etc/vtium`, so the trial ends and vtium keeps running it.
     Installed,
@@ -108,26 +127,30 @@ impl Request {
     pub fn parse(line: &str) -> Option<Request> {
         match line.strip_suffix('\n').unwrap_or(line) {
             RELOAD => Some(Request::Reload),
+            NEXT_SESSION => Some(Request::NextSession),
             TRIAL => Some(Request::Trial),
-            PREVIEW => Some(Request::Preview),
-            REVERT => Some(Request::Revert),
+            PREVIEW => Some(Request::Preview(None)),
             INSTALLED => Some(Request::Installed),
             IDENTIFY => Some(Request::Identify),
             line => {
+                if let Some(rest) = line.strip_prefix(PREVIEW).and_then(|r| r.strip_prefix(' ')) {
+                    return Session::parse(rest).map(|s| Request::Preview(Some(s)));
+                }
                 let name = line.strip_prefix(HEAD_ACTIVE)?.strip_prefix(' ')?;
                 head_name(name).then(|| Request::HeadActive(name.to_owned()))
             }
         }
     }
 
-    /// The request's words, without the argument of `head active`. The
-    /// request's [`Display`](fmt::Display) gives the whole line.
+    /// The request's words, without the arguments of `head active` and
+    /// `preview`. The request's [`Display`](fmt::Display) gives the whole
+    /// line.
     pub fn word(&self) -> &'static str {
         match self {
             Request::Reload => RELOAD,
+            Request::NextSession => NEXT_SESSION,
             Request::Trial => TRIAL,
-            Request::Preview => PREVIEW,
-            Request::Revert => REVERT,
+            Request::Preview(_) => PREVIEW,
             Request::Installed => INSTALLED,
             Request::HeadActive(_) => HEAD_ACTIVE,
             Request::Identify => IDENTIFY,
@@ -148,13 +171,47 @@ impl fmt::Display for Request {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Request::HeadActive(name) => write!(f, "{HEAD_ACTIVE} {name}"),
+            Request::Preview(Some(session)) => write!(f, "{PREVIEW} {session}"),
             other => f.write_str(other.word()),
         }
     }
 }
 
+/// The session a preview names: the console `console` of the display
+/// group `head`, as vtium gives each session `VTIUM_HEAD` and
+/// `VTIUM_CONSOLE`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Session {
+    pub head: String,
+    pub console: u64,
+}
+
+impl Session {
+    /// The session that `text`, `HEAD CONSOLE`, names: a head's name as
+    /// `head active` takes it, then the console's id in decimal. `None`
+    /// for text in no such form.
+    pub fn parse(text: &str) -> Option<Session> {
+        let (head, console) = text.split_once(' ')?;
+        let digits = !console.is_empty() && console.bytes().all(|b| b.is_ascii_digit());
+        if !(head_name(head) && digits) {
+            return None;
+        }
+        Some(Session {
+            head: head.to_owned(),
+            console: console.parse().ok()?,
+        })
+    }
+}
+
+/// The session as a preview's line names it: `HEAD CONSOLE`.
+impl fmt::Display for Session {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", self.head, self.console)
+    }
+}
+
 /// The control socket of VT `vt` under `run`, the folder of the VTs' run
-/// directories: `/run/vtium/ttyN/control` for [`crate::grant::RUN_DIR`].
+/// directories: `/run/vtium/ttyN/control` for [`crate::run::RUN_DIR`].
 pub fn socket_path(run: &Path, vt: u16) -> PathBuf {
     run.join(format!("tty{vt}")).join(FILE)
 }
@@ -217,12 +274,17 @@ impl Reason {
 pub enum Answer {
     /// The request did what it asked. After `reload`, the file applied
     /// and these changes wait. After `trial` or `preview`, the
-    /// countdown's notice shows; after `preview`, a second `ok` says that
-    /// `k` kept the previewed path. After `revert`, vtium went back.
+    /// countdown's notice shows; `preview` answers `ok` once, when `k`
+    /// keeps its candidate for the session that asked.
     Ok(Vec<Wait>),
     /// A person pressed `k` during a trial's countdown, so vtium keeps
     /// the candidate until vtium-config sends `installed`.
     Kept,
+    /// The answer to `trial` when the VT already runs every change the
+    /// candidate makes, as after a confirmed Use: vtium tries nothing and
+    /// shows no banner, and vtium-config installs the candidate with no
+    /// trial.
+    Runs,
     /// The file did not apply, for this reason, and vtium keeps its
     /// running configuration.
     NotApplied(Reason),
@@ -237,14 +299,23 @@ pub enum Answer {
     /// A trial of a configuration runs, so vtium did not reload or start
     /// another trial.
     TrialRunning,
-    /// No trial runs, so there is nothing to revert.
-    NoTrial,
     /// Going back from the candidate needs vtium to restart, and vtium
     /// found no service manager that would start it again.
     NoSupervisor,
+    /// The preview names no session, or one that vtium does not run, so
+    /// no session could keep it.
+    NoSession,
+    /// The preview's candidate closes the open policy that runs, which no
+    /// reload opens again, so vtium does not try it.
+    ClosesPolicy,
     /// The trial or preview went back to the configuration that ran
-    /// before it: a key other than `k` was pressed, or the time ran out.
+    /// before it: a key other than `k` was pressed, or a kept trial's
+    /// `installed` never came. A preview answers it
+    /// at the end of its count too.
     Reverted,
+    /// The trial went back to the configuration that ran before it,
+    /// because vtium's countdown ended with no key pressed.
+    TimedOut,
     /// vtium does not know the request.
     UnknownRequest,
     /// An answer this reader does not know, as it came.
@@ -258,6 +329,7 @@ pub enum Answer {
 pub const ANSWERS: &[&str] = &[
     "ok",
     "kept",
+    "runs",
     "error not-applied invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error not-applied untrusted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error not-applied missing", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
@@ -266,9 +338,11 @@ pub const ANSWERS: &[&str] = &[
     "error no-candidate", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error candidate-invalid", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error trial-running", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
-    "error no-trial", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error no-supervisor", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error no-session", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error closes-policy", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error reverted", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
+    "error timed-out", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
     "error unknown-request", // not on screen: an answer of the control socket's protocol, listed for the tests that say each in words
 ];
 
@@ -299,13 +373,16 @@ impl Answer {
                 Answer::NotApplied(Reason::read(code))
             }
             (Some("kept"), None, ..) => Answer::Kept,
+            (Some("runs"), None, ..) => Answer::Runs,
             (Some("error"), Some("not-allowed"), None, None) => Answer::NotAllowed,
             (Some("error"), Some("no-candidate"), None, None) => Answer::NoCandidate,
             (Some("error"), Some("candidate-invalid"), None, None) => Answer::CandidateInvalid,
             (Some("error"), Some("trial-running"), None, None) => Answer::TrialRunning,
-            (Some("error"), Some("no-trial"), None, None) => Answer::NoTrial,
             (Some("error"), Some("no-supervisor"), None, None) => Answer::NoSupervisor,
+            (Some("error"), Some("no-session"), None, None) => Answer::NoSession,
+            (Some("error"), Some("closes-policy"), None, None) => Answer::ClosesPolicy,
             (Some("error"), Some("reverted"), None, None) => Answer::Reverted,
+            (Some("error"), Some("timed-out"), None, None) => Answer::TimedOut,
             (Some("error"), Some("unknown-request"), None, None) => Answer::UnknownRequest,
             _ => Answer::Other(line.to_owned()),
         }
@@ -427,13 +504,16 @@ impl fmt::Display for Answer {
             }
             Answer::NotApplied(reason) => write!(f, "error not-applied {}", reason.code()), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Kept => f.write_str("kept"),
+            Answer::Runs => f.write_str("runs"),
             Answer::NotAllowed => f.write_str("error not-allowed"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::NoCandidate => f.write_str("error no-candidate"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::CandidateInvalid => f.write_str("error candidate-invalid"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::TrialRunning => f.write_str("error trial-running"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
-            Answer::NoTrial => f.write_str("error no-trial"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::NoSupervisor => f.write_str("error no-supervisor"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::NoSession => f.write_str("error no-session"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::ClosesPolicy => f.write_str("error closes-policy"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::Reverted => f.write_str("error reverted"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
+            Answer::TimedOut => f.write_str("error timed-out"), // not on screen: a reply of the control socket's protocol, which vtium-config reads
             Answer::UnknownRequest => f.write_str("error unknown-request"), // not on screen: a reply of the control socket's protocol, which vtium reload reads
             Answer::Other(line) => f.write_str(line),
         }
@@ -477,12 +557,13 @@ mod tests {
             ),
             ("error not-allowed", Answer::NotAllowed),
             ("kept", Answer::Kept),
+            ("runs", Answer::Runs),
             ("error no-candidate", Answer::NoCandidate),
             ("error candidate-invalid", Answer::CandidateInvalid),
             ("error trial-running", Answer::TrialRunning),
-            ("error no-trial", Answer::NoTrial),
             ("error no-supervisor", Answer::NoSupervisor),
             ("error reverted", Answer::Reverted),
+            ("error timed-out", Answer::TimedOut),
             ("error unknown-request", Answer::UnknownRequest),
             ("busy", Answer::Other("busy".into())),
             ("kept later", Answer::Other("kept later".into())),
@@ -542,18 +623,21 @@ mod tests {
             Some(match answer {
                 Answer::Ok(_) => 0,
                 Answer::Kept => 1,
-                Answer::NotApplied(Reason::Invalid) => 2,
-                Answer::NotApplied(Reason::Untrusted) => 3,
-                Answer::NotApplied(Reason::Missing) => 4,
-                Answer::NotApplied(Reason::ClosedPolicy) => 5,
-                Answer::NotAllowed => 6,
-                Answer::NoCandidate => 7,
-                Answer::CandidateInvalid => 8,
-                Answer::TrialRunning => 9,
-                Answer::NoTrial => 10,
+                Answer::Runs => 2,
+                Answer::NotApplied(Reason::Invalid) => 3,
+                Answer::NotApplied(Reason::Untrusted) => 4,
+                Answer::NotApplied(Reason::Missing) => 5,
+                Answer::NotApplied(Reason::ClosedPolicy) => 6,
+                Answer::NotAllowed => 7,
+                Answer::NoCandidate => 8,
+                Answer::CandidateInvalid => 9,
+                Answer::TrialRunning => 10,
                 Answer::NoSupervisor => 11,
-                Answer::Reverted => 12,
-                Answer::UnknownRequest => 13,
+                Answer::NoSession => 12,
+                Answer::ClosesPolicy => 13,
+                Answer::Reverted => 14,
+                Answer::TimedOut => 15,
+                Answer::UnknownRequest => 16,
                 Answer::NotApplied(Reason::Other(_)) | Answer::Other(_) => return None,
             })
         }
@@ -565,7 +649,20 @@ mod tests {
                 form(&answer)
             })
             .collect();
-        assert_eq!(forms, (0..=13).map(Some).collect::<Vec<_>>());
+        assert_eq!(forms, (0..=16).map(Some).collect::<Vec<_>>());
+    }
+
+    // A trial whose countdown ran out has an answer of its own, apart from
+    // one a key sent back: the list of answers holds it, and it
+    // reads as a code this reader knows, not as an answer kept as it came.
+    #[test]
+    fn a_trial_that_timed_out_has_an_answer_of_its_own() {
+        let line = "error timed-out";
+        assert!(ANSWERS.contains(&line), "the list holds {line}");
+        let answer = Answer::parse(line);
+        assert!(!matches!(answer, Answer::Other(_)), "{answer:?}");
+        assert_ne!(answer, Answer::Reverted);
+        assert_eq!(answer.to_string(), line);
     }
 
     // Each answer to `identify` reads into its parts and writes back as
@@ -609,9 +706,16 @@ mod tests {
     fn each_request_reads_from_its_line_and_writes_back_as_it_came() {
         for (line, request) in [
             ("reload", Request::Reload),
+            ("next-session", Request::NextSession),
             ("trial", Request::Trial),
-            ("preview", Request::Preview),
-            ("revert", Request::Revert),
+            ("preview", Request::Preview(None)),
+            (
+                "preview desk 3",
+                Request::Preview(Some(Session {
+                    head: "desk".into(),
+                    console: 3,
+                })),
+            ),
             ("installed", Request::Installed),
             ("identify", Request::Identify),
             ("head active desk", Request::HeadActive("desk".into())),
@@ -631,7 +735,8 @@ mod tests {
             "confirm",
             "trial now",
             "Trial",
-            "revert\n\n",
+            "revert",
+            "installed\n\n",
             "kept",
             "identify now",
             "Identify",
@@ -641,6 +746,11 @@ mod tests {
             "head  active desk",
             "head activedesk",
             "head active de\tsk",
+            "preview desk",
+            "preview desk 3 4",
+            "preview desk -3",
+            "preview desk x",
+            "preview  desk 3",
             &long,
         ] {
             assert_eq!(Request::parse(line), None, "{line:?}");
@@ -650,7 +760,7 @@ mod tests {
     #[test]
     fn a_vt_s_socket_is_in_its_run_directory() {
         assert_eq!(
-            socket_path(Path::new(crate::grant::RUN_DIR), 2),
+            socket_path(Path::new(crate::run::RUN_DIR), 2),
             Path::new("/run/vtium/tty2/control")
         );
     }

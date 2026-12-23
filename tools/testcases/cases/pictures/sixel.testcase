@@ -1,0 +1,35 @@
+# Sixel pictures (DCS q) over text. Three opaque bars in red, green and
+# blue, each 48x32 pixels, six cells by two in an 8x16 cell, beside six
+# text cells by two of the same color (SGR 48;2). Then a frame 304x48
+# pixels, 38 cells by three, its sides 5 pixels thick and its middle
+# transparent (P2=1), over a row of words. vtium draws a sixel above the
+# text, so the words show where the frame has no pixels.
+#
+# The page 95-sixel made its pictures for the cell size the terminal
+# reported (XTWINOPS 16). A fixture is the same bytes everywhere, so the
+# pictures are made for an 8x16 cell, and the test case runs only where
+# the cell is 8x16.
+title: Sixel bars and a frame clear inside
+covers: image.sixel
+expected: Each sixel bar the same color as the text cells beside it and as tall as them, two rows; an orange frame around a row of words, its middle clear, so every word inside it shows whole.
+fail: A bar of another color or size, a black box over the words where the frame should be clear, or no pictures at all.
+size: 40x9
+configurations: unifont, unifont-1bit, acceptance-bitmap
+configurations-reason: Its pictures are made for an 8x16 cell, so each covers whole cells only in the configurations whose cell is 8x16.
+fixture:
+1 \e[90msixel bars, each by cells of its color
+2 \eP0;1;0q"1;1;48;32#1;2;100;0;0#1!48~-#1!48~-#1!48~-#1!48~-#1!48~-#1!48B\e\\
++ \e[{row 2};{col 8}H\e[48;2;255;0;0m      \e[m
++ \e[{row 3};{col 8}H\e[48;2;255;0;0m      \e[m
++ \e[{row 2};{col 14}H\eP0;1;0q"1;1;48;32#1;2;0;100;0#1!48~-#1!48~-#1!48~-#1!48~-#1!48~-#1!48B\e\\
++ \e[{row 2};{col 21}H\e[48;2;0;255;0m      \e[m
++ \e[{row 3};{col 21}H\e[48;2;0;255;0m      \e[m
++ \e[{row 2};{col 27}H\eP0;1;0q"1;1;48;32#1;2;0;0;100#1!48~-#1!48~-#1!48~-#1!48~-#1!48~-#1!48B\e\\
++ \e[{row 2};{col 34}H\e[48;2;0;0;255m      \e[m
++ \e[{row 3};{col 34}H\e[48;2;0;0;255m      \e[m
+4 \e[90msixel  text  sixel  text  sixel  text
+6 \e[90ma sixel frame with a clear middle:
+8 \x20\x20WORDS SHOW THROUGH THE CLEAR MIDDLE
+7 \e[{row 7};{col 2}H\eP0;1;0q"1;1;304;48#1;2;100;60;0#1!5~!294^!5~-
++ #1!5~!294?!5~-#1!5~!294?!5~-#1!5~!294?!5~-#1!5~!294?!5~-#1!5~!294?!5~-#1!5~!294?!5~-
++ #1!5~!294}!5~-\e\\

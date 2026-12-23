@@ -1,0 +1,47 @@
+# Lines of double size for the characters that are not plain text. ESC # 6
+# (DECDWL) makes a line double width, and ESC # 3 and ESC # 4 (DECDHL) make
+# a pair of lines the top and the bottom half of one double-height line.
+# Each sample is written on a line of the normal size, a double-width line
+# and a double-height pair: color emoji with a VS16 heart and a skin tone,
+# letters with marks, Arabic with the lam-alef ligature and vowel marks,
+# Hindi, DEC special graphics, then blocks and box drawing, which vtium
+# draws itself. In an outline font set, the font helper draws color emoji,
+# marks and joined letters at the larger size. A bitmap font's glyphs keep
+# their doubled pixels.
+#
+# References:
+# - ADR-1308 D1: a double-size line draws each character at twice the
+#   width, and at twice the height across a pair.
+title: Scripts on double-size lines
+covers: text.line-size, ADR-1308 D1
+expected: Each sample at normal size, double width, and double height. Emoji keep their color, marks sit on their letters, letters join as at normal size, and outline fonts stay smooth. Box lines stay thin when wide and join up.
+fail: Square steps of doubled pixels in an outline font set, a mark off its letter, joined letters drawn apart, box lines thick on the wide rows, or a gap in a box line.
+isolated: A double-width or double-height line takes its whole row, counted from the grid's left edge.
+configurations: acceptance-outline, acceptance-bitmap, glyph-fit-default
+configurations-reason: How a glyph doubles depends on the kind of font set: an outline set draws the larger size smoothly and a bitmap set doubles its pixels, and glyph-fit-default merges a symbol font. The test case runs in one font set of each kind, the VT review's.
+size: 40x24
+fixture:
+1 😀 🔥 ❤\u{fe0f} 👍🏽
+2 \e#6😀 🔥 ❤\u{fe0f} 👍🏽
+3 \e#3😀 🔥 ❤\u{fe0f} 👍🏽
+4 \e#4😀 🔥 ❤\u{fe0f} 👍🏽
+5 e\u{0301} a\u{0308} o\u{0302} q\u{0323} n\u{0303} E\u{0323}\u{0302}
+6 \e#6e\u{0301} a\u{0308} o\u{0302} q\u{0323} n\u{0303} E\u{0323}\u{0302}
+7 \e#3e\u{0301} a\u{0308} o\u{0302} q\u{0323} n\u{0303} E\u{0323}\u{0302}
+8 \e#4e\u{0301} a\u{0308} o\u{0302} q\u{0323} n\u{0303} E\u{0323}\u{0302}
+9 سلام مَرْحَبًا
+10 \e#6سلام مَرْحَبًا
+11 \e#3سلام مَرْحَبًا
+12 \e#4سلام مَرْحَبًا
+13 नमस्ते क्षत्रिय
+14 \e#6नमस्ते क्षत्रिय
+15 \e#3नमस्ते क्षत्रिय
+16 \e#4नमस्ते क्षत्रिय
+17 \e(0lqwqk tqnqu mqvqj\e(B
+18 \e#6\e(0lqwqk tqnqu mqvqj\e(B
+19 \e#3\e(0lqwqk tqnqu mqvqj\e(B
+20 \e#4\e(0lqwqk tqnqu mqvqj\e(B
+21 ▀▄█░▓ ╔═╗╭─╮
+22 \e#6▀▄█░▓ ╔═╗╭─╮
+23 \e#3▀▄█░▓ ╔═╗╭─╮
+24 \e#4▀▄█░▓ ╔═╗╭─╮

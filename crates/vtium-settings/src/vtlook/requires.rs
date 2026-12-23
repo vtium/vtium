@@ -274,36 +274,25 @@ mod tests {
     fn a_wrong_value_says_what_the_key_takes() {
         let mut r = Requires::default();
         let cases = [
-            (
-                "min-depth",
-                "12",
-                "min-depth = 12, needs any, 1, 8, 16 or 24",
-            ),
-            ("gpu", "maybe", "gpu = maybe, needs any, yes or no"),
-            (
-                "min-dpi",
-                "0",
-                "min-dpi = 0, needs any or a whole number from 1 to 1000",
-            ),
-            (
-                "min-fps",
-                "+60",
-                "min-fps = +60, needs any, refresh or a whole number from 1 to 1000",
-            ),
-            (
-                "max-size",
-                "1280x0",
-                "max-size = 1280x0, needs any or WxH, each side a whole number from 1 to 65535",
-            ),
-            (
-                "depth",
-                "8",
-                "found depth, needs one of min-depth, max-depth, min-size, max-size, min-dpi, max-dpi, min-fps or gpu",
-            ),
+            ("min-depth", "12", "any, 1, 8, 16 or 24"),
+            ("gpu", "maybe", words::NEEDS_GPU),
+            ("min-dpi", "0", words::NEEDS_DPI),
+            ("min-fps", "+60", words::NEEDS_FPS),
+            ("max-size", "1280x0", words::NEEDS_SIZE),
         ];
-        for (key, value, message) in cases {
-            assert_eq!(r.set(key, value), Err(message.to_owned()));
+        for (key, value, needs) in cases {
+            assert_eq!(
+                r.set(key, value),
+                Err(words::bad_requirement(key, value, needs))
+            );
         }
+        assert_eq!(
+            r.set("depth", "8"),
+            Err(words::unknown_requirement(
+                "depth",
+                "min-depth, max-depth, min-size, max-size, min-dpi, max-dpi, min-fps or gpu"
+            ))
+        );
     }
 
     #[test]

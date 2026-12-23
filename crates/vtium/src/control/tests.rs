@@ -398,8 +398,10 @@ fn vtium_reload_says_each_answer_in_words() {
         ("kept", words::kept(5)),
         ("error no-candidate", words::no_candidate(5)),
         ("error candidate-invalid", words::candidate_invalid(5)),
-        ("error no-trial", words::no_trial(5)),
+        ("runs", words::runs(5)),
         ("error no-supervisor", words::no_supervisor(5)),
+        ("error no-session", words::no_session(5)),
+        ("error closes-policy", words::closes_policy(5)),
         ("error reverted", words::reverted(5)),
     ] {
         assert_eq!(said(5, answer), (want, false), "{answer}");

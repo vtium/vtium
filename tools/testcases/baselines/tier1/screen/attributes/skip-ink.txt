@@ -1,0 +1,49 @@
+size 40x17
+cursor 16,16
+flags AUTO_WRAP
+row 0 |Each underline under descenders:|
+attr 0 0-31 fg=8
+row 1 |4:1 single jog, pygmy, quip, yoga|
+attr 1 0-10 fg=8
+attr 1 11-32 underline
+row 2 |4:2 double jog, pygmy, quip, yoga|
+attr 2 0-10 fg=8
+attr 2 11-32 underline=double
+row 3 |4:3 curly  jog, pygmy, quip, yoga|
+attr 3 0-10 fg=8
+attr 3 11-32 underline=curly
+row 4 |4:4 dotted jog, pygmy, quip, yoga|
+attr 4 0-10 fg=8
+attr 4 11-32 underline=dotted
+row 5 |4:5 dashed jog, pygmy, quip, yoga|
+attr 5 0-10 fg=8
+attr 5 11-32 underline=dashed
+row 6 |21 double  jog, pygmy, quip, yoga|
+attr 6 0-10 fg=8
+attr 6 11-32 underline=double
+row 7 |In color, on color, bold and italic:|
+attr 7 0-35 fg=8
+row 8 |58 red     jog, pygmy, quip, yoga|
+attr 8 0-10 fg=8
+attr 8 11-32 underline ul=#ff0000
+row 9 |on blue    jog, pygmy, quip, yoga|
+attr 9 0-10 fg=8
+attr 9 11-32 bg=4 underline=double
+row 10 |bold       jog, pygmy, quip, yoga|
+attr 10 0-10 fg=8
+attr 10 11-32 bold underline
+row 11 |italic     jog, pygmy, quip, yoga|
+attr 11 0-10 fg=8
+attr 11 11-32 italic underline=curly
+row 12 |Lines that skip nothing:|
+attr 12 0-23 fg=8
+row 13 |9 strike   jog, pygmy, quip, yoga|
+attr 13 0-10 fg=8
+attr 13 11-32 strike
+row 14 |53 overlinejog, pygmy, quip, yoga|
+attr 14 0-10 fg=8
+attr 14 11-32 overline
+row 15 |The single underline, double width:|
+attr 15 0-34 fg=8
+row 16 |gjpqy pygmy quip|
+attr 16 0-15 underline

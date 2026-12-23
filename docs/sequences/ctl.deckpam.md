@@ -22,6 +22,7 @@ DECKPAM makes the keypad's keys send their application sequences, and DECKPNM ma
 These tests check what vtium does with the sequences on this page.
 
 - `deckpam_switches_the_keypad` in [crates/vtium-term/tests/replies.rs](https://github.com/vtium/vtium/blob/main/crates/vtium-term/tests/replies.rs)
+- [tools/conformance/corpus/cases/input-key.bin](https://github.com/vtium/vtium/blob/main/tools/conformance/corpus/cases/input-key.bin)
 - [tools/conformance/scenarios/keypad-deckpam.scenario](https://github.com/vtium/vtium/blob/main/tools/conformance/scenarios/keypad-deckpam.scenario)
 
 ## Where to read more

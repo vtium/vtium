@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.iterm2
 # kit: sixel
 # look-for: Four iTerm2 pictures from row 3. At column 3, red, green, blue and
 # look-for: yellow quarters in a white frame, 8 cells by 3 rows, from a PNG at

@@ -1,12 +1,26 @@
-# Install vtium and give it VTs
+# Install VTium on a virtual terminal
 
-This guide shows you how to install vtium. It says which VTs the package gives vtium, and how you choose other VTs. A VT, or virtual terminal, is one of the full-screen text screens that the Linux kernel keeps beside a desktop. vtium runs on a VT in place of the getty, the program that prints the login prompt there. If you have never run vtium, start with [Try vtium on one VT](tutorial-try-vtium.md). It walks you through a first install on one VT, and back again.
+<a id="install-vtium-and-give-it-vts"></a>
+
+A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
+
+[Download signed packages](https://packages.vtium.org/#packages) for Arch Linux, Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, or openSUSE Tumbleweed. These x86-64 builds require Linux 6.12 or later. Check your kernel with `uname -r`.
+
+Choose your distribution and follow the release instructions to verify and install both packages. Compare the full [signing key fingerprint](https://packages.vtium.org/#signing-keys) before importing the key. Direct downloads do not subscribe you to updates.
+
+Try the packages in a disposable VM first. Keep a separate login available so you can [restore the console](get-a-usable-console-back.md). On Fedora and openSUSE, read the SELinux and removal notes before installing.
+
+You can also [install from the AUR](#arch-linux) on Arch Linux or [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
 
 In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
 
+To test updates with a local repository, follow [Test a signed package repository](signed-packages.md).
+
 ## Arch Linux
 
-The AUR (the Arch User Repository) carries vtium's packages for Arch. Each package is built from a recipe, a `PKGBUILD`, which is the build script that makepkg reads. The repository `vtium/vtium-arch` keeps nine recipes, one for each package. The AUR carries five of them. The six packages that hold vtium itself conflict with each other, so you install only one of them:
+**The Arch console package enables vtium on every free VT.** Without a display manager, this includes VT 1. Each VT switches to vtium the next time it starts. You can [try vtium on one VT](tutorial-try-vtium.md) first. See [What the install does to your VTs](#what-the-install-does-to-your-vts).
+
+Arch Linux users can install vtium from the Arch User Repository (AUR). Each package has a build recipe called a `PKGBUILD`. The [packaging repository](https://github.com/vtium/vtium-arch) also includes recipes for smaller systems.
 
 | Package | What it builds | Built from | On the AUR |
 |---|---|---|---|
@@ -19,39 +33,35 @@ The AUR (the Arch User Repository) carries vtium's packages for Arch. Each packa
 | `vtium-terminfo` | `xterm-vtium`, the terminfo entry that sessions in vtium name in `TERM` | the same release tag | yes |
 | `vtium-terminfo-git` | the same entry | the tip of `main` | yes |
 | `vtium-fonts` | the font sets of vtium's catalog that no console package installs, the fonts that Arch does not package, and dependencies on Arch's packages for the rest | the same release tag | yes |
+| `vtium-full` | The console, its terminfo entry, and the additional font sets in `vtium-fonts` | Release packages | yes |
 
-Each of those six depends on a terminfo package. A build from the release tag depends on `vtium-terminfo`, and a build from `main` depends on `vtium-terminfo-git`. Each terminfo package has a recipe of its own on the AUR. makepkg installs only dependencies from Arch's own repositories, so build and install the terminfo package first, or use an AUR helper such as paru or yay, which builds both.
+Each console package depends on the matching terminfo package. Release builds use `vtium-terminfo` and development builds use `vtium-terminfo-git`.
 
-Sessions in vtium run with `TERM=xterm-vtium`, the entry that the terminfo package installs. ssh passes `TERM` on to the remote host, and most hosts have no `xterm-vtium` entry, so programs there misbehave. [ssh from vtium](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#ssh-from-vtium) gives two fixes: a wrapper that makes ssh send `xterm-256color`, or the entry installed on a host you own.
+vtium sets `TERM=xterm-vtium`. SSH forwards that value, so remote applications may display incorrectly if the host lacks this terminfo entry. You can install the entry on a host you manage or have SSH send `xterm-256color`. See [SSH from vtium](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#ssh-from-vtium).
 
-A recipe builds vtium with the features that `VTIUM_FEATURES` names in makepkg's environment. There are nine features:
+The standard `vtium` and `vtium-git` recipes enable all nine features below. Run `vtium --version` to check your installed build.
 
 - The `images` feature renders sixel, kitty graphics and iTerm2 inline images.
 - The `logind` feature lets the suspend key ask logind, systemd's login manager, to suspend the machine.
 - The `gpu` feature builds in the path that renders through the GPU.
 - The `bidi` feature lays out right-to-left text, such as Arabic and Hebrew.
-- The `filters` feature builds in the frame filters, the effects that a vtlook chooses, such as an amber tint. See [Looks and effects](concepts/looks.md) for details.
-- The `libseat` feature lets vtium get the screen, the keyboards and VT switching through libseat, the seat management library. In direct mode, vtium gets them from seatd where seatd runs. Seat mode, which gets them from logind, needs both `libseat` and `logind`. [Direct mode and seat mode](#direct-mode-and-seat-mode) describes both modes.
-- When vtium renders on the CPU, the `scroll-pan` feature lets it move the picture of a scrolled screen instead of redrawing every line. Each display buffer is then about two screens tall, which takes about 24 MiB more memory at 1920×1080 with three buffers, as the packages use. See [config.md](config.md) for the `scroll-draw` key.
-- The `split` feature builds the privilege split. When vtium starts as root, it runs as two processes. A small root process holds the VT, opens the devices and starts the sessions. Everything else runs as the system account `vtium`, which the package creates, and that includes reading your programs' output and rendering. Without that account, vtium runs as one process, as root, and logs a line that names the account. Where seatd listens on its socket, the drawing process takes the screen and the keyboards from seatd. In seat mode's logind session, vtium runs as one process, as root, and logs a line that says why. See [the privilege split issue](https://github.com/vtium/vtium/issues/406).
-- The `session-processes` feature builds the privilege split with one more process for each console. That process runs as the system account `vtium-session`, reads the console's programs' output and keeps the console's screen. The drawing process then renders the screens that those processes send, and reads no program's output. So a fault that one program's output triggers stays inside that console's process. The feature builds `split` too. vtium splits this way only on Linux 6.12 or later, whose landlock reports ABI 6, and only when both accounts exist. Otherwise it runs as one process, as root, and logs a line that says why.
+- `filters` adds effects such as an amber tint. See [Looks and effects](concepts/looks.md).
+- `libseat` lets vtium obtain displays and input devices through seatd in direct mode. Seat mode uses logind and requires both `libseat` and `logind`. See [Direct mode and seat mode](#direct-mode-and-seat-mode).
+- `scroll-pan` lets the CPU renderer move existing pixels as you scroll. With three buffers at 1920×1080, it uses about 24 MiB of extra memory. See `scroll-draw` in [Configuration keys](config.md).
+- `split` separates device and session management from rendering. A small root process manages the VT and starts sessions. The renderer runs under the `vtium` system account. See [Permissions and security](home/security-and-system.md) for seat mode and exceptions.
+- `session-processes` includes `split` and starts a separate process as `vtium-session` for each console. That process interprets application output and maintains the screen. The shared renderer receives screen updates. This requires Linux 6.12 or later with Landlock ABI 6 and both system accounts. Otherwise vtium runs as one root process and logs the reason.
 
-When `VTIUM_FEATURES` is unset, the `vtium` and `vtium-git` recipes build the features of the packages that the AUR carries, for an ordinary desktop or laptop. These are all nine features. The packages build `filters`, and so draw effects, from 0.1.0-alpha.10 on, the first release that has the feature. They build `scroll-pan` and `split` from 0.1.0-alpha.12 on, and `session-processes` from 0.1.0-alpha.14 on. To build another set of features, name them in `VTIUM_FEATURES`, as in `VTIUM_FEATURES='images logind gpu bidi libseat scroll-pan session-processes' makepkg -si` for a build without effects. To build another set of features from a checkout, stage it with `make install`. See [From a checkout](#from-a-checkout) for details.
+To customize the build, set `VTIUM_FEATURES` when you run makepkg. For example, to omit effects, use `VTIUM_FEATURES='images logind gpu bidi libseat scroll-pan session-processes' makepkg -si`. For source builds, see [From a checkout](#from-a-checkout).
 
-From v0.1.0-alpha.6 on, the `vtium` and `vtium-git` recipes build with `HWACCEL=on DISPLAY_BUFFERS=3`. These settings compile in two defaults: `hwaccel` is on, and each display gets three buffers. See [config.md](config.md) for both keys. vtium therefore renders through the GPU path. vtium renders a head on the CPU when the GPU set-up for that head fails. A head is a terminal for one or more displays. A line `no-hwaccel` in `/etc/vtium/vtium.conf` turns the GPU path off.
+The desktop packages enable hardware acceleration and use three display buffers. If GPU initialization fails, vtium renders the affected display group on the CPU. To disable acceleration, add `no-hwaccel` to `/etc/vtium/vtium.conf`. The packages depend on `libglvnd`, `mesa`, and `seatd` for their shared libraries. Installing `seatd` does not enable its daemon.
 
-v0.1.0-alpha.5 built with `HWACCEL=off`. Its vtium rendered on the CPU until a line `hwaccel` in `/etc/vtium/vtium.conf` turned the GPU path on.
+The default look uses Cullet Mono when the display has room for it. Smaller screens and minspec builds use bitmap Terminus first. All builds install both fonts and GNU Unifont. The `FONT` setting in `/etc/vconsole.conf` does not select vtium's font. Run `vtium config fonts` to check which fonts your sets still need. See [Choose a font](fonts.md).
 
-`vtium` and `vtium-git` depend on `libglvnd` and `mesa`. These two packages hold the two libraries that the GPU path loads, `libEGL.so.1` and `libgbm.so.1`. They also depend on `seatd`, which holds `libseat.so`, the library that seat mode links. Installing `seatd` enables no seatd daemon.
-
-No package sets `font-name`, so vtium renders text in its default font set, the outline set `cullet-mono`, whatever font vconsole.conf names. Where vtium cannot use `cullet-mono`, for example when its font files are missing, it renders in the bitmap set `terminus` instead. Every build installs the font files of both sets, with GNU Unifont for the characters that Terminus lacks. The minspec build renders in `terminus` by default. See [Build minspec, the smallest build](#build-minspec-the-smallest-build) for details. Each of the six packages that hold vtium installs five frits (font set files): `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, with the layers they share. These are the frits that `make install` stages by default, as [From a checkout](#from-a-checkout) says. Each frit names the fonts it needs. A frit leaves out any font that the machine lacks, so a frit with none of its fonts installed renders in the built-in fonts. On Arch, most of their fonts are in `kbd`, `ttf-jetbrains-mono`, `ttf-nerd-fonts-symbols-mono` and `noto-fonts-emoji`. `vtium config fonts` names each font that a frit still lacks, and where to get it.
-
-makepkg refuses to build the `vtium` and `vtium-terminfo` recipes until your keyring holds the maintainer's signing key, `33F9B54FD2A4B6A4110749B3BA464FC9847A832A`. Each recipe carries a copy of the key. Import it once from there, then build and install `vtium-terminfo` and then `vtium`. With `VTIUM_FEATURES` unset, makepkg builds the recipe's default features, as above:
+For a manual install, build `vtium-terminfo` first. Review the `PKGBUILD` in each directory before running `makepkg`. Each release recipe checks the tag's SSH signature against the public key in `allowed_signers`.
 
 ```
 $ git clone https://aur.archlinux.org/vtium-terminfo.git
 $ cd vtium-terminfo
-$ gpg --import keys/pgp/33F9B54FD2A4B6A4110749B3BA464FC9847A832A.asc
 $ makepkg -si
 $ cd ..
 $ git clone https://aur.archlinux.org/vtium.git
@@ -59,14 +69,14 @@ $ cd vtium
 $ makepkg -si
 ```
 
-`gpg --recv-keys 33F9B54FD2A4B6A4110749B3BA464FC9847A832A` fetches the same key from a keyserver instead. `vtium-git` checks no signature, because GitHub signs the merge commits on `main` with its own key.
+The `-git` recipes build from the latest commit on `main`. See the [Arch packaging notes](https://github.com/vtium/vtium-arch#readme) for details about release verification.
 
 The packages install these files:
 
 | File | What it is |
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
-| `/usr/bin/vtium-config` | the configuration tool, which `vtium config` runs. It keeps your changes in a draft, and installs the draft as `/etc/vtium/vtium.conf`. `vtium config tui` opens its full-screen view, where Ctrl+S saves the draft and `u` uses a look on the live console. `vtium config use-frit` switches the font. See [Configure vtium](configure.md) for details. The same program is also the font helper, which renders a font's glyphs for vtium. |
+| `/usr/bin/vtium-config` | The configuration editor. Run `vtium config tui` to open it. Press Ctrl+S to review the draft, then Ctrl+S again to install it. See [Configure vtium](configure.md). |
 | `/usr/bin/vtcfg` | a short name for `vtium-config`, a link to it |
 | `/usr/share/zsh/site-functions/_vtium-config`, `/usr/share/bash-completion/completions/vtium-config` and `/usr/share/fish/vendor_completions.d/vtium-config.fish` | vtium-config's completion for zsh, bash and fish, which completes its commands, options and names when you press Tab, under both of its names. See [Complete the commands in your shell](change-the-configuration.md#complete-the-commands-in-your-shell) for details. |
 | `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |
@@ -75,20 +85,18 @@ The packages install these files:
 | `/usr/bin/vtium-clipboard` and `/usr/bin/vticlip` | the clipboard tool. `vtium-clipboard copy` copies text from a file or a pipe to vtium's clipboard through OSC 52, and `vticlip` is a short name for it. |
 | `/usr/bin/vtium-image` | the image helper, in a build with `images`. It reads an image that a program names by its file. |
 | `/usr/lib/sysusers.d/vtium-image.conf` | the image helper's account, in a build with `images` |
-| `/usr/lib/sysusers.d/vtium-split.conf` | the accounts `vtium` and `vtium-session`, in a build with `split`. vtium's drawing process runs as `vtium`, and nothing runs as `vtium-session` yet. |
+| `/usr/lib/sysusers.d/vtium-split.conf` | the accounts `vtium` and `vtium-session`, in a build with `split`. The drawing process runs as `vtium`. With `session-processes`, each console's session process runs as `vtium-session`. |
 | `/usr/bin/vtium-gallery` | the image gallery tool, in a build with `images`. It shows PNG images as a grid of thumbnails. |
-| `/etc/vtium/vtium.conf.example` | the example configuration. It lists every key at its default, commented out. Then it lists the heads and rules that vtium runs with when there is no configuration. |
+| `/etc/vtium/vtium.conf.example` | the example configuration. It lists every key at its default, commented out. Then it lists the display groups and rules that vtium runs with when there is no configuration. |
 | `/usr/share/vtium/` | vtium's own data. `fonts/` holds the font files of Terminus, Cullet Mono and GNU Unifont, `palettes/` the color schemes, and `looks/` the preset vtlooks. `pointers.svg` holds vtium's pointer pictures. vtium uses these fonts, color schemes and pointer pictures from the first start. See [Choosing what vtium may use](#choosing-what-vtium-may-use) for details. |
-| `/etc/vtium/fonts/` | the frits `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, and in `layers/` the layers they share. You can choose each one with `vtium config` or with vtium.conf's `font-name`. A frit that nothing names changes nothing. |
+| `/etc/vtium/fonts/` | The font sets `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons`, and `unscii-icons`. The `layers/` directory holds the layers they share. |
 | `/usr/share/doc/vtium/examples/` | an example udev rule and hwdb fragment. They are documentation, and they are never active. |
 | `/usr/share/terminfo/x/xterm-vtium`, `/usr/share/terminfo/v/vtium` | the terminfo entry, under its name and its alias `vtium`, from the terminfo package |
 | `/usr/share/licenses/<package>/LICENSE` | the license, in each package |
 | `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in. Every package carries it. |
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
 
-The commands in these guides belong to two of those programs, `vtium` and `vtium-config`. `vtium-config` is vtium's setup tool, and `vtium config` runs it with the words that follow, so `vtium config tui` and `vtium-config tui` both open its full-screen view. `vtium-font-helper` is the font helper, which vtium starts by itself, so you never run it. `vtium console` gives VTs to vtium and takes them back. `vtium check-config` checks a vtium.conf before you install it.
-
-When you first install one of those packages, it gives vtium every free VT. It starts nothing. [What the install does to your VTs](#what-the-install-does-to-your-vts) explains what that means.
+You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
 
 ### Build minspec, the smallest build
 
@@ -101,7 +109,7 @@ $ VTIUM_FEATURES= makepkg -si
 
 minspec renders in the bitmap font set `terminus` when no font is named, because bitmap fonts render fastest. `VTIUM_FEATURES=gpu makepkg -si` builds minspec with the GPU path alone. That build has a feature, so it renders in `cullet-mono` when no font is named, unless its recipe names `DEFAULT_FONT=terminus`. `vtium --version` names the features that vtium was built with, such as `features none` or `features gpu`.
 
-`VTIUM_FEATURES` changes only the features. The package you build keeps everything else that the recipe sets: its dependencies on `libglvnd`, `mesa` and `seatd`, its frits, and its defaults for `hwaccel` and `display-buffers`. A line in `/etc/vtium/vtium.conf` changes either default. For example, `display-buffers=2` gives each display two buffers. See [config.md](config.md) for the keys.
+`VTIUM_FEATURES` changes only the features. The package you build keeps everything else that the recipe sets: its dependencies on `libglvnd`, `mesa` and `seatd`, its font sets, and its defaults for `hwaccel` and `display-buffers`. A line in `/etc/vtium/vtium.conf` changes either default. For example, `display-buffers=2` gives each display two buffers. See [config.md](config.md) for the keys.
 
 The repository `vtium/vtium-arch` also keeps four minspec recipes: `vtium-minspec`, `vtium-minspec-gpu`, and their `-git` twins. Its CI builds them to check that minspec still builds.
 
@@ -127,12 +135,26 @@ To install a branch of your own as a package, point the `vtium-git` recipe at yo
 $ VTIUM_GIT_URL=file:///home/me/src/vtium VTIUM_GIT_BRANCH=my-branch makepkg -si
 ```
 
-vtium is packaged only for Arch so far. [The issue for Fedora, RHEL, Debian and Ubuntu](https://github.com/vtium/vtium/issues/378) and [the issue for Alpine, Void and Artix](https://github.com/vtium/vtium/issues/377) track other distributions. On another distribution, a package build can call two make targets:
+See [Where to find vtium](projects.md) for packages and projects that use vtium. [The issue for Fedora, RHEL, Debian and Ubuntu](https://github.com/vtium/vtium/issues/378) and [the issue for Alpine, Void and Artix](https://github.com/vtium/vtium/issues/377) track other distributions. On another distribution, a package build can call two make targets:
 
 - `make install DESTDIR=DIR PREFIX=/usr` stages under DIR exactly the files that the `vtium` package ships.
 - `make install-terminfo DESTDIR=DIR PREFIX=/usr` stages the terminfo entry.
 
-`make install` builds vtium with the features that `FEATURES='...'` names. By default it names none. `make install` also stages the frits that `FRITS='...'` names. By default these are `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons` and `unscii-icons`, with the layers they use, and the font files of `terminus`, `cullet-mono` and Unifont. `make install-fonts` stages the frits that the `vtium-fonts` package ships. It also writes the package's list of the fonts it activates, `share/vtium/batch.d/vtium-fonts.conf` under `PREFIX`, so the `vtium-fonts` recipe names `PREFIX=/usr`. Three more variables set defaults that the build compiles in. `HWACCEL=on` or `off` sets the default of `hwaccel`. `DISPLAY_BUFFERS=1`, `2` or `3` sets the default of `display-buffers`. `DEFAULT_FONT=cullet-mono` or `terminus` sets the font set that vtium renders in when no font is named. Unset, it is `cullet-mono` in a build with features and `terminus` in a build with none, which is also what `cargo build --profile minspec` gives. The Arch recipes name `FEATURES`, `HWACCEL` and `DISPLAY_BUFFERS`, and leave `FRITS` at its default. Both make targets refuse an empty DESTDIR, and they refuse `/`. So neither of them installs onto the machine itself. The [vtium-arch README](https://github.com/vtium/vtium-arch) describes how the Arch recipes use them.
+Both targets require a staging directory. They reject an empty `DESTDIR` and any path that resolves to `/`, so they cannot install directly onto the host. See the [Arch packaging recipes](https://github.com/vtium/vtium-arch) for examples.
+
+Use `FEATURES='...'` to select optional features. By default, `make install` enables none. Use `FRITS='...'` to choose font sets. The defaults are `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons`, and `unscii-icons`, with their shared layers. The install includes the Terminus, Cullet Mono, and Unifont files.
+
+`make install-fonts` stages the additional font sets from `vtium-fonts`. It writes the package's activation list to `share/vtium/batch.d/vtium-fonts.conf` under `PREFIX`. The Arch recipe sets `PREFIX=/usr`.
+
+Three build variables set the defaults.
+
+| Variable | Values | Setting |
+|---|---|---|
+| `HWACCEL` | `on` or `off` | `hwaccel` |
+| `DISPLAY_BUFFERS` | `1`, `2`, or `3` | `display-buffers` |
+| `DEFAULT_FONT` | `cullet-mono` or `terminus` | Font set to use when none is specified |
+
+If you omit `DEFAULT_FONT`, the default is `cullet-mono` with optional features and `terminus` without them. A plain `cargo build --profile minspec` uses Terminus. The Arch recipes specify `FEATURES`, `HWACCEL`, and `DISPLAY_BUFFERS` and use the default `FRITS` list.
 
 Some package builds run with no network, as Debian's does. Such a build takes the crates that vtium builds with from the release:
 
@@ -154,11 +176,9 @@ With `split` or `session-processes` in `FEATURES`, `make install` also stages th
 
 With both `libseat` and `logind` in `FEATURES`, `make install` also stages a second unit, `vtium-seat@.service`, and the PAM file `/etc/pam.d/vtium`. These two files run vtium in seat mode, which [Direct mode and seat mode](#direct-mode-and-seat-mode) describes. See [systemd.md](systemd.md) for details.
 
-`make install-tree` stages the same programs under `target/install-tree`: vtium, `vtium-config`, the VT unit and its getty fallback, the terminfo entry, the example configuration, and the frits. It also needs `tic`, which compiles the terminfo entry. Tier 3 is vtium's test harness on a virtual machine. It installs that tree in its guest. `make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu` builds the same tree for an aarch64 machine, and `INSTALL_TARGET` defaults to `x86_64-unknown-linux-gnu`.
+`make install-tree` stages the programs, helpers, systemd units, terminfo entry, example configuration, and font sets under `target/install-tree`. You need `tic` to compile the terminfo entry. The VM tests use this tree. The default target is `x86_64-unknown-linux-gnu`. For ARM64, run `make install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu`.
 
 ## What the install does to your VTs
-
-When you first install one of the six packages that hold vtium, its install script runs `vtium console enable --direct --all`. That command gives vtium every free VT. A free VT is one that no display manager, greeter, graphical session or `kmscon` holds. The script starts nothing, so each VT changes at its next start:
 
 - On a machine with no display manager, vtium runs on VT 1 from the next boot, in place of its getty. VT 1 is where the kernel shows the boot messages. So vtium takes over the screen where the boot appeared.
 - On a machine with a display manager, VT 1 stays the display manager's. vtium takes only the other free VTs.
@@ -294,7 +314,7 @@ vtium never takes a VT that your system is set up to give to another program. Th
 - A unit that starts at boot and runs on the VT holds it, such as `cage@tty3.service` or a unit with `TTYPath=/dev/tty9`.
 - Your display manager's own configuration holds the VT that it starts its greeter on. vtium reads LightDM's `minimum-vt`, which is 7 unless you set it, greetd's `vt`, and SDDM's `MinimumVT`.
 
-Nothing frees a VT. For example, a display manager's greeter may run on VT 2. VT 1 still stays the display manager's. `vtium console status` gives the reasons under its table.
+More than one reservation can apply. For example, SDDM might show its login screen on VT 2 while still reserving VT 1. Check the reasons below the table in `vtium console status`.
 
 If vtium fails on a VT, its fallback starts that VT's getty again, so that you have a login. The fallback never does this when the getty's start would stop another program. For example, starting `getty@tty1` would stop a display manager whose unit conflicts with it. Then the VT is left without a console, and `journalctl -b -u vtium-getty@tty1.service` says why. To find out why vtium failed, log in on another VT or over ssh. See [A VT that shows a getty](troubleshooting.md#a-vt-that-shows-a-getty) for details.
 
@@ -335,36 +355,38 @@ You can remove `kmscon` afterwards with `pacman -R kmscon`, if you want to. vtiu
 
 ## Choosing what vtium may use
 
-vtium draws only from the active resources: the fonts, color schemes, color maps, shaders and pointer themes that `/etc/vtium/batch.conf` lists, and those that a list in `/usr/share/vtium/batch.d/` or `/etc/vtium/batch.d/` names. Each one must also pass the trust rule. Root owns the file and every folder above it, nobody else can write them, none of them is a symbolic link, and the filesystem stays mounted. [Active resources and the trust rule](concepts/resources.md) explains why.
+A file can be installed on your machine without being active in vtium. This applies to fonts, color schemes, color maps, shaders, and pointer themes. An active resource must also pass the [trust checks](concepts/resources.md). Root must own the file and its parent directories. Nobody else can write to them. The path cannot contain symbolic links, and the filesystem must stay mounted.
 
-The package writes no `batch.conf`. While the file does not exist, vtium uses the list of a fresh install. That list holds vtium's own fonts in `/usr/share/vtium/fonts`, the console font that `/etc/vconsole.conf` names, the color schemes in `/usr/share/vtium/palettes`, the shaders in `/usr/share/vtium/shaders`, and vtium's pointer pictures. A package can also activate the fonts it ships, with a list of them in `/usr/share/vtium/batch.d/`. Once the `vtium-fonts` package installs its list, `/usr/share/vtium/batch.d/vtium-fonts.conf`, the fonts that vtium's font sets name are active, the `jetbrains-mono` frit's included. `vtium config active` shows whether that list is there. Every other font waits until you activate it. Root can turn a package's list off from `/etc/vtium/batch.d/`, and turn one path off with a `-` line in `batch.conf`, as [Active fonts](fonts.md#active-fonts) describes.
+**To add a font from your home folder**, run `vtium config tui`. Open **Fonts** with Alt+N and press Space on a family or style. Confirm the copy when prompted. Press Ctrl+S to review the draft, then Ctrl+S again to save. Save uses sudo to copy the selected files into `/usr/local/share/fonts` and activate the copies. Your originals stay in place.
 
-`vtium config active` lists what is active now, one resource on each line: its kind, its path, and its state. Without a `batch.conf`, a last line says that the list is the list of a fresh install. To activate a font, give its full path:
+![The Fonts tab shows DejaVu Sans Mono Regular, its file location, and the writing systems it supports.](figures/howto-activate-family.png)
+
+Press `h` to hide a family without deactivating it. The setting applies immediately to your lists. Existing font sets keep working. See [Choose a font](fonts.md).
+
+**To use the command line**, run `vtium config fonts --files` to check each file's location, activation state, and permissions. For a system font, supply its full path.
 
 ```
 $ vtium config activate /usr/share/fonts/TTF/JetBrainsMono-Regular.ttf --install
 ```
 
-`activate` first checks the trust rule, and it changes nothing when a path fails. It keeps the change in your draft, beside the draft's vtium.conf. `--install` then installs the draft through sudo, which writes `/etc/vtium/batch.conf`. The first such install writes the list of a fresh install with your change, so the fonts vtium ships stay active. Without `--install`, the change waits until `vtium config install`, and `vtium config revert` drops it. A pointer theme is activated by its folder, such as `/usr/share/icons/Adwaita`.
-
-`vtium config deactivate PATH` takes a resource off the list the same way. For a resource that a package's list names, it writes a line of `-` and the path in `batch.conf`. When a look uses the resource, `deactivate` names the look and says what it renders without it. The built-in font is always active, and `deactivate` refuses it.
-
-A change to the list takes effect at the next login on each head, and vtium needs no restart.
-
-`vtium config fonts --files` lists each font file that vtium-config finds, with its state in your draft and whether it passes the trust rule. It looks in the system's font folders, in vtium's own, in kbd's, in the folders that `font-paths` names, and in your own `~/.local/share/fonts` and `~/.fonts`. A font in your own folder cannot be activated, because root does not own it. Install it as a system font first:
+For a font in your home directory, copy it first. The first command requests confirmation before copying or replacing the system file. The copy belongs to root and has mode 0644.
 
 ```
 $ vtium config fonts --install-system ~/.local/share/fonts/MyMono.ttf
 $ vtium config activate /usr/local/share/fonts/MyMono.ttf --install
 ```
 
-The first command copies the file into `/usr/local/share/fonts`, owned by root with mode 0644, through `sudo vtium-config apply`. It shows that command and asks before it runs it. When `/usr/local/share/fonts` already holds a different file of that name, it shows both files and asks before it replaces the old one.
+**`--install` installs the whole draft.** Omit it to stage changes, inspect them with `vtium config diff`, and run `vtium config install` when ready. For a pointer theme, supply the directory, such as `/usr/share/icons/Adwaita`.
 
-In `vtium config tui`, the Fonts tab activates fonts, the Effects tab activates color maps and shaders, and the Looks tab activates color schemes and pointer themes. In each of these tabs, Space activates or deactivates the highlighted item. The Fonts tab lists the fonts as a tree, and Space there acts on a whole family or on one style. Its `[A] Activate needed` activates every font that the configuration uses and that is installed and trusted, and it leaves a font turned off on purpose off. On the command line, `vtium config activate --needed` does the same in your draft, and lists apart the fonts it leaves off and those it cannot activate. Each change waits in the draft until Ctrl+S saves it, and Ctrl+Z undoes it. [Active fonts](fonts.md#active-fonts) shows how to write `batch.conf` by hand, and [Change vtium's configuration](change-the-configuration.md) shows each change both ways.
+Use `vtium config activate --needed` or press Shift+A on **Fonts** to activate installed, trusted fonts that your configuration needs. Both leave deliberately deactivated fonts alone. To deactivate a file, run `vtium config deactivate PATH` and review the affected looks. The built-in font is always active.
+
+**To check the active list**, run `vtium config active`. A fresh install uses the packaged resources and the console font named in `/etc/vconsole.conf` until you create `/etc/vtium/batch.conf`. The first activation keeps those defaults. Packages can also supply lists in `/usr/share/vtium/batch.d/`. For example, `vtium-fonts.conf` activates the listed fonts as you install them.
+
+Administrators can override a package's list in `/etc/vtium/batch.d/` or deactivate an individual path with a `-` line in `batch.conf`. See [Active fonts](fonts.md#active-fonts). Each display group rereads the list at the next login or [reload](configure.md#the-file).
 
 ## Upgrading and removing
 
-An upgrade restarts no running vtium. Each VT runs the new build from vtium's next start there. To run the new build on VT 3 now, restart vtium there, from any VT or over ssh. The restart keeps each session on VT 3 running, and vtium draws its screens again. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart) for how.
+Upgrading leaves running sessions on the previous version until vtium restarts on their VT. To use the new build on VT 3 in direct mode, run the command below from another VT or over SSH. A normal restart preserves the session processes, but you may lose scrollback. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart).
 
 ```
 # systemctl restart vtium@tty3.service
@@ -372,7 +394,7 @@ An upgrade restarts no running vtium. Each VT runs the new build from vtium's ne
 
 When `/etc/vtium/batch.conf` exists, the upgrade also activates the resources the new version ships, such as a new shader, and keeps the earlier file as `batch.conf.bak`. A resource you deactivated stays inactive. See [After an upgrade](concepts/resources.md#after-an-upgrade) for details.
 
-When you remove the package, its removal script first runs `vtium console disable --all`. That gives every VT back what it had. The script stops nothing, and [the note above](#giving-vtium-a-vt) says why. So stop vtium yourself on each VT where it runs. Do this from another VT or over ssh, before or after the removal:
+Before removing the package, save your work and log out of each vtium session. **Stopping the service ends any remaining sessions.** From your desktop, another VT, or SSH, list the active units and stop each one before uninstalling. The example uses VT 3 in direct mode.
 
 ```
 $ systemctl list-units 'vtium@*'
@@ -380,7 +402,7 @@ $ systemctl list-units 'vtium@*'
 # pacman -R vtium
 ```
 
-`disable --all` puts back what each VT had, and then forgets its record. So `/var/lib/vtium/console/` is left empty, and you can remove it. You may replace one of the packages that hold vtium with another, such as `vtium-minspec` in place of `vtium`. Then the old package gives the VTs back, and the new one takes the free VTs again. The [vtium-arch README](https://github.com/vtium/vtium-arch#removing-vtium) says what to do when you removed the package first.
+The removal script runs `vtium console disable --all`. It restores previous VT assignments and removes the saved records, but leaves running services alone. You can remove the empty `/var/lib/vtium/console/` directory. If you replace `vtium` with `vtium-minspec`, the new package enables itself on the free VTs. If you already removed the package, see [Removing vtium](https://github.com/vtium/vtium-arch#removing-vtium).
 
 ## Sharing VTs with kmscon
 

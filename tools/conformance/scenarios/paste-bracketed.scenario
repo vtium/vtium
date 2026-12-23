@@ -2,7 +2,7 @@
 # CSI 201 ~, filtered as a plain paste is, and never carrying its own end
 # marker, whose ESC becomes a space. DECRQM reports the mode.
 # spec: ctlseqs, Bracketed Paste Mode
-# covers: DEC-2004 input.paste-end-marker
+# covers: DEC-2004, input.paste-end-marker
 size 20 2
 send "\e[?2004$p"
 send "\e[?2004h"

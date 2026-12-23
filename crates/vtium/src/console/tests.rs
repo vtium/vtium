@@ -661,7 +661,10 @@ fn a_host_without_systemd_changes_nothing_and_says_so() {
         let (status, out, err) = m.console_as(false, verb);
         assert_eq!(status, 1, "{verb:?}");
         assert!(out.is_empty(), "{verb:?}: {out}");
-        assert!(err.contains("not started with systemd"), "{verb:?}: {err}");
+        assert!(
+            err.contains("this machine does not run systemd"),
+            "{verb:?}: {err}"
+        );
         assert!(err.contains("vtium --vt=ttyN --no-switchvt"), "{err}");
         assert!(err.contains("docs/systemd.md"), "{err}");
     }
@@ -1221,12 +1224,12 @@ fn an_enabled_display_manager_keeps_vt_1() {
     assert!(m.wanted("getty@tty1.service"));
     assert!(!m.root().join(RECORDS).join("tty1").exists());
     assert!(
-        out.contains("VT 1 is unchanged: the display manager sddm.service uses VT 1 at boot: a display manager is enabled, and by convention VT 1 belongs to the display manager and its login prompt"),
+        out.contains("VT 1 is unchanged: the display manager sddm.service uses VT 1 at boot: a display manager is enabled. By convention, VT 1 belongs to the display manager and its login prompt"),
         "{out}"
     );
     // The other VTs are vtium's, from boot.
     assert!(
-        out.contains("systemd starts it at boot on VTs 2, 3, 4, 5, and 6"),
+        out.contains("systemd starts vtium at boot on VTs 2, 3, 4, 5, and 6"),
         "{out}"
     );
     assert_eq!(m.links(TEMPLATE), to("vtium"));
@@ -1239,7 +1242,7 @@ fn an_enabled_display_manager_keeps_vt_1() {
         "{out}"
     );
     assert!(
-        out.contains("VT 1: the display manager sddm.service uses VT 1 at boot: a display manager is enabled, and by convention"),
+        out.contains("VT 1: the display manager sddm.service uses VT 1 at boot: a display manager is enabled. By convention"),
         "{out}"
     );
     assert_eq!(m.console(&["disable", "--all"]).0, 0);
@@ -1404,7 +1407,7 @@ fn enable_all_refuses_a_template_file_of_the_administrators() {
     let before = m.snapshot();
     let (status, _, err) = m.console(&["enable", "--direct", "--all"]);
     assert_eq!(status, 1);
-    assert!(err.contains("is a file, not a link"), "{err}");
+    assert!(err.contains("is a file and not a link"), "{err}");
     assert!(m.changes().is_empty(), "{:?}", m.changes());
     assert_eq!(m.snapshot(), before);
 }
@@ -1421,7 +1424,7 @@ fn enable_refuses_a_vts_own_unit_file() {
     let (status, _, err) = m.console(&["enable", "--direct", "4"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("autovt@tty4.service: it is a file, not a link"),
+        err.contains("autovt@tty4.service, because that path is a file and not a link"),
         "{err}"
     );
     assert!(m.changes().is_empty(), "{:?}", m.changes());
@@ -1487,13 +1490,13 @@ fn seat_mode_needs_vtiums_pam_file() {
     std::fs::remove_file(m.root().join(SEAT_PAM)).unwrap();
     let (_, out, _) = m.console(&["enable"]);
     assert!(
-        out.contains("Seat mode cannot run here, because there is no /etc/pam.d/vtium"),
+        out.contains("Seat mode cannot run here, because /etc/pam.d/vtium is missing."),
         "{out}"
     );
     let (status, _, err) = m.console(&["enable", "--seat", "--all"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("Seat mode cannot run here: there is no /etc/pam.d/vtium"),
+        err.contains("Seat mode cannot run here, because /etc/pam.d/vtium is missing."),
         "{err}"
     );
     assert!(m.changes().is_empty(), "{:?}", m.changes());
@@ -1614,7 +1617,7 @@ fn enable_all_passes_by_a_masked_vt_whose_getty_holds_it() {
         );
         assert!(
             out.contains(&format!(
-                "VT {n} is unchanged, and so is its login prompt: vtium@tty{n}.service is masked"
+                "VT {n} is unchanged and keeps its login prompt, because vtium@tty{n}.service is masked"
             )),
             "{out}"
         );
@@ -1649,7 +1652,7 @@ fn enable_all_refuses_a_masked_vt_the_template_still_reaches() {
         assert_eq!(status, 1, "{n}");
         assert!(
             err.contains(&format!(
-                "Nothing changed: vtium@tty{n}.service is masked, but a mask does not apply to a unit loaded through a link"
+                "Nothing changed. vtium@tty{n}.service is masked, but a mask does not apply to a unit that systemd loads through a link."
             )),
             "{err}"
         );
@@ -1683,7 +1686,7 @@ fn status_shows_no_console_logind_starts_on_vt_1() {
     let (status, out, _) = m.console(&["enable", "--direct", "1"]);
     assert_eq!(status, 0);
     assert!(
-        out.contains("systemd starts it there at the next boot."),
+        out.contains("systemd starts vtium there at the next boot."),
         "{out}"
     );
     assert!(!out.contains("switch to VT 1"), "{out}");
@@ -1718,7 +1721,7 @@ fn a_rerun_after_a_failed_reload_reloads() {
         assert_eq!(status, 1, "{words:?}");
         assert!(err.contains("systemctl daemon-reload failed"), "{err}");
         assert!(
-            err.contains("Run the same command again to finish the change"),
+            err.contains("To finish the change, run the same command again."),
             "{err}"
         );
         m.fake.fail = None;
@@ -1883,7 +1886,7 @@ fn a_login_on_loginds_reserved_vt_is_refused() {
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
         out.contains(
-            "(logind's reserved VT; a login prompt waiting there is stopped, but no session ends)"
+            "logind also starts vtium when you switch to VT 6, logind's reserved VT. logind then stops a login prompt that waits there, but no session ends."
         ),
         "{out}"
     );
@@ -1892,12 +1895,12 @@ fn a_login_on_loginds_reserved_vt_is_refused() {
     let (status, out, err) = m.console(&["enable", "--direct", "--all"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("A login prompt running now keeps its VT until it stops."),
+        out.contains("A login prompt that runs now keeps its VT until it stops."),
         "{out}"
     );
     assert!(
         out.contains(
-            "On VT 6, logind's reserved VT, logind starts vtium the next time you switch to it; a login prompt waiting there is stopped, but no session ends."
+            "On VT 6, logind's reserved VT, logind starts vtium the next time you switch to that VT. logind then stops a login prompt that waits there, but no session ends."
         ),
         "{out}"
     );
@@ -1915,7 +1918,7 @@ fn kmscon_on_loginds_reserved_vt_keeps_it_only_by_its_own_link() {
     assert_eq!(status, 1);
     assert!(
         err.contains(
-            "kmscon (kmsconvt@tty6.service) is enabled or running on VT 6, logind's reserved VT"
+            "kmscon (kmsconvt@tty6.service) is enabled or active on VT 6, logind's reserved VT"
         ),
         "{err}"
     );
@@ -1937,9 +1940,7 @@ fn the_development_install_on_loginds_reserved_vt_keeps_it_only_by_its_own_link(
     let (status, _, err) = m.console(&["enable", "--direct", "--all"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains(
-            "(vtium-dev@tty6.service) is enabled or running on VT 6, logind's reserved VT"
-        ),
+        err.contains("(vtium-dev@tty6.service) is enabled or active on VT 6, logind's reserved VT"),
         "{err}"
     );
     assert!(err.contains("make vt-uninstall VT=6"), "{err}");
@@ -1978,7 +1979,7 @@ fn a_login_inside_vtium_on_loginds_reserved_vt_is_no_refusal() {
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(out.contains("vtium already runs there."), "{out}");
     assert!(!out.contains("login prompt"), "{out}");
-    assert!(!out.contains("To start it now"), "{out}");
+    assert!(!out.contains("To start vtium now"), "{out}");
     // A second enable 6 says that VT 6 is vtium's already, a login on VT 6
     // or not, and vtium running there or not.
     for running in [true, false] {
@@ -2005,7 +2006,7 @@ fn a_masked_vt_whose_own_link_names_vtium_still_has_vtium() {
     let (status, out, err) = m.console(&["enable", "--direct", "--all"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("VT 3 is unchanged, and still runs vtium: vtium@tty3.service is masked, but VT 3's own link"),
+        out.contains("VT 3 is unchanged, and still runs vtium. vtium@tty3.service is masked, but VT 3's own link"),
         "{out}"
     );
     assert!(out.contains("vtium console disable 3"), "{out}");
@@ -2019,7 +2020,7 @@ fn a_masked_vt_whose_own_link_names_vtium_still_has_vtium() {
     let (status, out, _) = m.console(&["enable", "--direct", "--all"]);
     assert_eq!(status, 0, "{out}");
     assert!(
-        out.contains("VT 9 is unchanged: vtium@tty9.service is masked"),
+        out.contains("VT 9 is unchanged, because vtium@tty9.service is masked"),
         "{out}"
     );
 }
@@ -2062,7 +2063,7 @@ fn sddm_whose_greeter_runs_on_vt_2_still_keeps_vt_1() {
     let (status, _, err) = m.console(&["enable", "--direct", "1"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager sddm.service uses VT 1 at boot: a display manager is enabled, and by convention VT 1 belongs to the display manager and its login prompt, whatever VT it uses now"),
+        err.contains("the display manager sddm.service uses VT 1 at boot: a display manager is enabled. By convention, VT 1 belongs to the display manager and its login prompt, whatever VT the display manager uses now"),
         "{err}"
     );
     let (status, _, err) = m.console(&["enable", "--direct", "2"]);
@@ -2150,7 +2151,7 @@ fn an_sddm_minimum_vt_adds_its_vt() {
     let (status, _, err) = m.console(&["enable", "--direct", "3"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager sddm.service uses VT 3 at boot, because of MinimumVT=3 in /etc/sddm.conf: SDDM before 0.20 starts its login screen on VT 3 or the first free VT after it"),
+        err.contains("the display manager sddm.service uses VT 3 at boot because of MinimumVT=3 in /etc/sddm.conf: SDDM before 0.20 starts its login screen on VT 3 or the first free VT after it"),
         "{err}"
     );
     assert_eq!(m.console(&["enable", "--direct", "1"]).0, 1);
@@ -2184,7 +2185,7 @@ fn lightdm_holds_vt_1_and_vt_7() {
     let (status, _, err) = m.console(&["enable", "--direct", "7"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager lightdm.service uses VT 7 at boot, because of LightDM's built-in minimum-vt=7, which no file changes: LightDM starts its first login screen on VT 7"),
+        err.contains("the display manager lightdm.service uses VT 7 at boot because of LightDM's built-in minimum-vt=7, which no file changes: LightDM starts its first login screen on VT 7"),
         "{err}"
     );
     let (status, out, err) = m.console(&["enable", "--direct", "--all"]);
@@ -2240,7 +2241,7 @@ fn an_unknown_display_manager_holds_vt_1_and_the_vt_its_conflicts_name() {
     let (status, _, err) = m.console(&["enable", "--direct", "2"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("the display manager ly.service uses VT 2 at boot: its unit lists getty@tty2.service in Conflicts=, so it takes the VT from the login prompt"),
+        err.contains("the display manager ly.service uses VT 2 at boot: its unit lists getty@tty2.service in Conflicts=, and takes the VT from the login prompt"),
         "{err}"
     );
     assert_eq!(m.console(&["enable", "--direct", "1"]).0, 1);
@@ -2281,7 +2282,7 @@ fn a_unit_enabled_on_a_vt_or_another_console_running_there_holds_it() {
     for (n, says) in [
         (
             "3",
-            "cage@tty3.service uses VT 3 at boot: it is enabled at boot on that VT",
+            "cage@tty3.service uses VT 3 at boot: the unit is enabled at boot on that VT",
         ),
         (
             "9",
@@ -2402,7 +2403,7 @@ fn the_fallback_starts_no_getty_whose_start_stops_the_display_manager() {
         assert_eq!((status, err.as_str()), (0, ""), "{says}: {out}");
         assert!(!started(&m), "{says}: {:?}", m.fake.calls);
         assert!(
-            out.contains(&format!("vtium on VT 1 failed, and VT 1 has no console now. No login prompt was started, because getty@tty1.service would stop {says}.")),
+            out.contains(&format!("vtium on VT 1 failed. VT 1 has no console now. vtium starts no login prompt, because getty@tty1.service would stop {says}.")),
             "{says}: {out}"
         );
     }
@@ -2416,7 +2417,7 @@ fn the_fallback_gives_an_ordinary_vt_its_getty_back() {
     let (status, out, err) = m.console(&["fallback", "3"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("vtium on VT 3 failed. Starting a login prompt (getty@tty3.service) in its place; this stops no other program."),
+        out.contains("vtium on VT 3 failed. vtium starts a login prompt (getty@tty3.service) in its place. The login prompt stops no other program."),
         "{out}"
     );
     assert_eq!(
@@ -2447,7 +2448,7 @@ fn the_fallback_starts_nothing_when_it_cannot_ask_the_manager() {
     let (status, _, err) = m.console(&["fallback", "1"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("VT 1 has no console now. No login prompt was started, because vtium cannot tell whether starting getty@tty1.service would stop another program"),
+        err.contains("VT 1 has no console now. vtium starts no login prompt, because vtium cannot tell whether getty@tty1.service would stop another program"),
         "{err}"
     );
     assert!(!started(&m), "{:?}", m.fake.calls);
@@ -2612,7 +2613,7 @@ fn enable_with_no_mode_advises_direct_mode_and_turns_nothing_on() {
     .unwrap();
     let (_, out, _) = m.console(&["enable"]);
     assert!(
-        out.contains("- The display manager sddm.service is enabled, so VT 1"),
+        out.contains("- The display manager sddm.service is enabled. VT 1"),
         "{out}"
     );
 }
@@ -2631,7 +2632,7 @@ fn the_advice_says_why_seat_mode_cannot_run() {
     );
     assert!(
         out.contains(
-            "Seat mode cannot run with this vtium, because it is built without libseat and logind."
+            "Seat mode cannot run with this vtium, because this vtium is built without libseat and logind."
         ),
         "{out}"
     );
@@ -2738,7 +2739,7 @@ fn the_advice_for_a_held_vt_offers_no_command_the_machine_refuses() {
             "advise-boot-unit",
             &unit_at_boot,
             &["enable", "3"],
-            "cage@tty3.service uses VT 3 at boot: it is enabled at boot on that VT",
+            "cage@tty3.service uses VT 3 at boot: the unit is enabled at boot on that VT",
             false,
         ),
         (
@@ -2833,7 +2834,7 @@ fn seat_mode_is_refused_where_it_cannot_run_and_nothing_changes() {
             assert!(out.is_empty(), "{out}");
             assert!(
                 err.contains(
-                    "Seat mode cannot run with this vtium: it is built without libseat and logind"
+                    "Seat mode cannot run with this vtium. Seat mode needs libseat and logind, and this vtium is built without them."
                 ),
                 "{err}"
             );
@@ -2852,7 +2853,7 @@ fn seat_mode_is_refused_where_it_cannot_run_and_nothing_changes() {
     let (status, _, err) = m.console(&["enable", "--seat", "3"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("no systemd unit directory has vtium-seat@.service"),
+        err.contains("no systemd unit folder has vtium-seat@.service"),
         "{err}"
     );
     // logind manages no seat0.
@@ -2902,7 +2903,7 @@ fn enable_seat_n_moves_a_direct_vt_to_seat_mode_and_disable_gives_the_getty_back
             "daemon-reload"
         ]
     );
-    assert!(out.contains("linking /etc/systemd/system/autovt@tty3.service to /usr/lib/systemd/system/vtium-seat@.service"), "{out}");
+    assert!(out.contains("vtium links /etc/systemd/system/autovt@tty3.service to /usr/lib/systemd/system/vtium-seat@.service"), "{out}");
     assert!(
         out.contains("VT 3 moves from direct mode to seat mode"),
         "{out}"
@@ -3162,7 +3163,7 @@ fn a_masked_seat_unit_is_no_seat_mode() {
     let (status, _, err) = m.console(&["enable", "--seat", "3"]);
     assert_eq!(status, 1);
     assert!(
-        err.contains("Seat mode cannot run here: vtium-seat@.service is masked"),
+        err.contains("Seat mode cannot run here, because vtium-seat@.service is masked."),
         "{err}"
     );
     assert!(
@@ -3235,7 +3236,7 @@ fn enable_all_starts_vtium_at_boot_on_every_vt_it_claims() {
         assert_eq!(boot_links(&m, SEAT), Vec::<u16>::new());
         assert!((1..=6).all(|n| !m.wanted(&format!("getty@tty{n}.service"))));
         assert!(
-            out.contains("systemd starts it at boot on VTs 1, 2, 3, 4, 5, and 6"),
+            out.contains("systemd starts vtium at boot on VTs 1, 2, 3, 4, 5, and 6"),
             "{out}"
         );
         let (status, out, err) = m.console(&["disable", "--all"]);
@@ -3314,7 +3315,7 @@ fn a_machine_claimed_through_the_template_alone_gets_its_boot_links_from_a_rerun
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(!out.contains("already"), "{out}");
     assert!(
-        out.contains("systemd starts it at boot on VTs 1, 2, 3, 4, 5, and 6"),
+        out.contains("systemd starts vtium at boot on VTs 1, 2, 3, 4, 5, and 6"),
         "{out}"
     );
     assert_eq!(at_boot(&m, VTIUM), [1, 2, 3, 4, 5, 6]);
@@ -3511,7 +3512,7 @@ fn a_display_server_on_a_vt_with_no_session_keeps_it() {
     };
     assert!(row("2").ends_with("/usr/lib/Xorg (sddm.service)"), "{out}");
     assert!(
-        out.contains("VT 2: the program /usr/lib/Xorg (process 1207, in sddm.service) uses VT 2 now: /dev/tty2 is its controlling terminal, the terminal the kernel ties its session to."),
+        out.contains("VT 2: the program /usr/lib/Xorg (process 1207, in sddm.service) uses VT 2 now: /dev/tty2 is its controlling terminal, the terminal that the kernel ties its session to."),
         "{out}"
     );
     assert!(
@@ -3724,7 +3725,7 @@ fn enable_seat_n_turns_on_the_split_unit_where_vtium_can_split() {
     assert_eq!(m.links("autovt@tty3.service"), to("vtium-seat-split"));
     assert!(
         out.contains(
-            "vtium is enabled in seat mode, split into a root process and a drawing process, on VT 3."
+            "vtium is enabled in seat mode, split into a root process and a rendering process, on VT 3."
         ),
         "{out}"
     );
@@ -3735,7 +3736,7 @@ fn enable_seat_n_turns_on_the_split_unit_where_vtium_can_split() {
     let (status, out, _) = m.console(&["enable", "--seat", "3"]);
     assert_eq!(status, 0);
     assert!(
-        out.contains("vtium is already enabled in seat mode, split into a root process and a drawing process, on VT 3."),
+        out.contains("vtium is already enabled in seat mode, split into a root process and a rendering process, on VT 3."),
         "{out}"
     );
     // status names the unit, and reads it as vtium's, in seat mode.
@@ -3808,12 +3809,12 @@ fn enable_seat_all_links_the_template_to_the_split_unit_where_vtium_can_split() 
         "{out}"
     );
     assert!(
-        out.contains("vtium is enabled in seat mode, split into a root process and a drawing process, on every VT"),
+        out.contains("vtium is enabled in seat mode, split into a root process and a rendering process, on every VT"),
         "{out}"
     );
     let (_, out, _) = m.console(&["status"]);
     assert!(
-        out.starts_with("On a VT with no link of its own, logind starts vtium in seat mode, split into a root process and a drawing process: autovt@.service links to vtium-seat-split@.service."),
+        out.starts_with("On a VT with no link of its own, logind starts vtium in seat mode, split into a root process and a rendering process: autovt@.service links to vtium-seat-split@.service."),
         "{out}"
     );
     let (status, out, _) = m.console(&["enable", "--seat", "--all"]);
@@ -3838,7 +3839,7 @@ fn a_vt_moves_between_seat_modes_two_units() {
     let (status, out, err) = m.console(&["enable", "--seat", "8"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("VT 8 moves to vtium-seat-split@tty8.service, on which vtium splits into a root process and a drawing process: vtium-seat@tty8.service is disabled there."),
+        out.contains("VT 8 moves to vtium-seat-split@tty8.service, on which vtium splits into a root process and a rendering process. vtium console disables vtium-seat@tty8.service there."),
         "{out}"
     );
     assert_eq!(
@@ -3867,7 +3868,7 @@ fn a_vt_moves_between_seat_modes_two_units() {
     let (status, out, err) = m.console(&["enable", "--seat", "8"]);
     assert_eq!((status, err.as_str()), (0, ""), "{out}");
     assert!(
-        out.contains("VT 8 moves to vtium-seat@tty8.service, on which vtium runs as one process: vtium-seat-split@tty8.service is disabled there."),
+        out.contains("VT 8 moves to vtium-seat@tty8.service, on which vtium runs as one process. vtium console disables vtium-seat-split@tty8.service there."),
         "{out}"
     );
     assert_eq!(m.links("autovt@tty8.service"), to("vtium-seat"));
@@ -3903,7 +3904,7 @@ fn a_move_to_the_split_unit_on_loginds_reserved_vt_waits_while_vtium_runs_there(
             "{err}"
         );
         assert!(
-            err.contains("would start vtium in seat mode, split into a root process and a drawing process, there"),
+            err.contains("would start vtium in seat mode, split into a root process and a rendering process, there"),
             "{err}"
         );
     }

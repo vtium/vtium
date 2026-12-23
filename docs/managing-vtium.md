@@ -1,26 +1,37 @@
 # Managing VTium
 
-vtium is a terminal that runs on the Linux console. It runs on a Linux virtual terminal (VT), one of the text screens you reach with Ctrl+Alt and a function key. The guides below give the steps you take to run vtium day to day. [Why vtium](why-vtium.md) says why you might choose vtium. [Concepts](concepts/index.md) explains its pieces.
+If you're trying vtium for the first time, [run it on one virtual terminal](tutorial-try-vtium.md). You can keep your desktop on another VT and switch between them with Ctrl+Alt and a function key.
 
-- [Set up vtium on an Arch desktop](express-setup.md) sets up vtium beside a desktop such as KDE Plasma in a few minutes. It installs the packages, chooses a font, and gives the steps that restore the machine.
-- [Install vtium and give it VTs](install.md) covers installing on Arch Linux or from a checkout, and giving vtium one VT or every VT. It also covers upgrading and removing vtium, moving from another terminal that renders on a VT through KMS/DRM, and sharing VTs with `kmscon`, one such terminal.
-- [Configure vtium](configure.md) covers vtium.conf and checking it. It shows how to change the file through a draft with `vtium config`, and how to install the draft. It also covers blanking a VT from a script.
-- [Change vtium's configuration](change-the-configuration.md) walks through common changes in vtium-config: a font set and its size, fonts that are not active, a problem's fix, a hand edit, and an earlier version. Each section names the lines the change writes, and how to make it by hand.
-- [Get a usable console back](get-a-usable-console-back.md) covers a console that a saved font or size made hard to use or to read. It puts back an earlier configuration or vtium's default, on the console itself, from another VT or over ssh.
-- [Choose a font](fonts.md) covers an outline font or a console font, and its size. It shows how to choose one with `vtium config`, and how to switch fonts and zoom for a session.
-- [Choosing what vtium may use](install.md#choosing-what-vtium-may-use) covers the list of active fonts, color schemes, color maps, shaders and pointer themes. It shows how to activate and deactivate each one with `vtium config`, and how to install a font of your own as a system font. A change to the list takes effect at the next login.
-- [Color schemes](palettes.md) and [Vtlook files](looks.md) cover a head's colors and its effects, such as an amber tint or a correction for color blindness.
-- [Set up heads](heads.md) gives the sections of vtium.conf for each common setup.
-- [Find out what went wrong](troubleshooting.md) shows how to get out of a VT where vtium misbehaves, and how to read what each VT runs. It also shows how to collect a report for an issue.
+## Set up a console
 
-[Keys](keys.md) lists the keys vtium keeps for itself.
+- [Install alongside an Arch desktop](express-setup.md) or [install from a checkout](install.md).
+- [Choose which VTs run vtium](install.md), including how to share a machine with `kmscon`.
+- [Recover a console you can't read](get-a-usable-console-back.md) from another VT or over SSH.
+
+## Change the display
+
+Run `vtium config tui` as yourself. The **Flow** tab opens first. Pick a display group to see which look it uses.
+
+![Flow shows one console mirrored on all displays. The keyboard follows the active terminal.](figures/concepts-flow-default.png)
+
+| Goal | Where to start |
+|---|---|
+| Make text larger | [Change the size in Looks](change-the-configuration.md#cullet-mono-at-11-pt) |
+| Use a font from your home folder | [Activate a family](change-the-configuration.md#activate-a-font-family) |
+| Combine a bitmap font with icons or emoji | [Build your first font set](tutorial-first-frit.md) |
+| Check language support | [Find fonts by writing system](fonts-for-scripts.md) |
+| Try different colors or filters | [Color schemes](palettes.md), [effect files](looks.md), and [Ghostty shaders](ghostty-shaders.md) |
+| Give each monitor a keyboard | [Set up display groups](heads.md) |
+| Run a kiosk | [Assign one screen and keyboard to an application](heads.md#a-kiosk) |
+
+## Review and apply changes
+
+Press Ctrl+S to review the draft. Press Ctrl+S again to install the changes, or Esc to keep editing. You can also [use the command line](configure.md#the-commands) or [edit the file directly](configure.md#the-file).
+
+- [Try a look on the console](change-the-configuration.md#use-a-look-on-the-console) before you save.
+- [Check which fonts and other files vtium can use](install.md#choosing-what-vtium-may-use).
+- [Restore a snapshot](change-the-configuration.md#restore-a-snapshot) or [diagnose a problem](troubleshooting.md).
 
 ## See also
 
-- [Setting it up](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#setting-it-up), in the vtium crate's README: the full rules of `vtium console`, sharing VTs with `kmscon`, and ssh from vtium
-- [Configuration keys](config.md): every configuration key
-- [Heads, by scenario](heads.md): vtium.conf's heads, looks and rules, with an example for each setup
-- [systemd, logind and PID 1](systemd.md): where vtium touches systemd, logind or PID 1, and how it runs without them
-- [Concepts](concepts/index.md): vtium's pieces and how they fit together
-- [vtium-arch](https://github.com/vtium/vtium-arch): the Arch Linux recipes
-- [The issue tracker](https://github.com/vtium/vtium/issues)
+[Keyboard shortcuts](keys.md) · [Configuration settings](config.md) · [System services](systemd.md) · [How vtium works](concepts/index.md) · [Arch packages](https://github.com/vtium/vtium-arch) · [Report an issue](https://github.com/vtium/vtium/issues)

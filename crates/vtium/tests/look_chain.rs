@@ -398,8 +398,7 @@ fn on_640x480_and_800x480_default_draws_terminus_and_unifont_s_han() {
             "{what}: A from Terminus and 中 from Unifont fill their cells, lit {seen:?}"
         );
         let lines = logged();
-        let miss =
-            "look default: cullet-mono takes a 7x16 cell, under its min-cell 8x16; terminus draws.";
+        let miss = "look default: terminus draws in place of cullet-mono because the 7x16 character cell of cullet-mono is smaller than min-cell 8x16.";
         let misses = lines.iter().filter(|l| *l == miss).count();
         let cullet_first = DEFAULT_SETS[0] == "cullet-mono";
         assert_eq!(misses, usize::from(cullet_first), "{what}: {lines:?}");

@@ -1,31 +1,29 @@
 # Use a shader written for Ghostty
 
-[Ghostty](https://ghostty.org), a terminal emulator, can run custom shaders over its window with its `custom-shader` setting. People share many of them, such as CRT screens, bloom and cursor trails. Each one is a `.glsl` file in the style of [Shadertoy](https://www.shadertoy.com): it defines a function `mainImage` and reads the screen through `iChannel0`. vtium runs such a file as its author wrote it, on the console's GPU path. You install the file, name it in a vtlook, and vtium translates it each time it loads it. This page walks through those steps, what the log tells you, and what vtium does not support yet.
+You can use a [Ghostty](https://ghostty.org) shader to add bloom or a CRT effect to the Linux console. Start with a `.glsl` file that defines `mainImage` and reads the screen through `iChannel0`, as in [Shadertoy](https://www.shadertoy.com). vtium translates the shader when it loads the file. If you just want a CRT effect, try the [built-in presets](looks.md) first.
 
 ## What you need
 
-vtium draws a Ghostty shader on the GPU path, so the head must draw with the GPU. vtium must be built with the `filters` and `gpu` features, and `vtium --version` names them on its `features` line. Turn on `hwaccel` in vtium.conf, as [Configuration keys](config.md) describes. A head on the CPU path leaves the shader out, as it leaves out `sharpen`, `curvature` and `glow`.
+Run `vtium --version` and check for both `filters` and `gpu`. Verify that [your display uses the GPU](home/where-it-runs.md#the-gpu-path). A display group using CPU rendering cannot run a Ghostty shader.
 
-Ghostty compiles a shader as desktop GLSL, the shading language of desktop OpenGL, and many shaders rely on its rules. So vtium compiles it the same way, in a second, desktop OpenGL context beside the one it draws everything else in. The GPU's driver must offer desktop OpenGL 4.2 or later, or OpenGL 3.3 with the extension `GL_ARB_shading_language_420pack`. Mesa's drivers and NVIDIA's driver offer it on most desktop and laptop GPUs. The driver must also let the two contexts share textures through EGL. vtium makes the second context only while a vtlook holds a Ghostty shader.
+These shaders use desktop OpenGL. Your driver must support OpenGL 4.2 or later, or OpenGL 3.3 with `GL_ARB_shading_language_420pack`. It must also support sharing textures through EGL. vtium creates a second OpenGL context for these shaders.
 
-Some GPUs offer only OpenGL ES, among them many in single-board computers. On such a GPU, vtium draws the display with the built-in vtlook, which changes no pixel, and logs a warning that says why. See [the issue for GPUs with OpenGL ES alone](https://github.com/vtium/vtium/issues/498).
+If your GPU supports only OpenGL ES, vtium skips the effect and logs the reason. See [OpenGL ES support](https://github.com/vtium/vtium/issues/498).
 
 ## Install the shader
 
-Copy the file into `/etc/vtium/shaders` as root, then activate it. `install` gives the copy root as its owner and mode 0644:
+Keep the `.glsl` extension. As root, install the file with mode 0644. Then activate the shader as your regular user. Check `vtium config diff` first because `--install` saves your whole draft.
 
 ```
 # install -D -m 644 -t /etc/vtium/shaders crt.glsl
 $ vtium config activate /etc/vtium/shaders/crt.glsl --install
 ```
 
-vtium uses a shader file only while it is active, which means that `/etc/vtium/batch.conf` lists its full path. The file must also pass the rule that vtium applies to every file it uses as a resource. Root owns the file and each folder above it, and neither the group nor other users can write any of them. [Active resources](concepts/resources.md) explains both checks.
-
-Leave the file as it is. vtium needs no header in it and changes none of its text. The `.glsl` suffix tells vtium that the file is written for Ghostty.
+The file must be [active and trusted](concepts/resources.md). Root must own the shader and each directory in its path. Nobody else can have write access.
 
 ## Name it in a vtlook
 
-A vtlook names the shader by its file's name without `.glsl`, in a `[spatial NAME]` section:
+Create the effects file `/etc/vtium/looks/tube.vtlook` as root. Use the shader's filename without `.glsl` as the section name.
 
 ```vtlook
 # /etc/vtium/looks/tube.vtlook: Ghostty's CRT shader.
@@ -34,9 +32,9 @@ version = 1
 [spatial crt]
 ```
 
-Then name the vtlook in vtium.conf, as `vtlook = tube`, or in a look. [Vtlook files](looks.md) covers where a vtlook lives and how a look names it. A Ghostty shader takes no parameters, so its section holds no lines. A vtlook can put color filters and other spatial filters before or after it. vtium runs the Ghostty shader as a step of its own, over the whole frame, as Ghostty runs it.
+Set `vtlook = tube` in `/etc/vtium/vtium.conf` at the top level or in the relevant `[look NAME]` section. Run `vtium check-config` and [reload the configuration](configure.md#the-file). The empty section is intentional. Ghostty shaders take no parameters. You can add other [filters](looks.md) before or after this step.
 
-In each shader folder, vtium looks for `NAME.vtshader` first and `NAME.glsl` second, and it looks in `/etc/vtium/shaders` before `/usr/share/vtium/shaders`. So keep the name of your `.glsl` file apart from the shaders vtium ships. vtium also declares a filter named `crt` that has no file yet, and a `crt.glsl` you install takes its place.
+If another shader loads, check the search order. vtium searches `/etc/vtium/shaders` before `/usr/share/vtium/shaders`. In each directory it prefers `NAME.vtshader` to `NAME.glsl`.
 
 A shader that reads the time, through `iTime`, `iTimeDelta` or `iFrame`, makes the vtlook animated. The display then redraws at every refresh, as [Animated vtlooks](looks.md#animated-vtlooks) describes, and `look-clock` and `dpms-timeout` limit the redraws. vtium decides this from what the compiled shader reads, so a shader that never reads the time costs no redraws. The time starts at 0 when vtium starts drawing on the VT, and again each time you switch back to it.
 
@@ -44,31 +42,29 @@ A Ghostty shader can cost more GPU time than vtium's own filters. vtium measures
 
 ## Check that it loaded
 
-vtium logs one line for each Ghostty shader on each display, each time it sets the display up. For a shader that loaded, the line names the vtlook, the shader's file, the head and the display, and ends like this:
+For VT 2 in direct mode, run `journalctl -b -u vtium@tty2.service`. Substitute your own VT and unit. Look for the shader filename and the display connector. A successful load looks like this.
 
 ```text
-vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, crt (/etc/vtium/shaders/crt.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1, and its translation report is empty
+vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, crt (/etc/vtium/shaders/crt.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1. The translation report is empty.
 ```
 
-Read the log with `journalctl -b -u vtium@tty2.service`, for the VT you use. The version in the line is the one the GPU's driver gives, with the driver's name.
-
-The translation report lists what the shader uses that vtium does not provide. An empty report means the shader gets everything it reads. Otherwise the line counts the report's lines, and vtium logs the lines themselves at the debug level. Set `debug` in vtium.conf and restart vtium to see them:
+An empty translation report means vtium provides every input the shader reads. If the report lists missing inputs, set `debug` in `vtium.conf` and restart vtium to see the details.
 
 ```text
-vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, trail (/etc/vtium/shaders/trail.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1, 2 lines in its translation report: 2 uniforms set to 0; vtium's debug log lists them
+vtlook tube (/etc/vtium/looks/tube.vtlook:4): spatial filter 1 of 1, trail (/etc/vtium/shaders/trail.glsl), on head console, display HDMI-A-1: loaded in Ghostty's dialect on the desktop OpenGL context 4.6 (Core Profile) Mesa 25.3.1. The translation report has 2 lines: 2 uniforms set to 0. vtium's debug log lists the lines.
 ```
 
-Each line of the report names one thing, and the shader keeps running with it:
+The shader can still run with substitute values.
 
 | The line | What it means |
 |---|---|
-| `uniform iCurrentCursor: vtium does not provide it, so it reads as 0` | The shader reads a value that Ghostty provides and vtium does not yet. The shader sees 0 there, so the effect that depends on it may not show. |
-| `uniform glowAmount: the shader's own uniform, which vtium does not set, so it reads as 0` | The shader declares a uniform of its own, which nothing sets in Ghostty either. |
-| `sampler iChannel1: vtium provides only iChannel0, so each read of it returns black` | The shader reads a second texture, which Ghostty does not provide either. |
+| `uniform iCurrentCursor: the uniform reads as 0, because vtium does not set the uniform` | The shader reads a value that Ghostty provides and vtium does not yet. The shader sees 0 there, so the effect that depends on it may not show. |
+| `uniform glowAmount: the uniform reads as 0. The shader declares the uniform itself, and vtium does not set the uniform.` | The shader declares a uniform of its own, which nothing sets in Ghostty either. |
+| `sampler iChannel1: each read of the sampler returns black, because vtium gives only iChannel0` | The shader reads a second texture, which Ghostty does not provide either. |
 
 vtium takes the report from what the compiled shader actually reads, never from a search of the text. A name inside code that the shader leaves out, such as an `#if` branch that is off, makes no line.
 
-A shader that does not load leaves the display on the built-in vtlook, and the head's other displays keep their vtlook. vtium logs a warning in place of the line above, which says why:
+A load failure disables effects on the affected display. Other displays in the group keep their effects. Check the warning for the cause.
 
 - **The driver refused the file.** The warning gives the compiler's messages, with the line numbers of your `.glsl` file, and ends by saying that a shader in Ghostty's dialect must define `mainImage(out vec4 fragColor, in vec2 fragCoord)`. A shader written for another program, such as a libretro shader, fails this way.
 - **The GPU cannot run it.** The GPU offers no desktop OpenGL, or one older than 4.2 without `GL_ARB_shading_language_420pack`. The warning gives the GPU's reason.
@@ -76,7 +72,7 @@ A shader that does not load leaves the display on the built-in vtlook, and the h
 
 ## What vtium does not support yet
 
-vtium gives a Ghostty shader the names Ghostty gives it. Ghostty counts a pixel's place from the bottom left of the screen, and vtium hands the shader its places and the screen the same way. The time, the frame count and the screen's size come from vtium's own clock and display. These names read 0, or a fixed value, for now:
+Shader coordinates start at the bottom left. vtium supplies the display size, frame count, and time. Some other inputs have fixed values.
 
 | Names | What the shader reads | Why |
 |---|---|---|

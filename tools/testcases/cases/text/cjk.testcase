@@ -1,0 +1,10 @@
+title: CJK and Hangul, two cells each
+covers: text.grapheme
+expected: Each CJK, Hangul and fullwidth character whole in two cells. The bars of the last two rows line up, as they do only when each CJK character takes two cells.
+fail: A character cut, squeezed into one cell or overlapping its neighbour, or the bars of the last two rows out of line.
+size: 40x4
+fixture:
+1 漢字 中文 日本語 ひらがな カタカナ
+2 한국어 한글 훈민정음 ＡＢＣ１２３
+3 |一|二|三|四|五|  a中b文c
+4 |ab|cd|ef|gh|ij|

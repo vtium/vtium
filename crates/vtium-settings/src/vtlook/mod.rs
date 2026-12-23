@@ -74,7 +74,9 @@ pub use ghostty::{
     active_uniform, translate,
 };
 #[cfg(feature = "filters")]
-pub use read::{Filter, Value, Vtlook, find, find_with, read, read_text, read_text_with};
+pub use read::{
+    Filter, Value, Vtlook, find, find_with, inactive_shaders, read, read_text, read_text_with,
+};
 #[cfg(feature = "filters")]
 pub use report::{Failure, Part, Report, Stage, log_line, planned_line, planned_notes};
 #[cfg(feature = "filters")]

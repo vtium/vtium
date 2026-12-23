@@ -33,7 +33,8 @@ pub const NEITHER_VTIUM_IMAGE_NOR_NOBODY_EXISTS: &str = "neither vtium-image nor
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub const VTIUM_ROOT_BUT_HOLDS_GROUP_0: &str = "vtium is not root but holds group 0";
+pub const VTIUM_ROOT_BUT_HOLDS_GROUP_0: &str =
+    "vtium is running as a non-root user with group ID 0";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
@@ -201,7 +202,7 @@ pub fn image_helper_pid_ended_another_status(
     out: impl FnOnce(fmt::Arguments<'_>),
 ) {
     out(format_args!(
-        "image helper {pid:?} ended with another status than 0"
+        "image helper {pid:?} exited with a nonzero status"
     ))
 }
 
@@ -235,7 +236,7 @@ pub fn hello_speaks_wire_version_v_vtium(v: impl fmt::Display, n: impl fmt::Disp
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub const FIRST_PACKET_NO_HELLO: &str = "its first packet is no hello";
+pub const FIRST_PACKET_NO_HELLO: &str = "expected a hello packet first";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
@@ -373,7 +374,7 @@ pub const REPLY_SIZE_OUTSIDE_MAX_GRAPHIC_SIZE: &str = "a reply's size is outside
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
 pub const REPLY_ANOTHER_SIZE_THAN_PIXELS_REQUEST: &str =
-    "a reply of another size than the pixels the request described";
+    "reply size does not match the requested pixel data";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
@@ -381,7 +382,7 @@ pub const PICTURE_REQUEST_DID_ASK: &str = "a picture the request did not ask for
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub const REPLY_LARGER_THAN_BUDGET: &str = "a reply larger than the budget";
+pub const REPLY_LARGER_THAN_BUDGET: &str = "reply exceeds the size limit";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
@@ -397,7 +398,7 @@ pub const REPLY_DESCRIPTOR_REGULAR_FILE: &str = "a reply's descriptor is not a r
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.
-pub const REPLY_FILE_NO_MEMORY_FILE: &str = "a reply's file is no memory file";
+pub const REPLY_FILE_NO_MEMORY_FILE: &str = "the file in the reply is not a memory file";
 
 /// An error or a note about the image helper, as the console starts it and
 /// talks to it. The console logs it.

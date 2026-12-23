@@ -2,7 +2,8 @@
 
 `sudo vtium-config apply` on a running vtium tries the new vtium.conf on the
 console first, through the live reload, and writes /etc/vtium only once a
-person presses k there within the trial's count of 10 s. Without k, when
+person presses k there within vtium's count of 10 s, which vtium counts
+itself while apply waits for its outcome. Without k, when
 apply ends early, or when the connection to vtium closes, vtium goes back
 to the configuration it ran before. A candidate that closes an open policy
 goes back by a restart: vtium exits with status 100 and its supervisor
@@ -13,7 +14,7 @@ session-processes, which builds split too, so vtium runs as a root process,
 a compositor and a session process for each console (ADR-1400 D4). Its
 guest is heads-survive's, with the head file guest/heads/trial.conf: one
 head with two consoles under an open policy. The scenario logs in on the
-first console, so a shell runs there, and the variant's five checks follow
+first console, so a shell runs there, and the variant's checks follow
 in order. Each check runs one trial through the agent's requests
 trial-start, trial-key, trial-reload, trial-signal and trial-end
 (guest/t3-agent). The agent runs /usr/bin/vtium-config apply as root on a
@@ -28,10 +29,10 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   background once the notice is gone, and a line typed in the shell must
   reach it.
 - trial-revert tries palette = solarized and presses no key. While the
-  notice shows, the background must be solarized's. Once the count runs
-  out, apply must exit with a failure, say that the trial went back and
-  that nothing was installed, and leave /etc/vtium as it was, file for
-  file. vtium's root process must log that apply asked it to revert. The
+  notice shows, the background must be solarized's. Once vtium's count
+  runs out, apply must exit with a failure, say that the trial timed out
+  and that nothing was installed, and leave /etc/vtium as it was, file for
+  file. vtium must log why it went back: its own count of 10 s ended. The
   same vtium must run, the background must be what it was before the
   trial, and the shell must answer.
 - trial-killed tries palette = solarized and kills apply with SIGKILL
@@ -45,12 +46,13 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and the background must still be solarized's, so the reload changed
   nothing. The agent then sends apply SIGINT, as Ctrl-C does: apply must
   say that the trial was stopped and that nothing was installed, vtium's
-  root process must log that apply asked it to revert, and /etc/vtium,
+  root process must log that the trial's connection closed, since apply
+  closes it to end the trial, and /etc/vtium,
   the background and the shell must be as in trial-revert.
 - trial-restart tries the installed vtium.conf with policy = closed and
   presses no key. While the notice shows, the closed policy's marker
   /run/vtium/tty2.closed must exist. Once the count runs out, apply must
-  say that the trial went back and leave /etc/vtium as it was. vtium must
+  say that the trial timed out and leave /etc/vtium as it was. vtium must
   log that it goes back by a restart, and systemd must start a new vtium,
   counting one restart of the unit (RestartForceExitStatus=100), and its
   journal must show the restart and name no failure of the unit. The new
@@ -59,20 +61,67 @@ through uinput before apply starts. The trial runs on VT 2, the VT shown.
   and login prompt on the same ptys at the same sizes, their masters held
   by the new vtium, and the shell answering a line typed.
 
-vtium also goes back by itself once the trial's time limit of 30 s runs
-out, whatever apply did. So in the four palette checks vtium must not log
-that the trial's time ran out, and a trial that went back must have gone
-back for the reason its check drove, as the root process logs it.
+- trial-away runs after trial-restart. The agent runs apply as root on a
+  bundle that tries palette = base16-light, with the manifest's line away,
+  as a Save away from the console writes it, so apply runs no trial. apply
+  must exit 0, say that it installs with no trial and write vtium.conf,
+  and vtium's root process must log that the new vtium.conf waits for the
+  next session. The running sessions keep what they run: the background
+  must stay nord's. The agent then ends the login prompt nobody used on
+  the second console, as a logout there ends a session, and a new login
+  prompt starts. vtium must then draw display group console with
+  base16-light, which /etc/vtium now sets.
+- trial-look runs after trial-away, since the look it keeps lasts
+  while the shell's session runs. The logged-in shell, as the user tester, prints OSC 50's
+  `trial:look:` with a look of palette = solarized, the request any program in
+  the session may send with no root (the UI spec's rules on every screen,
+  rules 4 and 5). It crosses from the console's session process to the
+  compositor. While the trial's notice shows, the background must be
+  solarized's, since trial-away installed base16-light. k typed on the console's
+  keyboard keeps the look, so the background stays solarized's, and
+  `trial:?` from the shell must then read
+  `trial:kept:warm`, which crosses back to the session process: the
+  shell writes the reply where the agent reads it.
+- trial-preview runs after trial-look, since it ends the shell's session.
+  The shell writes its own VTIUM_HEAD and VTIUM_CONSOLE where the agent
+  reads them, and the agent runs apply as root on the preview of a route:
+  a bundle whose vtium.conf sends every display to a new display group
+  route, whose look draws solarized-white, while the rules still send the
+  keyboards to console, with the manifest's preview line naming that
+  session. While the preview's notice shows, the background must be
+  solarized-white's.
+  The agent presses k: apply must exit 0, say that the preview was kept,
+  and leave /etc/vtium as it was. The background must stay
+  solarized-white's, and stay so through vtium reload --vt=tty2, which
+  must succeed, since a reload keeps a kept preview. The keyboards then
+  type into route, since vtium's anti-lockout sends them where a display
+  is lit, so the agent logs the shell out by its request trial-logout,
+  which hangs the shell up. Its session ends, and vtium must log that it
+  runs the installed configuration again, and then draw display group
+  console with base16-light, which /etc/vtium sets, since the session's end drops
+  the kept route and the kept look alike. The display stays with route
+  while route's own login prompt runs, as a display group that a reload
+  removes stays for its sessions.
 
-Each check keeps the screen after the shell answered, judged by no golden.
+vtium counts the trial's countdown of 10 s itself, and goes back by itself
+when it ends with no key pressed. So in the three palette checks that act
+before the count ends vtium must not log that the trial's time ran out,
+and a trial that went back must have gone back for the reason its check
+drove, as the root process logs it.
+
+Each check keeps the screen after the shell answered, judged by no baseline.
 
 References:
 - ADR-1401 D12, with its note of 2026-12-03: the trial, k, the count, the revert when the connection closes, `trial-running`, and the restart with exit status 100 for a closed candidate under an open policy.
 - ADR-1401 D13: the sessions that survive a restart of vtium.
 - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
 - ADR-1400 D4: the privilege split with a session process for each console.
+- The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
+- The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload, until the person logs out of that VT.
+- The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, leaves the running sessions, and the next login on a VT takes the change.
 """
 
+import base64
 import collections
 import os
 import time
@@ -87,7 +136,10 @@ REVERT = "trial-revert"
 KILLED = "trial-killed"
 RELOAD = "trial-reload"
 RESTART = "trial-restart"
-CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART]
+AWAY = "trial-away"
+LOOK = "trial-look"
+PREVIEW = "trial-preview"
+CASES = [KEPT, REVERT, KILLED, RELOAD, RESTART, AWAY, LOOK, PREVIEW]
 
 CHECKS = {
     KEPT: "sudo vtium-config apply tries palette = nord on vtium as the packages build it: "
@@ -95,30 +147,84 @@ CHECKS = {
           "writes vtium.conf, the same vtium keeps drawing nord and the shell answers "
           "(ADR-1401 D12)",
     REVERT: "apply tries palette = solarized and no key answers: the console draws solarized "
-            "during the trial, then apply says the trial went back and nothing was installed, "
-            "vtium logs that apply asked it to revert and not that the trial's time ran out, "
+            "during the trial, then apply says the trial timed out and nothing was installed, "
+            "vtium logs that its count ended, "
             "/etc/vtium is as it was, the old palette is back and the shell answers "
-            "(ADR-1401 D12)",
+            "(ADR-1401 D12; the UI spec's rules on every screen, rule 5)",
     KILLED: "apply is killed with SIGKILL while the trial runs: vtium logs that the connection "
             "closed and not that the trial's time ran out, and goes back by itself, /etc/vtium "
             "is as it was, the old palette is back and the shell answers (ADR-1401 D12)",
     RELOAD: "vtium reload during a trial fails with trial-running and changes nothing; Ctrl-C "
-            "then stops apply, which installs nothing, vtium logs that apply asked it to "
-            "revert and not that the trial's time ran out, and the old palette is back "
-            "(ADR-1401 D12, ADR-1406 D7)",
+            "then stops apply, which closes the trial's connection and installs nothing, vtium "
+            "logs that the connection closed and not that the trial's time ran out, and the "
+            "old palette is back (ADR-1401 D12, ADR-1406 D7)",
     RESTART: "apply tries a vtium.conf that closes the open policy and no key answers: vtium "
              "goes back by exiting with status 100, systemd starts it again, the sessions are "
              "kept, the open configuration runs and the shell answers (ADR-1401 D12, D13)",
+    AWAY: "apply installs palette = base16-light saved away from the console with no trial, "
+          "vtium logs that the new file waits for the next session and keeps drawing nord, and "
+          "once the unused login prompt's session ends, the new login draws base16-light (the "
+          "UI spec's Fonts and looks, decision 2)",
+    LOOK: "a program in the logged-in shell asks with OSC 50's trial:look: for the trial of a "
+          "look with palette = solarized, as its user with no root: the console draws solarized "
+          "while the "
+          "trial's notice shows, k typed on the console keeps it, and the shell's trial:? reads "
+          "trial:kept:warm, each crossing between the session process and the compositor (the "
+          "UI spec's rules on every screen, rules 4 and 5; ADR-1400 D4)",
+    PREVIEW: "sudo vtium-config apply previews a route of every display to a display group "
+             "whose look draws solarized-white, for the logged-in shell's session: k keeps it, "
+             "apply exits 0 and installs nothing, the route stays through vtium reload, and the "
+             "session's logout drops it, so the installed base16-light is back (the UI spec's "
+             "rules on "
+             "every screen, rule 4)",
 }
+
+# The look trial-look asks for, and the shell's lines that ask for its trial
+# and write the reply to `trial:?` where the agent reads it as the answer
+# `look`, with ESC and BEL taken out. The terminal holds the reply back
+# from no read, so the shell reads it with a time limit of 2 s.
+LOOK_TEXT = "[look warm]\npalette = solarized\n"
+LOOK_ASK = "printf '\\033]50;trial:look:%s\\007'\n" % base64.b64encode(
+    LOOK_TEXT.encode()).decode()
+LOOK_QUERY = ("stty -echo -icanon min 0 time 20; printf '\\033]50;trial:?\\007'; "
+              "r=$(dd bs=64 count=1 2>/dev/null | tr -d '\\033\\007'); stty sane; "
+              "echo \"$r\" > /tmp/t3-answer-look\n")
+# What the agent reads of that reply once k kept the look.
+LOOK_KEPT = "]50;trial:kept:warm"
 
 # Each check's trial, as the agent names it, and the candidate it tries.
 TRIALS = {KEPT: ("kept", "nord"), REVERT: ("revert", "solarized"),
           KILLED: ("killed", "solarized"), RELOAD: ("reload", "solarized"),
-          RESTART: ("restart", "closed")}
+          RESTART: ("restart", "closed"), AWAY: ("away", "away")}
 
 # The backgrounds of the palettes the candidates name
 # (crates/vtium-term/src/palette.rs).
-BACKGROUNDS = {"nord": (46, 52, 64), "solarized": (7, 54, 66)}
+BACKGROUNDS = {"nord": (46, 52, 64), "solarized": (7, 54, 66),
+               "solarized-white": (238, 232, 213), "base16-light": (216, 216, 216)}
+
+# The shell's line that writes its session's display group and console
+# where the agent reads them for trial-preview's manifest.
+SESSION_ASK = "echo \"$VTIUM_HEAD $VTIUM_CONSOLE\" > /tmp/t3-answer-session\n"
+# The lines the preview's candidate adds, and the start of apply's line
+# when k kept the preview (crates/vtium-config-core/src/apply/trial.rs).
+PREVIEW_ADDS = ["display * -> route", "[display-group route]", "look = route", "[look route]",
+                "palette = solarized-white"]
+PREVIEW_KEPT = "preview kept "
+# What vtium logs once the session that kept the route ended
+# (crates/vtium/src/app/words.rs, preview_dropped), and once it draws
+# display group console with the palette that /etc/vtium sets, as trial-away
+# installed it.
+DROPPED = ("The session in console %s of display group console ended. vtium runs the installed "
+           "configuration again, without the route that session kept.")
+CONSOLE_DRAWS = ("display-group console: font set vtium-test-8x16, cell 8x16, grid 80x30, "
+                 "palette %s")
+# What apply says when it installs with no trial, saved away from the
+# console (crates/vtium-config-core/src/apply/trial.rs), and what vtium's
+# root process logs when it hears that the new file waits for the next
+# session (crates/vtium/src/app/words.rs, RELOAD_WAITS).
+TRIAL_AWAY = "trial away"
+WAITS = ("A new vtium.conf is installed. vtium reloads it when a session ends, before the "
+         "console's next session starts.")
 
 # How long the agent may take for each request: trial-start waits up to
 # 60 s for the trial to show, and trial-end up to 70 s for apply to end.
@@ -139,25 +245,30 @@ RESTART_TIMEOUT = 60
 # when it installed nothing (apply/words.rs, NOTHING_INSTALLED).
 TRIAL_KEPT = "trial kept "
 TRIAL_REVERTED = "trial reverted "
+TRIAL_TIMED_OUT = t3_apply.TRIAL_TIMED_OUT_LINE
 TRIAL_STOPPED = "trial stopped "
-NOTHING_INSTALLED = "Nothing was installed."
+NOTHING_INSTALLED = t3_apply.NOTHING_INSTALLED
 WROTE_CONF = "wrote /etc/vtium/vtium.conf"
 # What vtium reload says for the answer error trial-running
 # (crates/vtium/src/control/words.rs, trial_running).
-RELOAD_REFUSED = "did not reload, because a trial of a configuration runs"
-# What vtium logs when a trial goes back by a restart
-# (crates/vtium/src/app/words.rs, back_by_restart).
-BY_RESTART = ("vtium goes back to the configuration it ran before the trial by a restart, "
-              "because the new configuration closed the policy")
+RELOAD_REFUSED = "during a live trial. Try again when the trial ends."
+# The start of what vtium logs when a trial goes back by a restart
+# (crates/vtium/src/app/words.rs and crates/vtium/src/broker/words.rs,
+# back_by_restart).
+BY_RESTART = ("vtium restarts to go back to the configuration from before the live trial. The "
+              "new configuration closed the policy")
 # A line of vtium's root process, PID and line: the root process logs
 # under the target broker (crates/vtium/src/broker/reload/trial.rs).
 ROOT_LINE = "vtium[%d]: broker: %s"
-# Why each trial that goes back must go back, as the root process logs it
-# (t3_apply's REVERT_ASKED and TRIAL_CLOSED), and how the check says it
-# did not log it.
+# Why each trial that a connection's end sends back must go back, as the
+# root process logs it (t3_apply's TRIAL_CLOSED), and how the check says
+# it did not log it: apply killed, or apply stopped by Ctrl-C, which
+# closes its side of the trial's connection.
 WHY_BACK = {KILLED: (t3_apply.TRIAL_CLOSED, "the connection closed"),
-            REVERT: (t3_apply.REVERT_ASKED, "apply asked it to revert"),
-            RELOAD: (t3_apply.REVERT_ASKED, "apply asked it to revert")}
+            RELOAD: (t3_apply.TRIAL_CLOSED, "the connection closed when Ctrl-C stopped apply")}
+# The checks whose trial no key answers: vtium's own count ends the trial,
+# and vtium logs that the trial's time ran out.
+COUNT_ENDS = {REVERT}
 # Exit status of a process that SIGKILL ended, as the shell reports it.
 KILLED_STATUS = 128 + 9
 
@@ -280,11 +391,11 @@ def end_verdict(case, start, end, key=None, reload=None):
         if end["status"] != KILLED_STATUS:
             return "apply was not ended by SIGKILL: it exited %s: %s" % (end["status"], said)
         if any(line.startswith(TRIAL_REVERTED) or line.startswith(TRIAL_STOPPED)
-               for line in end["said"]):
+               or line.startswith(TRIAL_TIMED_OUT) for line in end["said"]):
             return "apply, killed, still said how the trial ended: %s" % said
     if case in (REVERT, RESTART):
-        if not any(line.startswith(TRIAL_REVERTED) for line in end["said"]):
-            return "apply did not say that the trial no key answered went back: %s" % said
+        if not any(line.startswith(TRIAL_TIMED_OUT) for line in end["said"]):
+            return "apply did not say that the trial no key answered timed out: %s" % said
     if case == RELOAD:
         if reload is None or reload["reload_status"] in (None, 0):
             return "vtium reload during the trial exited %s: %s" % (
@@ -434,9 +545,11 @@ def check_palette(v, vm, work, caps, errors, log, case):
     """trial-kept, trial-revert, trial-killed or trial-reload (CHECKS): one
     trial of a palette, the screen read while it shows and after it ended,
     vtium's root process's line that says why the trial went back (WHY_BACK),
-    then a line typed in the shell, and no line of vtium's that the trial's
-    time ran out. Once the trial started, a check that fails before it asked
-    trial-end asks it (end_failed)."""
+    and vtium's line that its count ended for a check whose trial no key
+    answers (COUNT_ENDS), then a line typed in the shell, and for the other
+    checks no line of vtium's that the trial's time ran out. Once the trial
+    started, a check that fails before it asked trial-end asks it
+    (end_failed)."""
     name, kind = TRIALS[case]
     path = os.path.join(work, case + ".ppm")
     try:
@@ -476,6 +589,9 @@ def check_palette(v, vm, work, caps, errors, log, case):
         why = end_verdict(case, start, end, key=key, reload=reload)
         if why:
             raise RuntimeError(why)
+        if case in COUNT_ENDS and not t3_apply.timed_out(vm, since):
+            raise RuntimeError("vtium did not log that the trial's count ended: %s"
+                               % t3_apply.TRIAL_TIMED_OUT)
         if case in WHY_BACK:
             line, what = WHY_BACK[case]
             try:
@@ -491,12 +607,28 @@ def check_palette(v, vm, work, caps, errors, log, case):
         shell_answers(vm, shell, name)
         wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
         why = t3_apply.timed_out(vm, since)
-        if why:
+        if why and case not in COUNT_ENDS:
             raise RuntimeError(why)
     except (RuntimeError, OSError) as e:
         errors[case] = str(e)
         return
     caps[case] = path
+
+
+def login_prompt(vm):
+    sessions = t3_heads.ask_ptys(vm)
+    prompt = t3_heads.prompt_of(sessions)
+    if prompt is None:
+        raise RuntimeError("expected one login prompt, got %s" % sessions["ptys"])
+    return prompt, sessions["ptys"][prompt][1]
+
+
+def logout(vm, prompt, case, log):
+    sent = vm.ask("trial-logout %d" % prompt, timeout=30)
+    for line in sent:
+        log("%s: %s" % (case, line))
+    if "logout %d sent" % prompt not in sent:
+        raise RuntimeError("the agent did not end the login prompt %d: %s" % (prompt, sent))
 
 
 def check_restart(v, vm, work, caps, errors, log):
@@ -513,7 +645,24 @@ def check_restart(v, vm, work, caps, errors, log):
         if first["marker"] is not False:
             raise RuntimeError("the closed policy's marker exists before the trial, so the "
                                "open policy does not run")
-        before = t3_heads.ask_ptys(vm)
+        # The guest's idle login expires after 60 seconds. Start a fresh
+        # prompt so it survives the restart and the deferred install in
+        # trial-away, which ends the session itself.
+        prompt, size = login_prompt(vm)
+        logout(vm, prompt, case, log)
+
+        def fresh(sessions):
+            pid = t3_heads.prompt_of(sessions)
+            if pid in (None, prompt):
+                return "no new login prompt after ending %d" % prompt
+            # A new pty briefly runs one row short to trigger a redraw.
+            if sessions["ptys"][pid][1] != size:
+                return "the new login prompt did not reach %s" % size
+
+        before = t3_heads.ask_ptys_settled(vm, fresh)
+        why = fresh(before)
+        if why:
+            raise RuntimeError(why)
         since = t3_heads.serial_size(vm)
         start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
         why = start_verdict(start, kind)
@@ -542,7 +691,7 @@ def check_restart(v, vm, work, caps, errors, log):
         why = judge_restart(first, state)
         if why:
             raise RuntimeError(why)
-        line = "vtium[%d]: head console: console 1 takes back the session" % pid
+        line = "vtium[%d]: display-group console: console 1 takes back the session" % pid
         deadline = time.time() + t3_heads.STATE_TIMEOUT
         while line not in t3_heads.serial_after(vm, since) and time.time() < deadline:
             time.sleep(0.2)
@@ -561,7 +710,188 @@ def check_restart(v, vm, work, caps, errors, log):
     caps[case] = path
 
 
+def check_away(v, vm, work, caps, errors, log):
+    """trial-away (CHECKS): an install saved away from the console, which
+    runs no trial and leaves the running sessions, and the login that
+    takes it."""
+    case = AWAY
+    name, kind = TRIALS[case]
+    path = os.path.join(work, case + ".ppm")
+    nord, want = BACKGROUNDS["nord"], BACKGROUNDS["base16-light"]
+    try:
+        packaged(vm, "before the install")
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old != nord:
+            raise RuntimeError("the screen's background is %s before the install, not the "
+                               "installed nord's" % (old,))
+        prompt, _ = login_prompt(vm)
+        since = t3_heads.serial_size(vm)
+        start = ask(vm, "trial-start %s %s" % (name, kind), name, log, case, START_TIMEOUT)
+        end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+        said = said_of(end)
+        if start["state"] != "ended" or end["status"] != 0:
+            raise RuntimeError("apply did not install with no trial (%s, exit %s): %s" % (
+                start["state"], end["status"], said))
+        if TRIAL_AWAY not in end["said"] or any(
+                line.startswith("trial shown") for line in end["said"]):
+            raise RuntimeError("apply did not say that it installs with no trial: %s" % said)
+        if "palette = base16-light" not in end["conf"]:
+            raise RuntimeError("the installed vtium.conf does not set palette = base16-light: "
+                               "%s" % (end["conf"],))
+        try:
+            vm.wait_serial(WAITS, timeout=BACK_TIMEOUT, since=since)
+        except RuntimeError as e:
+            raise RuntimeError("vtium did not log that the new vtium.conf waits for the next "
+                               "session: %s" % e) from None
+        # the running sessions keep what they run
+        time.sleep(SHOWN_TIMEOUT)
+        if background(vm.screendump(path)) != nord:
+            raise RuntimeError("the install changed the running sessions' palette before a "
+                               "session ended")
+        since = t3_heads.serial_size(vm)
+        logout(vm, prompt, case, log)
+        try:
+            vm.wait_serial(CONSOLE_DRAWS % "base16-light", timeout=BACK_TIMEOUT, since=since)
+        except RuntimeError as e:
+            raise RuntimeError("vtium did not draw base16-light once a session ended after "
+                               "the install: %s" % e) from None
+        wait_background(vm, path, want, BACK_TIMEOUT, "after the next login")
+        packaged(vm, "after the next login")
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
+def check_look(v, vm, work, caps, errors, log):
+    """trial-look (CHECKS): the trial of a look that a program in the
+    logged-in shell asks for, the screen read while it shows, k typed on
+    the console, the screen once the look is kept, and the shell's
+    `trial:?`."""
+    case = LOOK
+    path = os.path.join(work, case + ".ppm")
+    # trial-away installed base16-light, so the look tries solarized
+    want = BACKGROUNDS["solarized"]
+    try:
+        packaged(vm, "before the trial")
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old == want:
+            raise RuntimeError("the screen's background is solarized's before the trial, so "
+                               "the look's palette cannot be told from it")
+        vm.type(LOOK_ASK)
+        wait_background(vm, os.path.join(work, case + "-trial.ppm"), want, SHOWN_TIMEOUT,
+                        "while the trial of the look a program asked for shows")
+        # the count starts once the notice is drawn, in the frames that
+        # follow the look's, and only then does k answer the trial
+        time.sleep(1)
+        vm.type("k")
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        vm.type(LOOK_QUERY)
+        deadline = time.time() + ANSWER_TIMEOUT
+        while True:
+            answer = t3_heads.ask_ptys(vm)["answers"].get("look")
+            if answer == LOOK_KEPT:
+                break
+            if time.time() > deadline:
+                raise RuntimeError("the shell's trial:? read %r, not %r, once k kept the look"
+                                   % (answer, LOOK_KEPT))
+            time.sleep(0.5)
+        log("%s: trial:? read %s" % (case, answer))
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        packaged(vm, "after the trial")
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
 CHECK_RUNS = {case: (lambda v, vm, work, caps, errors, log, case=case:
                      check_palette(v, vm, work, caps, errors, log, case))
               for case in (KEPT, REVERT, KILLED, RELOAD)}
 CHECK_RUNS[RESTART] = check_restart
+CHECK_RUNS[AWAY] = check_away
+CHECK_RUNS[LOOK] = check_look
+
+
+def check_preview(v, vm, work, caps, errors, log):
+    """trial-preview (CHECKS): a preview that the logged-in shell's session
+    keeps, the screen while it shows, after k, after a reload, and after
+    that session logged out."""
+    case = PREVIEW
+    name = "preview"
+    path = os.path.join(work, case + ".ppm")
+    want = BACKGROUNDS["solarized-white"]
+    try:
+        packaged(vm, "before the preview")
+        old = background(wait_stable(vm, path, want=not_blank))
+        if old == want:
+            raise RuntimeError("the screen's background is solarized-white's before the "
+                               "preview, so the preview cannot be told from it")
+        shell = t3_heads.shell_of(t3_heads.ask_ptys(vm))
+        if shell is None:
+            raise RuntimeError("no one shell leads a session before the preview: %s" % (
+                t3_heads.ask_ptys(vm)["ptys"]))
+        vm.type(SESSION_ASK)
+        deadline = time.time() + ANSWER_TIMEOUT
+        while not t3_heads.ask_ptys(vm)["answers"].get("session"):
+            if time.time() > deadline:
+                raise RuntimeError("the shell did not write its VTIUM_HEAD and VTIUM_CONSOLE")
+            time.sleep(0.5)
+        ended = False
+        try:
+            start = ask(vm, "trial-start %s preview" % name, name, log, case, START_TIMEOUT)
+            added = [line[2:] for line in start["candidate"] if line.startswith("> ")]
+            if added != PREVIEW_ADDS or start["state"] != "shown":
+                raise RuntimeError("the preview did not show (%s), or its candidate does not "
+                                   "add the route alone (%s): %s" % (start["state"],
+                                                                     start["candidate"],
+                                                                     said_of(start)))
+            wait_background(vm, os.path.join(work, case + "-trial.ppm"), want, SHOWN_TIMEOUT,
+                            "while the preview shows")
+            key = ask(vm, "trial-key " + name, name, log, case)
+            ended = True
+            end = ask(vm, "trial-end " + name, name, log, case, END_TIMEOUT)
+        finally:
+            if not ended:
+                end_failed(vm, name, log, case)
+        said = said_of(end)
+        if key["kept"] is not True or end["status"] != 0:
+            raise RuntimeError("apply did not keep the preview at k (exit %s): %s" % (
+                end["status"], said))
+        if not any(line.startswith(PREVIEW_KEPT) for line in end["said"]):
+            raise RuntimeError("apply did not say that the preview was kept: %s" % said)
+        if end["etc"] != "same":
+            raise RuntimeError("the kept preview changed /etc/vtium: %s" % end["etc"])
+        if end["left"] != 0 or end["staged"] != 0:
+            raise RuntimeError("apply left %s private folders and %s staged files" % (
+                end["left"], end["staged"]))
+        wait_stable(vm, path, settle=1.0, timeout=60, want=lambda img: background(img) == want)
+        reload = ask(vm, "trial-reload " + name, name, log, case)
+        if reload["reload_status"] != 0:
+            raise RuntimeError("vtium reload after the kept preview exited %s: %s" % (
+                reload["reload_status"], "; ".join(reload["reload"]) or "nothing"))
+        wait_stable(vm, os.path.join(work, case + "-reload.ppm"), settle=1.0, timeout=60,
+                    want=lambda img: background(img) == want)
+        if background(vm.screendump(path)) != want:
+            raise RuntimeError("the reload dropped the kept preview")
+        shell_console = t3_heads.ask_ptys(vm)["answers"]["session"].split()[-1]
+        since = t3_heads.serial_size(vm)
+        sent = vm.ask("trial-logout %d" % shell, timeout=30)
+        for line in sent:
+            log("%s: %s" % (case, line))
+        if "logout %d sent" % shell not in sent:
+            raise RuntimeError("the agent did not log the shell %d out: %s" % (shell, sent))
+        for line in (DROPPED % shell_console, CONSOLE_DRAWS % "base16-light"):
+            try:
+                vm.wait_serial(line, timeout=BACK_TIMEOUT, since=since)
+            except RuntimeError as e:
+                raise RuntimeError("vtium did not log, once the session that kept the route "
+                                   "logged out, %r: %s" % (line, e)) from None
+        packaged(vm, "after the logout")
+    except (RuntimeError, OSError) as e:
+        errors[case] = str(e)
+        return
+    caps[case] = path
+
+
+CHECK_RUNS[PREVIEW] = check_preview

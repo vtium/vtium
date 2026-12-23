@@ -6,21 +6,21 @@
 //! tier1-play scenario NAME
 //! ```
 //!
-//! A case is one of `tools/conformance/corpus/` or
-//! `tools/conformance/vtium/`. The player waits for a key after each
-//! screen, and q stops it. On a standard input that is not a terminal it
+//! A case is one of `tools/conformance/corpus/cases.list`. The player
+//! waits for a key after each screen, and q stops it. On a standard input that is not a terminal it
 //! does not wait. It exits 0 when it played the case or the scenario, and
 //! 2 when it refuses to run or cannot find the name.
 
 use std::path::Path;
 use std::process::ExitCode;
 
-use vtium_conformance::runner::{Corpus, own};
+use vtium_conformance::runner::Corpus;
 use vtium_conformance::scenario::play::{self, Keys};
 use vtium_conformance::scenario::run::Runner;
 use vtium_conformance::spec::Spec;
 use vtium_tier1_shots::select::{self, SCENARIOS, SETS};
 use vtium_tier1_shots::{CONFORMANCE, play as player, root};
+use vtium_unapproved::{FILE, List};
 
 const USAGE: &str = "usage: tier1-play case NAME\n       tier1-play scenario NAME";
 /// The interface's documents, each a later version of the one before, as
@@ -44,7 +44,7 @@ fn case(tier1: &Path, name: &str) -> Result<(), String> {
         }
     }
     Err(format!(
-        "{name} is no case of {CONFORMANCE}/corpus/cases.list or {CONFORMANCE}/vtium/cases.list"
+        "{name} is no case of {CONFORMANCE}/corpus/cases.list"
     ))
 }
 
@@ -64,14 +64,14 @@ fn scenario(tier1: &Path, name: &str) -> Result<(), String> {
         &vtium_conformance::describe(),
         tier1.join("fixtures"),
     )?;
-    let listed = own::provisional(&read(&dir.join("provisional.tsv"))?)?;
+    let listed = List::read(tier1.join(FILE))?;
     let on_file = std::fs::read_to_string(dir.join(format!("{name}.transcript"))).ok();
     let keys = Keys::new();
     play::play(
         &runner,
         &s,
         on_file.as_deref(),
-        listed.get(name).map(String::as_str),
+        listed.get(name),
         &mut std::io::stdout(),
         &mut || keys.wait(),
     )?;
@@ -80,7 +80,7 @@ fn scenario(tier1: &Path, name: &str) -> Result<(), String> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // the goldens hold what vtium-replay built with images and bidi prints
+    // the baselines hold what vtium-replay built with images and bidi prints
     if !vtium_conformance::command::IMAGES || !vtium_conformance::BIDI {
         eprintln!(
             "tier1-play plays vtium-replay built with images and bidi: build it with --features draw, as make tier1-play does"

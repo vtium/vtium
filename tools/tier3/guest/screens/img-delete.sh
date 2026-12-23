@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.kitty
 # kit: kitty
 # look-for: Of four pictures placed in a row at row 3, only the first is
 # look-for: left, at column 3, with its label above it. The second, deleted

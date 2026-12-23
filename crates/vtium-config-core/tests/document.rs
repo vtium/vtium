@@ -150,7 +150,7 @@ fn a_change_that_cannot_be_made_is_refused_with_its_reason() {
         .expect_err("a built-in font");
     assert!(refused.contains("built-in font"), "{refused}");
     let refused = docs.change(remove("a/b")).expect_err("a bad name");
-    assert!(refused.contains("cannot be named"), "{refused}");
+    assert_eq!(refused, vtium_config_core::document::words::bad_name("a/b"));
     assert_eq!(docs.history().made(), 0);
 }
 
@@ -197,6 +197,61 @@ fn the_count_not_saved_is_the_count_saves_review_shows() {
 }
 
 #[test]
+fn removing_a_copied_scheme_leaves_only_the_next_change_to_save() {
+    use vtium_config_core::schemes::change::Schemes;
+
+    let mut docs = open();
+    let palettes = Default::default();
+    let copy = Schemes::new(docs.document(), &palettes)
+        .copy("nord", "nord-dark")
+        .expect("copy nord");
+    docs.change(copy.change).expect("copied");
+    let rename = Schemes::new(docs.document(), &palettes)
+        .rename("nord-dark", "nord-night")
+        .expect("rename the copy")
+        .expect("the name changes");
+    docs.change(rename.change).expect("renamed");
+    let remove = Schemes::new(docs.document(), &palettes)
+        .remove("nord-night")
+        .expect("remove the copy");
+    docs.change(remove.change).expect("removed");
+    assert_eq!(docs.document().count(), 0);
+
+    docs.change(Change::new(
+        "remove mono",
+        Edit::FontSet {
+            frit: "mono".to_owned(),
+            edit: FontSetEdit::Remove,
+        },
+    ))
+    .expect("remove the installed font set");
+    assert_eq!(docs.document().count(), 1);
+    assert_eq!(docs.history().unsaved(), ["remove mono"]);
+    assert_eq!(docs.document().review().count(), 1);
+
+    docs.undo().expect("restore mono");
+    assert_eq!(docs.document().count(), 0);
+    docs.undo().expect("restore the copy");
+    assert_eq!(docs.document().count(), 2, "copy and rename");
+    assert!(
+        docs.document()
+            .content()
+            .schemes
+            .kept
+            .contains_key("nord-night")
+    );
+    docs.undo().expect("undo the rename");
+    docs.undo().expect("undo the copy");
+    assert_eq!(docs.document().count(), 0);
+    docs.redo().expect("copy again");
+    assert_eq!(docs.document().count(), 1);
+    docs.redo().expect("rename again");
+    docs.redo().expect("remove the copy again");
+    docs.redo().expect("remove mono again");
+    assert_eq!(docs.document().count(), 1);
+}
+
+#[test]
 fn a_font_set_with_the_installed_text_is_no_change() {
     let mut docs = open();
     docs.change(Change::new(
@@ -208,26 +263,108 @@ fn a_font_set_with_the_installed_text_is_no_change() {
     ))
     .expect("the font set is kept");
     assert_eq!(docs.document().count(), 0, "the review lists no font set");
+    docs.change(eleven()).expect("change the size");
+    assert_eq!(docs.document().count(), 1);
+    assert_eq!(docs.history().unsaved().len(), 1);
 }
 
 #[test]
-fn a_document_that_opens_with_changes_counts_them_as_one() {
+fn undo_to_a_previous_copy_of_the_saved_text_then_edit() {
+    let mut docs = open();
+    for key in ["mouse", "debug", "mouse"] {
+        docs.change(Change::new(key, Edit::Text(format!("{INSTALLED}{key}\n"))))
+            .expect("change the setting");
+    }
+    docs.saved(Installed {
+        text: Some(docs.document().text().to_owned()),
+        ..docs.document().installed().clone()
+    });
+    docs.undo().expect("return to debug");
+    docs.undo().expect("return to mouse");
+    assert_eq!(docs.document().count(), 0);
+    docs.change(eleven()).expect("change the size");
+    assert_eq!(docs.document().count(), 1);
+    assert_eq!(docs.history().unsaved().len(), 1);
+}
+
+#[test]
+fn trimming_undo_keeps_the_count_on_both_sides_of_a_restore() {
+    use vtium_config_core::document::{Desk, steps};
+
+    let mut docs = open();
+    // Five copies of the comment fit in the steps file. The sixth drops the first step.
+    let big = " ".repeat(steps::STEPS_MAX / 6);
+    let keys = ["mouse", "debug", "osd = full"];
+    for key in keys {
+        docs.change(Change::new(
+            key,
+            Edit::Text(format!("{INSTALLED}{key}\n#{big}\n")),
+        ))
+        .expect("change the setting");
+    }
+    docs.change(Change::new("restore", Edit::Text(INSTALLED.to_owned())))
+        .expect("restore the installed text");
+    docs.change(eleven()).expect("change the size");
+    let history = docs.history();
+    let kept = steps::parse(&steps::text(history, "padnoir")).expect("read the steps");
+    assert_eq!(kept.steps().len(), 4);
+    assert_eq!(history.away(), 1);
+    assert_eq!(kept.unsaved(), history.unsaved());
+
+    let mut desk = InMemory::new().with_draft("padnoir", drafted(&docs));
+    desk.keep_steps("padnoir", Some(&kept))
+        .expect("keep the steps");
+    let mut reopened = Documents::new(docs.document().clone(), Box::new(desk));
+    reopened.undo().expect("undo the size change");
+    assert_eq!(reopened.document().count(), 0);
+    reopened.undo().expect("undo the restore");
+    assert_eq!(reopened.document().count(), 3);
+    assert_eq!(reopened.history().unsaved(), keys);
+}
+
+/// A document that opens with changes not saved, which a command or a
+/// stopped run left in the draft, counts each line of Save's review in
+/// words once, and the history names each, though no step of this run
+/// made them: a look counts once, however many lines of vtium.conf it
+/// writes.
+///
+/// References:
+/// - docs/design-notes/vtium-config/ui-spec/every-screen.md, rule 1:
+///   vtium-config opens with the changes the draft holds, and the top row
+///   counts them.
+/// - docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md, decision
+///   9: the top row counts the changes the person made, not the lines
+///   that differ.
+#[test]
+fn a_document_that_opens_with_changes_counts_and_names_each() {
     let content = Content {
-        text: "version = 1\nmouse\n".to_owned(),
+        text: "version = 1\nmouse\n[look big]\nfont-size = 24\n".to_owned(),
         ..Content::default()
     };
     let document = Document::new("padnoir", content, Installed::default());
-    assert_eq!(document.review().count(), 2, "the review lists every line");
-    assert_eq!(document.count(), 1, "no step of this run made them");
+    assert_eq!(document.review().count(), 4, "the review lists every line");
+    assert_eq!(document.count(), 3, "each change in words counts once");
     let mut docs = Documents::new(document, Box::new(InMemory::new()));
+    assert_eq!(
+        docs.history().unsaved(),
+        [
+            "The setting version is 1.",
+            "The setting mouse is on.",
+            "The look big draws its font at 24 pt.",
+        ]
+    );
     docs.change(Change::new(
         "debug",
-        Edit::Text("version = 1\nmouse\ndebug\n".to_owned()),
+        Edit::Text("version = 1\nmouse\ndebug\n[look big]\nfont-size = 24\n".to_owned()),
     ))
     .expect("changed");
-    assert_eq!(docs.document().count(), 2);
+    assert_eq!(docs.document().count(), 4);
+    assert_eq!(
+        docs.history().unsaved().last().map(String::as_str),
+        Some("debug")
+    );
     docs.undo().expect("undone");
-    assert_eq!(docs.document().count(), 1, "undo cannot take them back");
+    assert_eq!(docs.document().count(), 3, "undo cannot take them back");
 }
 
 /// A fresh install's draft holds only the comment vtium-config starts a

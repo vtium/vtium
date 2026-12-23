@@ -43,5 +43,5 @@ the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
 transition vtium hands the font helper the active fonts	crates/vtium/src/helper/launcher.rs	active_request
 transition vtium hands the font helper a frit	crates/vtium/src/helper/wire.rs	encode
 the font helper opens only the active font files	crates/vtium-font-helper/src/sources.rs	family_missing
-your session: vtium config use-frit NAME asks with OSC 50	crates/vtium-config-core/src/switch.rs	switch
-transition vtium reads that frit and uses it	crates/vtium/src/app/fonts.rs	App::switch_font
+your session: vtium config look use NAME asks with OSC 50	crates/vtium-config-core/src/using/mod.rs	request
+transition vtium tries the look and its frit	crates/vtium/src/app/look_trial.rs	App::look_trial_asked

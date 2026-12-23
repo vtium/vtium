@@ -339,7 +339,7 @@ impl App {
             Ok(pty) => pty,
             Err(_) => {
                 log::info!(
-                    "head {head_name}: console {id}: its session ended while vtium was away"
+                    "display-group {head_name}: console {id}: its session ended while vtium was away"
                 );
                 let Survival { keeper, ledger, .. } = &mut self.survival;
                 ledger.forget(keeper, &name);
@@ -383,7 +383,7 @@ impl App {
         console.pty_id = Some(pty_id);
         console.respawn = Some(Respawn::recovered(since));
         log::info!(
-            "head {head_name}: console {id} takes back the session that outlived the last vtium"
+            "display-group {head_name}: console {id} takes back the session that outlived the last vtium"
         );
         Taken::Adopted
     }
@@ -805,7 +805,7 @@ while True:
 
     // The maintainer's answer of 2026-11-06 (ADR-1401 D13): a head with
     // kept sessions opens exactly those consoles and no fresh one, and
-    // shows the lowest. Consoles 2 to 5 under head-consoles-max 4 all come
+    // shows the lowest. Consoles 2 to 5 under display-group-consoles-max 4 all come
     // back, and nothing is hung up.
     #[test]
     fn a_head_with_kept_sessions_opens_exactly_those_consoles() {
@@ -820,17 +820,17 @@ while True:
             .into_iter()
             .map(|(id, _, master)| (Name::new("console", id).encode(), master))
             .collect();
-        let (_lp, app) = seat(&["--head-consoles-max=4"], FRESH, |app| {
+        let (_lp, app) = seat(&["--display-group-consoles-max=4"], FRESH, |app| {
             app.set_survival(Keeper::Off, named);
         });
         let head = &app.heads()[0];
         let ids: Vec<u64> = head.consoles().map(|c| c.id).collect();
         assert_eq!(ids, [2, 3, 4, 5], "the kept consoles, the lowest shown");
         for (id, leader) in &leaders {
-            let pty = head
-                .consoles()
-                .find(|c| c.id == *id)
-                .and_then(|c| c.session.pty());
+            let console = head.consoles().find(|c| c.id == *id).unwrap();
+            let frame = console.session.frame_shown();
+            assert_eq!((frame.cols(), frame.rows()), head.grid(), "console {id}");
+            let pty = console.session.pty();
             assert_eq!(pty.and_then(Pty::child_id), Some(*leader), "console {id}");
             assert!(runs(*leader), "console {id}'s session runs");
         }

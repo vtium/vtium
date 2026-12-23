@@ -1,3 +1,4 @@
+# covers: ADR-1305 D3
 # The frame clock's idle screen (t3_clock.py): text in the 16 palette
 # colours and a gray ramp, which the frame clock's checks draw and then
 # leave idle while they change the vtlook and look-clock (ADR-1305).

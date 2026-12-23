@@ -29,14 +29,17 @@ A library crate is a package with a `src/lib.rs`. Its binaries' files are left t
 The check works by name. An item counts as used when its name appears in code outside tests, in its own crate or in a crate whose `[dependencies]` reach it. A use from a test does not count, so a function that only tests call is a finding. The one exception is a crate that only tests use, such as vtium-parse-recorder: a use from a test counts for its items.
 
 - A function, type or constant is used where its name appears on its own or after a path, as in `fill()` or `config::fill()`.
-- A method is used where its name follows a `.`, or a path that starts with its type, with `Self`, or with a name that is not another type, such as a generic parameter.
+- A method call can use a dot or a path. For example, `Grid::clear(&mut grid)` counts for `Grid::clear`. A path through a generic parameter can count for several types.
+- Inside `impl Grid`, the check looks for `Grid::clear` in the same package when it sees `self.clear()` or `Self::clear(self)`. If that method exists, the call counts only for that type. Otherwise the check keeps other candidates because Rust can follow `Deref` to another type.
 - A `use` line is not a use, so a `pub use` that re-exports an item keeps it only when some code names it. An alias, `use path::fill as refill`, makes each `refill` count for `fill`.
 - A name inside a string of an attribute, as in `#[serde(default = "fill")]`, counts. So does a name inside a string of a `build.rs`, because a build script writes code that the crate includes.
 - A function that only calls itself is not used.
 
-The check never reports a method of `impl Trait for Type`, an item that code outside Rust calls through `extern` or `#[no_mangle]`, a binary's `main`, an item under `#[cfg(doc)]` or `#[cfg(doctest)]`, or an item of a generated file.
+The check skips trait implementations, a binary's `main`, generated files, and items under `#[cfg(doc)]` or `#[cfg(doctest)]`. It also skips items that code outside Rust calls through `extern` or `#[no_mangle]`.
 
-Because it matches names, the check errs toward calling an item used. When two items share a name, a use of either counts for both. So an unused `len` passes while some other `len` is called, and a clean run does not prove that nothing is dead.
+The check does not infer the type of a variable or field. A call like `grid.clear()` or `self.grid.clear()` can still hide an unused `Screen::clear`. Calls inside trait implementations also count for every possible receiver.
+
+Before deleting a method, use your editor's Find All References on the definition. Check the receiver type at each call outside tests, including calls behind feature flags. If only tests call the method, follow the test rules above.
 
 ## Keeping an item that nothing uses
 

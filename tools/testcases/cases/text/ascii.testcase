@@ -1,0 +1,9 @@
+title: ASCII
+covers: ADR-1302 D3
+expected: The printable ASCII characters from ! to ~ in three rows, each whole in its cell.
+fail: A character missing, cut, or drawn as a box.
+size: 40x3
+fixture:
+1 !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGH
+2 IJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnop
+3 qrstuvwxyz\{|}~

@@ -1,11 +1,10 @@
 //! Each picture's name and file, and `manifest.json`, which lists them.
 //!
-//! The pictures sit in three directories of the output: `corpus/NAME.png`
-//! and `vtium/NAME.png` for the replay cases, and `scenarios/NAME-NN.png`
-//! for the screens a scenario dumps, NN its dump's number from 01. The
-//! manifest lists every picture in the order the tool draws them: the
-//! corpus's cases in `cases.list`'s order, then vtium's, then the
-//! scenarios by name with each one's dumps in order. tools/conformance's
+//! The pictures sit in two directories of the output: `corpus/NAME.png`
+//! for the replay cases, and `scenarios/NAME-NN.png` for the screens a
+//! scenario dumps, NN its dump's number from 01. The manifest lists every
+//! picture in the order the tool draws them: the cases in `cases.list`'s
+//! order, then the scenarios by name with each one's dumps in order. tools/conformance's
 //! README describes each field.
 
 use crate::judge::Line;
@@ -13,10 +12,8 @@ use crate::judge::Line;
 /// The set a picture belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Group {
-    /// A case of the copied corpus, `tools/conformance/corpus/`.
+    /// A case of tier 1's case list, `tools/conformance/corpus/`.
     Corpus,
-    /// One of vtium's own cases, `tools/conformance/vtium/`.
-    Vtium,
     /// A screen a behaviour scenario dumps, `tools/conformance/scenarios/`.
     Scenarios,
 }
@@ -27,7 +24,6 @@ impl Group {
     pub fn name(self) -> &'static str {
         match self {
             Group::Corpus => "corpus",
-            Group::Vtium => "vtium",
             Group::Scenarios => "scenarios",
         }
     }
@@ -43,14 +39,14 @@ pub struct Dump {
     pub line: usize,
 }
 
-/// One golden that judges a picture, and the lines where the output
+/// One baseline that judges a picture, and the lines where the output
 /// differs from it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Judged {
     /// `screen`, `frame` or `display` for a replay case, `transcript` for a
     /// scenario.
     pub view: String,
-    /// The golden's path from the repository's root.
+    /// The baseline's path from the repository's root.
     pub path: String,
     pub differs: Vec<Line>,
 }
@@ -100,10 +96,10 @@ pub struct Shot {
     /// The size in pixels of one character cell of the picture; `(0, 0)`
     /// when there is no picture.
     pub cell: (u32, u32),
-    /// The reason the provisional list gives, when it names the case or
-    /// the scenario: its golden then judges nothing in `conformance run`.
-    pub provisional: Option<String>,
-    pub goldens: Vec<Judged>,
+    /// The reason the unapproved list gives, when it names the case or
+    /// the scenario: its baseline then judges nothing in `conformance run`.
+    pub unapproved: Option<String>,
+    pub baselines: Vec<Judged>,
     /// Why the replay or the drawing stopped, when it did: the picture
     /// is then missing, or shows the terminal where the replay stopped.
     pub error: Option<String>,
@@ -123,9 +119,9 @@ impl Shot {
         format!("{}.live.png", file.strip_suffix(".png").unwrap_or(&file))
     }
 
-    /// Whether the output equals every golden that judges the picture.
+    /// Whether the output equals every baseline that judges the picture.
     pub fn matches(&self) -> bool {
-        self.error.is_none() && self.goldens.iter().all(|g| g.differs.is_empty())
+        self.error.is_none() && self.baselines.iter().all(|g| g.differs.is_empty())
     }
 }
 
@@ -190,8 +186,8 @@ pub fn json(shots: &[Shot]) -> String {
         out.push_str(&format!("      \"cell\": [{}, {}],\n", s.cell.0, s.cell.1));
         out.push_str(&format!("      \"font\": {},\n", string(s.typeface.name())));
         out.push_str(&format!(
-            "      \"provisional\": {},\n",
-            optional(s.provisional.as_deref())
+            "      \"unapproved\": {},\n",
+            optional(s.unapproved.as_deref())
         ));
         out.push_str(&format!("      \"matches\": {},\n", s.matches()));
         out.push_str(&format!(
@@ -208,8 +204,8 @@ pub fn json(shots: &[Shot]) -> String {
                 string(&s.live_file())
             }
         ));
-        out.push_str("      \"goldens\": [");
-        for (k, g) in s.goldens.iter().enumerate() {
+        out.push_str("      \"baselines\": [");
+        for (k, g) in s.baselines.iter().enumerate() {
             out.push_str(if k == 0 { "\n" } else { ",\n" });
             out.push_str(&format!(
                 "        {{\"view\": {}, \"path\": {}, \"matches\": {}, \"differs\": [",
@@ -232,7 +228,7 @@ pub fn json(shots: &[Shot]) -> String {
                 "\n        ]}"
             });
         }
-        out.push_str(if s.goldens.is_empty() {
+        out.push_str(if s.baselines.is_empty() {
             "]\n"
         } else {
             "\n      ]\n"
@@ -259,10 +255,6 @@ mod tests {
             "corpus/sgr-basic.png"
         );
         assert_eq!(
-            file_name(Group::Vtium, "kit-anim", None),
-            "vtium/kit-anim.png"
-        );
-        assert_eq!(
             file_name(Group::Scenarios, "key-function", Some(3)),
             "scenarios/key-function-03.png"
         );
@@ -275,26 +267,26 @@ mod tests {
     fn shots() -> Vec<Shot> {
         vec![
             Shot {
-                group: Group::Vtium,
+                group: Group::Corpus,
                 name: "kit-anim".to_owned(),
                 dump: None,
                 width: 96,
                 height: 64,
                 typeface: Typeface::Unifont,
                 cell: (8, 16),
-                provisional: Some("#32: \"frames\"; not reviewed yet".to_owned()),
-                goldens: vec![
+                unapproved: Some("#32: \"frames\"; not reviewed yet".to_owned()),
+                baselines: vec![
                     Judged {
                         view: "screen".to_owned(),
-                        path: "tools/conformance/vtium/golden/kit-anim.txt".to_owned(),
+                        path: "tools/conformance/corpus/baselines/kit-anim.txt".to_owned(),
                         differs: Vec::new(),
                     },
                     Judged {
                         view: "frame".to_owned(),
-                        path: "tools/conformance/vtium/golden-frame/kit-anim.txt".to_owned(),
+                        path: "tools/conformance/corpus/baselines-frame/kit-anim.txt".to_owned(),
                         differs: vec![
                             Line {
-                                side: Side::Golden,
+                                side: Side::Baseline,
                                 number: 7,
                                 text: "anim 1 changed 0".to_owned(),
                             },
@@ -325,8 +317,8 @@ mod tests {
                 height: 80,
                 typeface: Typeface::Scripts,
                 cell: (16, 40),
-                provisional: None,
-                goldens: vec![Judged {
+                unapproved: None,
+                baselines: vec![Judged {
                     view: "transcript".to_owned(),
                     path: "tools/conformance/scenarios/key-function.transcript".to_owned(),
                     differs: Vec::new(),
@@ -341,29 +333,29 @@ mod tests {
     }
 
     #[test]
-    fn the_manifest_names_each_picture_its_size_and_its_goldens() {
+    fn the_manifest_names_each_picture_its_size_and_its_baselines() {
         let want = r##"{
   "cell": [8, 16],
   "font": "unifont",
   "pictures": [
     {
-      "file": "vtium/kit-anim.png",
-      "group": "vtium",
+      "file": "corpus/kit-anim.png",
+      "group": "corpus",
       "name": "kit-anim",
       "dump": null,
       "width": 96,
       "height": 64,
       "cell": [8, 16],
       "font": "unifont",
-      "provisional": "#32: \"frames\"; not reviewed yet",
+      "unapproved": "#32: \"frames\"; not reviewed yet",
       "matches": false,
       "error": null,
       "play": "make tier1-play CASE=kit-anim",
       "live": {"matches": true, "file": null},
-      "goldens": [
-        {"view": "screen", "path": "tools/conformance/vtium/golden/kit-anim.txt", "matches": true, "differs": []},
-        {"view": "frame", "path": "tools/conformance/vtium/golden-frame/kit-anim.txt", "matches": false, "differs": [
-          {"side": "golden", "line": 7, "text": "anim 1 changed 0"},
+      "baselines": [
+        {"view": "screen", "path": "tools/conformance/corpus/baselines/kit-anim.txt", "matches": true, "differs": []},
+        {"view": "frame", "path": "tools/conformance/corpus/baselines-frame/kit-anim.txt", "matches": false, "differs": [
+          {"side": "baseline", "line": 7, "text": "anim 1 changed 0"},
           {"side": "output", "line": 7, "text": "anim 1 changed 1"}
         ]}
       ]
@@ -377,12 +369,12 @@ mod tests {
       "height": 80,
       "cell": [16, 40],
       "font": "tier2-scripts",
-      "provisional": null,
+      "unapproved": null,
       "matches": true,
       "error": null,
       "play": "make tier1-play SCENARIO=key-function",
       "live": {"matches": false, "file": "scenarios/key-function-02.live.png"},
-      "goldens": [
+      "baselines": [
         {"view": "transcript", "path": "tools/conformance/scenarios/key-function.transcript", "matches": true, "differs": []}
       ]
     }

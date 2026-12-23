@@ -1,8 +1,8 @@
 # Seats and sessions
 
-You have probably logged in at a text console: you switch to it with Ctrl+Alt and a function key, type your name and your password, and get a shell. vtium gives you the same login prompt. Behind that prompt, two questions have different answers on different machines. The first is which program opens the screen and the keyboard. The second is which program keeps track of your login session. That program decides whether you can play sound, mount a USB stick or shut the machine down without a password.
+Two Linux machines can show the same login prompt but give you different access to the hardware. On one you can play audio or mount a USB drive immediately. On the other, the system may ask for a password.
 
-This page answers both questions for each setup vtium runs in. It starts from what is the same on every machine. Then it follows two forks: how vtium is built, and which init system and seat manager the machine runs. On a systemd machine with the build that uses libseat and logind, a third fork is the mode you choose for each VT. The figure below shows the tree, and each section below it is one of its branches.
+Two questions explain much of the difference. Who opens the displays and keyboards? Who registers your login session and grants access to local devices? The answers depend on the vtium build, the seat manager, and the mode you select for each virtual terminal (VT).
 
 ![A tree that reads from left to right. At its root, vtium runs on a VT in place of getty, and /bin/login logs you in. The tree first forks by how vtium is built. In the default build, vtium opens the screen and the keyboards itself. The build with libseat and logind is the vtium package, and it asks a seat manager for its devices first. Each build then forks by the init system and the seat manager, and each branch ends in what your login gets. In the default build: with systemd and logind, your login is the seat's active session while its VT is shown; with elogind, the same through elogind, untested; with seatd or no seat manager, your login gets no session, and your Unix groups give you your devices. In the build with libseat and logind: with systemd and logind, you choose a mode for each VT. In direct mode, which is the advice, your login is the seat's active session while its VT is shown. In seat mode, vtium's own session holds the seat, and your login gets a session with no seat. With elogind, it works as in direct mode, untested. With seatd, vtium takes the screen and the keyboards from seatd, and your login gets no session. With no seat manager, it works as the default build: vtium opens its devices itself, and your login gets no session.](../figures/concepts-seats-tree.svg)
 
@@ -12,7 +12,7 @@ A Linux machine has several virtual terminals (VTs). A VT is one of the text scr
 
 When you type your name, vtium runs `/bin/login`, the same program a getty runs. `login` asks for your password and starts your shell. Before it does, `login` runs PAM. [PAM](https://en.wikipedia.org/wiki/Pluggable_authentication_module), the pluggable authentication modules, is the library that checks your password. PAM also runs the steps a system adds to every login, such as registering the login with a session manager.
 
-Each VT that runs vtium runs a vtium process of its own, with its own login. vtium runs as root, because it opens the display and the input devices.
+Each managed VT runs its own instance of vtium. A privileged process manages the VT and starts the login program. On supported systems, the [privilege split](security.md#root-for-the-console-fewer-rights-for-the-helpers) lets a separate account render the screen.
 
 On a systemd machine, the command `vtium console enable` gives VTs to vtium. With `--all`, it gives vtium VT 1 and each VT from 2 to 6 that no other program holds. On a machine with a display manager, the program that shows a graphical login screen, VT 1 stays the display manager's.
 
@@ -163,7 +163,7 @@ $ systemctl list-units 'vtium*'
 ```
 $ vtium console status
 On a VT with no link of its own, logind starts vtium in seat mode: autovt@.service links to vtium-seat@.service.
-The display manager is sddm.service (/etc/systemd/system/display-manager.service links to it).
+The display manager is sddm.service (/etc/systemd/system/display-manager.service links to sddm.service).
 VT  at boot                                     when switched to  running
 1   getty@tty1, display manager (sddm.service)  -                 -
 2   -                                           vtium-seat@tty2   login screen of sddm (sddm-greeter), /usr/lib/Xorg (sddm.service)

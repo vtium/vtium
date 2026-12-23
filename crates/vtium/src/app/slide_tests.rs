@@ -14,7 +14,7 @@ use vtium_platform::event_loop::Loop;
 use super::App;
 use super::tests::{Still, no_fonts, seat_with, settle, shown_at};
 
-const ONE_HEAD: &str = "version = 1\n[head a]\n[rules]\ndisplay connector:mem/A -> a\n";
+const ONE_HEAD: &str = "version = 1\n[display-group a]\n[rules]\ndisplay connector:mem/A -> a\n";
 
 /// A 60 Hz display's refresh interval, in whole nanoseconds.
 const HZ60: u64 = 16_666_667;

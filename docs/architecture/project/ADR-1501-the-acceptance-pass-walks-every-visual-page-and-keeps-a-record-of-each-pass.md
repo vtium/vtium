@@ -59,6 +59,9 @@ considered:
   - operator: aaronsb
     said: "Accept it (Recommended)"
     via: steering session, 2026-11-12, at the question tool, after the maintainer walked the acceptance pass on both render paths (CPU 67 yes, GPU 68 yes; both committed under docs/acceptance/)
+  - operator: aaronsb
+    said: "we should probably add a test requirements check at the beginning of the session, so it can offer to exit early if fonts etc are missing"
+    via: Padnoir console review, 2026-12-21. The CPU pass skipped 21 pages for a missing CJK file and used a fallback for inactive Terminus files.
 status: accepted
 date: 2026-11-03
 deciders:
@@ -69,6 +72,8 @@ related: []
 # ADR-1501: The acceptance pass walks every visual page and keeps a record of each pass
 
 ## Summary
+
+> Note 2026-12-10: the maintainer decided on 2026-12-09 that vtium's tests use standard testing terms (ADR-1503 D11). In those terms the acceptance pass, the VT review, is user acceptance testing. A page of this record, one script under `tools/vt/sections/`, is a test case. It is an isolated test case when it runs alone, and a semi-automated test when it drives vtium-config. This page is not the "page" that ADR-1503 D11 maps to a run view, which lays out several test cases side by side. A page's `look-for` and `wrong-looks-like` lines are its acceptance criteria, and the walk's question is its verification steps. The answers y, n and u are the test results pass, fail and blocked, s records a skipped test case, and a comment holds the tester's notes. A pass record is the record of one test run. ADR-1517 D5 says how the test card's test cases join the walk.
 
 - **Decided:** The acceptance pass is one walk, by the operator on a VT, through every page in `tools/vt/sections/`. A page draws one thing vtium supports and says below itself, in plain words, what right and wrong look like. The operator answers each page with one key (y looks right, n looks wrong, u unsure, s skip), may type a comment first, may go back a page, and may quit and resume later; no command is typed between pages. Each pass is a markdown record in `~/.local/state/vtium/acceptance/`, rewritten after every answer, that names the build, the hardware it ran on, the fonts, the VT, the terminal and each page's answer and comment, and says it is evidence about that hardware only. `make vt-accept` runs a pass, with pictures and bidirectional text unless `FEATURES` is named, on the render path `RENDER_PATH` names, `cpu` or `gpu`, and the pass of each render path on the build of each batch that goes from `stage` to main is committed under `docs/acceptance/`, where `tools/vt/feedback.sh --save` puts it. `tools/vt/feedback.sh --compare A B` prints the pages whose answer changed between two passes, warns first when the two ran on different hardware, and exits 1 when a page went from yes to no. Thirteen language pages each show one sentence under every style, and the walk shows each twice, switching the console with OSC 50 to an outline font set and then a bitmap one, and records every font file's SHA-256.
 - **Trades away:** `make vt-demo`, its keys 1, 2 and 3 and its answers file in `/tmp`; earlier runs' answers are not read. Pages that need programs on the host (chafa, mpv, tmux) or file media in a login have no page yet. A pass takes the operator most of an hour, and a batch takes two, one on each render path. A pass is evidence about one machine's GPU and displays only.

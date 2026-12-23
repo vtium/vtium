@@ -177,11 +177,16 @@ mod identify;
 #[cfg(test)]
 mod identify_tests;
 mod input;
+mod kept_conf;
 mod key_order;
 #[cfg(feature = "logind")]
 pub mod keyboard_layout;
 #[cfg(test)]
 mod login_scope;
+mod look_fonts;
+mod look_trial;
+#[cfg(test)]
+mod look_trial_tests;
 mod notices;
 mod output_hold;
 mod pointers;
@@ -203,9 +208,6 @@ mod slide_tests;
 mod start_glyphs;
 pub mod state;
 mod survive;
-pub(crate) mod trial;
-#[cfg(test)]
-mod trial_tests;
 mod turn;
 mod window_ops;
 mod words;
@@ -493,7 +495,7 @@ pub struct App {
     scrollback: (usize, usize),
     /// The scrollback memory each console takes.
     scrollback_bytes: usize,
-    /// `head-consoles-max` and `consoles-max`.
+    /// `display-group-consoles-max` and `consoles-max`.
     caps: Caps,
     config: Config,
     handle: LoopHandle<'static, App>,
@@ -566,11 +568,29 @@ pub struct App {
     /// What ran before the trial of a candidate that runs, which going
     /// back applies again; `None` while no trial runs.
     ran: Option<conf_trial::Ran>,
+    /// The looks that sessions kept after the trial of a look, which vtium
+    /// lays over each vtium.conf it reads until each session ends.
+    kept_looks: Vec<look_trial::Laid>,
+    /// The look whose trial a console asked for, while vtium makes the
+    /// candidate's heads, before the trial serves it.
+    laying: Option<look_trial::Laid>,
+    /// The vtium.conf the running configuration comes from, before the
+    /// kept looks were laid over it; `None` while no session keeps a look,
+    /// and [`App::running_file`] is that file.
+    conf_base: Option<Vec<u8>>,
+    /// The configuration a session kept from the live trial of a route,
+    /// which vtium lays over each vtium.conf it reads until that session
+    /// ends; `None` while no session keeps one.
+    kept_conf: Option<kept_conf::KeptConf>,
     /// What starts vtium again after it exits, which `main` finds at the
     /// start; a trial that only a restart can end goes back by it.
     supervisor: crate::survive::supervisor::Supervisor,
     /// A reload was asked for, which the turn's end runs.
     reload_due: bool,
+    /// A new vtium.conf is installed and waits for the next session that
+    /// ends, which reloads it before the console's next session starts
+    /// (`next-session` on the control socket).
+    reload_waits: bool,
     /// The control socket and who may use it, where vtium listens on one:
     /// in one process as root on a VT.
     control: Option<(crate::control::Listener, crate::control::Who)>,
@@ -588,9 +608,9 @@ pub struct App {
     /// resources, and the trust rule each resource passes: this
     /// machine's, or a test's.
     batch_places: (vtium_settings::batch::Places, vtium_settings::cullet::Rule),
-    /// The grants root writes for live trials of fonts the batch does not
-    /// make active, in this VT's run directory.
-    grants: crate::trial_grant::Grants,
+    /// This VT's run directory, where root stages the candidate of a
+    /// trial of vtium.conf.
+    run_dir: crate::candidate::RunDir,
     /// How many times a reading of the batch found it changed since vtium
     /// started. Each head keeps the count it last caught up with.
     batch_changes: u64,
@@ -742,11 +762,11 @@ impl App {
             (!forever)
                 .then(|| Duration::from_secs(config.number(&keys::DISPLAY_WAIT).unwrap_or(10))),
         );
-        // a test reads no grant of the host's; its own sets its folder
+        // a test reads no candidate of the host's; its own sets its folder
         #[cfg(not(test))]
-        let grants = crate::trial_grant::Grants::of_vt(vt.number());
+        let run_dir = crate::candidate::RunDir::of_vt(vt.number());
         #[cfg(test)]
-        let grants = crate::trial_grant::Grants::default();
+        let run_dir = crate::candidate::RunDir::default();
         #[cfg(feature = "images")]
         let image_helpers = Some(crate::head::images::hosts(&config, &inherited));
         #[cfg(not(feature = "images"))]
@@ -822,8 +842,13 @@ impl App {
             running_file: Vec::new(),
             read_at: None,
             ran: None,
+            kept_looks: Vec::new(),
+            laying: None,
+            conf_base: None,
+            kept_conf: None,
             supervisor: crate::survive::supervisor::Supervisor::Unwatched,
             reload_due: false,
+            reload_waits: false,
             control: None,
             asking: Vec::new(),
             notifier: None,
@@ -833,7 +858,7 @@ impl App {
                 vtium_settings::batch::Places::system(),
                 vtium_settings::cullet::Rule::new(font::trust()),
             ),
-            grants,
+            run_dir,
             batch_changes: 0,
             pointers: Vec::new(),
             frits: BTreeMap::new(),

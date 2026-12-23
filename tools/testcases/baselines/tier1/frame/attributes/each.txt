@@ -1,0 +1,31 @@
+size 40x9
+cursor 32,8
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 360
+frame-cursor 32,8 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |plain     Sphinx of black quartz|
+cells 0 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 1 |1 bold    Sphinx of black quartz|
+cells 1 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 10-31 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 bold
+row 2 |2 dim     Sphinx of black quartz|
+cells 2 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 10-31 w=1 fg=#727272 bg=#000000 ul=#727272 dim
+row 3 |3 italic  Sphinx of black quartz|
+cells 3 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 10-31 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 italic
+row 4 |7 reverse Sphinx of black quartz|
+cells 4 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 10-31 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 inverse
+row 5 |8 conceal Sphinx of black quartz|
+cells 5 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+row 6 |9 strike  Sphinx of black quartz|
+cells 6 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 6 10-31 w=1 fg=#e5e5e5 bg=#000000 ul=#e5e5e5 strike
+row 7 |1;2       Sphinx of black quartz|
+cells 7 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 7 10-31 w=1 fg=#727272 bg=#000000 ul=#727272 bold dim
+row 8 |1;7;9     Sphinx of black quartz|
+cells 8 0-9 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 8 10-31 w=1 fg=#000000 bg=#e5e5e5 ul=#000000 bold inverse strike

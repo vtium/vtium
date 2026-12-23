@@ -1,0 +1,110 @@
+size 40x3
+cursor 24,2
+flags AUTO_WRAP
+row 0 ||
+attr 0 0-0 bg=#ff0000
+attr 0 1-1 bg=#ff2600
+attr 0 2-2 bg=#ff4c00
+attr 0 3-3 bg=#ff7200
+attr 0 4-4 bg=#ff9900
+attr 0 5-5 bg=#ffbf00
+attr 0 6-6 bg=#ffe500
+attr 0 7-7 bg=#f3ff00
+attr 0 8-8 bg=#ccff00
+attr 0 9-9 bg=#a6ff00
+attr 0 10-10 bg=#80ff00
+attr 0 11-11 bg=#5aff00
+attr 0 12-12 bg=#33ff00
+attr 0 13-13 bg=#0dff00
+attr 0 14-14 bg=#00ff19
+attr 0 15-15 bg=#00ff3f
+attr 0 16-16 bg=#00ff66
+attr 0 17-17 bg=#00ff8c
+attr 0 18-18 bg=#00ffb2
+attr 0 19-19 bg=#00ffd8
+attr 0 20-20 bg=#00ffff
+attr 0 21-21 bg=#00d9ff
+attr 0 22-22 bg=#00b3ff
+attr 0 23-23 bg=#008dff
+attr 0 24-24 bg=#0066ff
+attr 0 25-25 bg=#0040ff
+attr 0 26-26 bg=#001aff
+attr 0 27-27 bg=#0c00ff
+attr 0 28-28 bg=#3300ff
+attr 0 29-29 bg=#5900ff
+attr 0 30-30 bg=#7f00ff
+attr 0 31-31 bg=#a500ff
+attr 0 32-32 bg=#cc00ff
+attr 0 33-33 bg=#f200ff
+attr 0 34-34 bg=#ff00e6
+attr 0 35-35 bg=#ff00c0
+attr 0 36-36 bg=#ff0099
+attr 0 37-37 bg=#ff0073
+attr 0 38-38 bg=#ff004d
+attr 0 39-39 bg=#ff0027
+row 1 |▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀|
+attr 1 0-0 fg=#000000 bg=#0000ff
+attr 1 1-1 fg=#000600 bg=#0600f9
+attr 1 2-2 fg=#000d00 bg=#0d00f2
+attr 1 3-3 fg=#001300 bg=#1300ec
+attr 1 4-4 fg=#001a00 bg=#1a00e5
+attr 1 5-5 fg=#002000 bg=#2000df
+attr 1 6-6 fg=#002700 bg=#2700d8
+attr 1 7-7 fg=#002d00 bg=#2d00d2
+attr 1 8-8 fg=#003400 bg=#3400cb
+attr 1 9-9 fg=#003a00 bg=#3a00c5
+attr 1 10-10 fg=#004100 bg=#4100be
+attr 1 11-11 fg=#004700 bg=#4700b8
+attr 1 12-12 fg=#004e00 bg=#4e00b1
+attr 1 13-13 fg=#005500 bg=#5500aa
+attr 1 14-14 fg=#005b00 bg=#5b00a4
+attr 1 15-15 fg=#006200 bg=#62009d
+attr 1 16-16 fg=#006800 bg=#680097
+attr 1 17-17 fg=#006f00 bg=#6f0090
+attr 1 18-18 fg=#007500 bg=#75008a
+attr 1 19-19 fg=#007c00 bg=#7c0083
+attr 1 20-20 fg=#008200 bg=#82007d
+attr 1 21-21 fg=#008900 bg=#890076
+attr 1 22-22 fg=#008f00 bg=#8f0070
+attr 1 23-23 fg=#009600 bg=#960069
+attr 1 24-24 fg=#009c00 bg=#9c0063
+attr 1 25-25 fg=#00a300 bg=#a3005c
+attr 1 26-26 fg=#00aa00 bg=#aa0055
+attr 1 27-27 fg=#00b000 bg=#b0004f
+attr 1 28-28 fg=#00b700 bg=#b70048
+attr 1 29-29 fg=#00bd00 bg=#bd0042
+attr 1 30-30 fg=#00c400 bg=#c4003b
+attr 1 31-31 fg=#00ca00 bg=#ca0035
+attr 1 32-32 fg=#00d100 bg=#d1002e
+attr 1 33-33 fg=#00d700 bg=#d70028
+attr 1 34-34 fg=#00de00 bg=#de0021
+attr 1 35-35 fg=#00e400 bg=#e4001b
+attr 1 36-36 fg=#00eb00 bg=#eb0014
+attr 1 37-37 fg=#00f100 bg=#f1000e
+attr 1 38-38 fg=#00f800 bg=#f80007
+attr 1 39-39 fg=#00ff00 bg=#ff0000
+row 2 |every letter its own hue|
+attr 2 0-0 fg=#ff0000 bold
+attr 2 1-1 fg=#ff3f00 bold
+attr 2 2-2 fg=#ff7f00 bold
+attr 2 3-3 fg=#ffbf00 bold
+attr 2 4-4 fg=#ffff00 bold
+attr 2 5-5 fg=#c0ff00 bold
+attr 2 6-6 fg=#80ff00 bold
+attr 2 7-7 fg=#40ff00 bold
+attr 2 8-8 fg=#00ff00 bold
+attr 2 9-9 fg=#00ff3f bold
+attr 2 10-10 fg=#00ff7f bold
+attr 2 11-11 fg=#00ffbf bold
+attr 2 12-12 fg=#00ffff bold
+attr 2 13-13 fg=#00c0ff bold
+attr 2 14-14 fg=#0080ff bold
+attr 2 15-15 fg=#0040ff bold
+attr 2 16-16 fg=#0000ff bold
+attr 2 17-17 fg=#3f00ff bold
+attr 2 18-18 fg=#7f00ff bold
+attr 2 19-19 fg=#bf00ff bold
+attr 2 20-20 fg=#ff00ff bold
+attr 2 21-21 fg=#ff00c0 bold
+attr 2 22-22 fg=#ff0080 bold
+attr 2 23-23 fg=#ff0040 bold

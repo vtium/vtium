@@ -759,7 +759,8 @@ fn a_sixel_is_placed_in_its_consoles_cell_and_scaled_by_a_zoom() {
 /// picture again, never the second's green copy.
 #[test]
 fn a_console_switch_draws_each_consoles_own_pictures() {
-    let heads = "version = 1\n[head main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
+    let heads =
+        "version = 1\n[display-group main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
     let mut s = Seat::boot(
         &[],
         Some(heads),
@@ -799,7 +800,8 @@ fn a_console_switch_draws_each_consoles_own_pictures() {
 /// account.
 #[test]
 fn each_consoles_host_is_made_for_its_head_and_its_id() {
-    let heads = "version = 1\n[head main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
+    let heads =
+        "version = 1\n[display-group main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
     let hosts = Hosts::default();
     let mut s = Seat::boot(
         &[],
@@ -1063,7 +1065,7 @@ fn a_session_ending_with_a_request_out_drops_it_and_the_next_starts_clean() {
     )
     .expect("the script");
     let heads = format!(
-        "version = 1\n[head main]\nwhen-display-lost = hangup\nlogin = /bin/sh {}\n[rules]\ndisplay card:mem -> main\n",
+        "version = 1\n[display-group main]\nwhen-display-lost = hangup\nlogin = /bin/sh {}\n[rules]\ndisplay card:mem -> main\n",
         script.display()
     );
     let hosts = Hosts::default();
@@ -1195,7 +1197,8 @@ fn five_and_two() -> String {
 /// console 1's first three requests, which reaches its host's crash limit.
 /// Returns the seat and the two consoles' hosts.
 fn three_crashes_on_console_1() -> (Seat, Rc<RefCell<Asked>>, Rc<RefCell<Asked>>) {
-    let heads = "version = 1\n[head main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
+    let heads =
+        "version = 1\n[display-group main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
     let hosts = Hosts::default();
     let mut s = Seat::boot(
         &["--no-blink"],
@@ -1355,7 +1358,8 @@ const HIDDEN_REQUEST: &str = "stty -echo -icanon min 1 time 0; \
 /// nothing else woke it.
 #[test]
 fn a_hidden_consoles_request_is_answered_and_the_resume_wakes_the_loop() {
-    let heads = "version = 1\n[head main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
+    let heads =
+        "version = 1\n[display-group main]\nconsoles = 2\n[rules]\ndisplay card:mem -> main\n";
     let hosts = Hosts::default();
     let mut s = Seat::boot(
         &["--no-blink"],

@@ -35,13 +35,10 @@ use crate::words;
 /// searched: kbd's own, Debian's console-setup and the Red Hat family's.
 pub const KBD_DIRS: [&str; 3] = ["/usr/share/kbd", "/usr/share", "/usr/lib/kbd"];
 
-/// The suffixes `setfont` tries after a font's name, in order
-/// (`src/libkfont/context.c`).
-pub const FONT_SUFFIXES: [&str; 5] = ["", ".psfu", ".psf", ".cp", ".fnt"];
-/// The suffixes it tries after a unimap's name.
-pub const UNIMAP_SUFFIXES: [&str; 3] = ["", ".uni", ".sfm"];
-/// The compressions it tries after each, in order (`kbdfile.c`).
-pub const COMPRESSED: [&str; 5] = ["", ".gz", ".bz2", ".xz", ".zst"];
+/// The suffixes `setfont` tries after a font's name and a unimap's, and
+/// the compressions it tries after each: vtium's own lists, so the files
+/// vtium judges and lists are the files the helper finds.
+pub use vtium_settings::batch::{COMPRESSED, FONT_SUFFIXES, UNIMAP_SUFFIXES};
 
 /// The directories installed outline fonts are found in, as fontconfig's
 /// default configuration names them for the system. vtium-config's
@@ -899,10 +896,16 @@ fn read_source(
         }
         Ok(inside(name, path, "consolefonts")?)
     };
-    let read_unimap = |name: &str| -> Result<Vec<u8>, String> {
+    // a unimap named by its path is a file anyone could have written, so
+    // an active gate opens it as it opens a font file; one named by kbd's
+    // name is read from inside kbd's folders
+    let read_unimap = |name: &str| -> Result<Vec<u8>, SourceError> {
         let path = find(name, &host.kbd_dirs, "unimaps", &UNIMAP_SUFFIXES)
             .ok_or_else(|| words::no_kbd_unimap_name(name))?;
-        read_bounded(&inside(name, path, "unimaps")?, limit)
+        if gate.active() && name.starts_with('/') {
+            return gate.read(&path, limit);
+        }
+        Ok(read_bounded(&inside(name, path, "unimaps")?, limit)?)
     };
     let def_uni = || {
         find("def.uni", &host.kbd_dirs, "unimaps", &UNIMAP_SUFFIXES)

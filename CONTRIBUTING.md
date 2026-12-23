@@ -10,11 +10,11 @@ This page first says what judges a change, and then how to build one.
 
 vtium is judged in tiers: unit tests, tier 1's replays of byte streams compared as text, the capability probes, tier 2's pictures compared pixel for pixel, tier 3's screens captured from vtium running on a VT in a virtual machine, and last the maintainer's review by eye on a real VT. [How vtium is judged](docs/concepts/how-vtium-is-judged.md) explains each tier, and [tools/AGENTS.md](tools/AGENTS.md#how-vtium-is-judged) gives their commands.
 
-### The goldens
+### The baselines
 
-A golden is a saved expected result that a tier compares vtium's output with. Inside a change, its author never rewrites, widens or regenerates the golden that judges it. A golden moves only in a commit of its own, which lists each value that moved and why. A contributor may propose such a commit, and never accepts its own golden. A new golden is provisional, and judges nothing, until it is accepted. Goldens are accepted in two tiers, which [ADR-1503 D10](docs/architecture/project/ADR-1503-vtium-judges-itself-by-its-own-goldens-and-its-committed-tree-names-no-c-fork.md) decides. The maintainer reviews each pixel golden, from tier 2, tier 3 or the specimens, by eye before it lands. A behaviour golden of tier 1 belongs to a readable case that cites the specification statement it tests in a `# spec:` line. You write the case's expected result from the specification, or take it from an outside reference, before you run vtium on the case. When that expectation agrees with vtium's output, a reviewer who did not write the case checks the citation. The golden is then accepted without the maintainer's review of each case. When a comparison fails, a reviewer who did not write the change settles it if the specification or a recorded decision leaves one reading. The maintainer decides the rest.
+A baseline is a saved expected result that a tier compares vtium's output with. Inside a change, its author never rewrites, widens or regenerates the baseline that judges it. A baseline moves only in a commit of its own, a baseline commit, which lists each value that moved and why. A contributor may propose such a commit, and never approves its own baseline. A new baseline is unapproved until it is approved: vtium compares it and reports a difference, and the difference fails no run. Baselines are approved in two tiers, which [ADR-1503 D10](docs/architecture/project/ADR-1503-vtium-judges-itself-by-its-own-goldens-and-its-committed-tree-names-no-c-fork.md) decides. The maintainer reviews each image baseline, from tier 2, tier 3 or the specimens, by eye before it lands. A state baseline of tier 1 belongs to a readable case that cites the specification statement it tests in a `# spec:` line. You write the case's expected result from the specification, or take it from an outside reference, before you run vtium on the case. When that expectation agrees with vtium's output, a reviewer who did not write the case checks the citation. The baseline is then approved without the maintainer's review of each case. When a comparison fails, a reviewer who did not write the change settles it if the specification or a recorded decision leaves one reading. The maintainer decides the rest.
 
-Behaviour follows the protocol specifications. Where a specification leaves room, vtium's goldens decide.
+Behaviour follows the protocol specifications. Where a specification leaves room, vtium's baselines decide.
 
 ### ADR-1000's rows
 
@@ -22,7 +22,7 @@ ADR-1000's tables list every mode and feature vtium supports, ignores or refuses
 
 ## A contribution brings its judge before its code
 
-A contribution starts with what will judge it: a test, a new golden marked provisional, or the ADR-1000 row it serves. A fix starts with a test that the defect makes fail. A capability starts with the harness case that would catch its absence, in the same pull request, and a capability without one is not accepted. A contribution that changes what vtium draws or answers brings the golden commit that records it, as a commit of its own.
+A contribution starts with what will judge it: a test, a new baseline marked unapproved, or the ADR-1000 row it serves. A fix starts with a test that the defect makes fail. A capability starts with the harness case that would catch its absence, in the same pull request, and a capability without one is not accepted. A contribution that changes what vtium draws or answers brings the baseline commit that records it, as a commit of its own.
 
 Each new test or check is seen to fail before it is trusted: it fails without the change, or with the defect it catches planted on a copy of the file, and it passes with the change.
 
@@ -40,7 +40,7 @@ The keyboard tests read real keyboard layouts that `crates/vtium-platform/tests/
 
 ### Commands you'll use
 
-You run these commands from the top of the checkout, and they cover most work on vtium.
+Run `make` at the top of the checkout for a short list of common tasks. To explore a group of commands, try `make help TOPIC=tui` or `make help TOPIC=tier3`.
 
 | Command | What it does |
 |---|---|
@@ -48,16 +48,16 @@ You run these commands from the top of the checkout, and they cover most work on
 | `make minspec` | Builds the smallest vtium binary against a pinned glibc 2.36 sysroot, which it fetches first. It needs clang. |
 | `cargo test -p <crate> --all-features` | Runs one crate's tests with every feature on, as in `cargo test -p vtium-term --all-features`. |
 | `cargo clippy --workspace --all-features --all-targets -- -D warnings` | Runs clippy the way the gates run it, so every warning is an error. |
-| `make gates` | Runs every gate and reports each one's result. `make gates JOBS=N` runs up to N gates at once, 8 by default. |
-| `make conformance` | Runs tier 1: it replays the byte streams in `tools/conformance/corpus/` and compares the screens and replies with their goldens. |
-| `make tier2` | Runs tier 2: it draws its screens in memory and compares them with their goldens pixel for pixel. |
+| `make gates` | Runs every gate and reports each one's result. `make gates JOBS=N` runs up to N gates at once. By default it uses half the CPU cores or 8 jobs, whichever is greater. |
+| `make conformance` | Runs tier 1: it replays the byte streams in `tools/conformance/corpus/` and compares the screens and replies with their baselines. |
+| `make tier2` | Runs tier 2: it draws its screens in memory and compares them with their baselines pixel for pixel. |
 | `make tier3-minimal`, `make tier3` | Run tier 3 in a QEMU/KVM virtual machine: the minspec variants on 1 vCPU and 512 MB, or the five default variants. `VARIANTS="..."` names others. [tools/tier3/README.md](tools/tier3/README.md) lists what tier 3 needs. |
 | `make test-tools` | Tests the project's own tools, such as the VT review tools, the tier 3 harness, the gate runner and the docs checks. |
 | `make vt-check GUIDE=<name>`, `make vt-accept` | Run a guided check or the acceptance pass on a real VT, with sudo. See [The VT review](docs/vt-review.md#running-it) for details. |
 | `make man` | Writes vtium's man pages in `man/` again from their sources. |
 | `make specimens` | Draws the sample renderings in `docs/specimens/` again. |
 | `make fuzz FUZZ_TARGETS=<crate>:<target>` | Runs a fuzz target for 60 s and records the run in the crate's `fuzz/runs.tsv`. It needs a nightly toolchain and cargo-fuzz. |
-| `make help` | Lists every make target, with the options each one takes. |
+| `make help` | Lists all documented targets and their options. |
 
 ### The pull request
 
@@ -65,17 +65,15 @@ You run these commands from the top of the checkout, and they cover most work on
 - The pull request carries the proofs: each gate's command and result, and the runs that show each new test or check failing and then passing.
 - It states how its code was written: with AI agents, naming the model and tool if you know them; by hand; or mixed, saying which parts. The maintainer's own code is written by agents under review, and says so the same way. Nothing is rejected for how it was written: every change runs the same gates and gets the same review.
 
-### The submitter answers for it
+### Before you submit
 
-Before you open the pull request, you have run the gates and read the whole diff yourself.
-
-The person who submits a pull request can explain its purpose, what caused the need for it (the defect or the capability gap), its effects (what it changes and what could break), and its value. Review will challenge its design, its trade-offs and its proofs, and the submitter is expected to defend them in their own words.
-
-However impressive a change is, it is not merged without a defence: why it is needed, and what happens when it is merged. Effects the submitter has not examined, or that the proofs show to be harmful, block it. A change its submitter cannot explain or defend is closed, whoever or whatever wrote the code.
+Read the diff and run the checks for the parts you changed. Explain the problem, who benefits, and why you chose this approach. Tell reviewers what could break and what you couldn't test. During review, be ready to explain the trade-offs and what the results show.
 
 ## Issues
 
-Bug reports and capability requests have their own forms. A capability request is a work item:
+[Ask a question, report a bug or suggest a feature](https://github.com/vtium/vtium/issues/new/choose). You can start with what you tried and what happened. If your project uses vtium, [tell us about it](https://github.com/vtium/vtium/issues/new?template=project.yml).
+
+Before work starts on a new capability, the maintainers and contributors fill in the technical details together. A work item covers the following points.
 
 - **Goal:** one sentence on what a user sees or can do once it lands.
 - **Spec:** the document the behaviour follows, such as xterm ctlseqs, the kitty protocol docs or ECMA-48, with a link.

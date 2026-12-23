@@ -1,4 +1,5 @@
 #!/bin/bash
+# covers: image.sixel
 # kit: sixel
 # look-for: For five seconds mpv plays a test pattern in a 1920x1080 window in
 # look-for: the middle of the screen: colour bars, a moving rainbow band and

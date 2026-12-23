@@ -1,6 +1,6 @@
 //! The isolated picture screens: each shows one of the interactions the
 //! crowded picture screens draw together, in a few unifont cells, so that
-//! a moved golden names its own cause (vtium/vtium#426).
+//! a moved baseline names its own cause (vtium/vtium#426).
 //!
 //! `pictures-kitty` stays as the check that its interactions draw
 //! correctly together. Beside it, one screen shows each layer a picture
@@ -11,7 +11,7 @@
 //! layer screens with all of their picture's cells selected, and the
 //! picture above the text with only some of its cells selected. Each
 //! selection screen is a layer screen with a selection, so a moved
-//! selection golden can be read against its twin without one.
+//! selection baseline can be read against its twin without one.
 //! `pictures-sixel` stays whole: its three sixels show one interaction,
 //! pictures made in a larger cell and shrunk into vtium's, on blank cells.
 //!
@@ -408,7 +408,7 @@ mod tests {
     }
 
     // vtium/vtium#426: each isolated screen shows one interaction, so a
-    // moved golden names its cause. A layer screen holds one picture at its
+    // moved baseline names its cause. A layer screen holds one picture at its
     // own size over the layer text; a selection screen is a layer screen
     // with a selection over all or some of its picture's cells, and that
     // layer screen exists; the scale screens hold scaled pictures over

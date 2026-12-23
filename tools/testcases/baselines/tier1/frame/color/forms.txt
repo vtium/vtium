@@ -1,0 +1,90 @@
+size 40x9
+cursor 39,8
+flags AUTO_WRAP
+palette legacy fg=#e5e5e5 bg=#000000
+changed 360
+frame-cursor 39,8 default visible w=1 fg=#000000 bg=#e5e5e5 ul=#000000
+row 0 |38;5;n      ██ ██ ██ ██ ██ ██ ██ ██|
+cells 0 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 0 12-13 w=1 fg=#ff0000 bg=#000000 ul=#ff0000
+cells 0 15-16 w=1 fg=#ff8700 bg=#000000 ul=#ff8700
+cells 0 18-19 w=1 fg=#ffff00 bg=#000000 ul=#ffff00
+cells 0 21-22 w=1 fg=#00ff00 bg=#000000 ul=#00ff00
+cells 0 24-25 w=1 fg=#00ffff bg=#000000 ul=#00ffff
+cells 0 27-28 w=1 fg=#0000ff bg=#000000 ul=#0000ff
+cells 0 30-31 w=1 fg=#af00ff bg=#000000 ul=#af00ff
+cells 0 33-34 w=1 fg=#ff00ff bg=#000000 ul=#ff00ff
+row 1 |38:5:n      ██ ██ ██ ██ ██ ██ ██ ██|
+cells 1 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 1 12-13 w=1 fg=#ff0000 bg=#000000 ul=#ff0000
+cells 1 15-16 w=1 fg=#ff8700 bg=#000000 ul=#ff8700
+cells 1 18-19 w=1 fg=#ffff00 bg=#000000 ul=#ffff00
+cells 1 21-22 w=1 fg=#00ff00 bg=#000000 ul=#00ff00
+cells 1 24-25 w=1 fg=#00ffff bg=#000000 ul=#00ffff
+cells 1 27-28 w=1 fg=#0000ff bg=#000000 ul=#0000ff
+cells 1 30-31 w=1 fg=#af00ff bg=#000000 ul=#af00ff
+cells 1 33-34 w=1 fg=#ff00ff bg=#000000 ul=#ff00ff
+row 2 |48;5;n|
+cells 2 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 2 12-13 w=1 fg=#e5e5e5 bg=#ff0000 ul=#e5e5e5
+cells 2 15-16 w=1 fg=#e5e5e5 bg=#ff8700 ul=#e5e5e5
+cells 2 18-19 w=1 fg=#e5e5e5 bg=#ffff00 ul=#e5e5e5
+cells 2 21-22 w=1 fg=#e5e5e5 bg=#00ff00 ul=#e5e5e5
+cells 2 24-25 w=1 fg=#e5e5e5 bg=#00ffff ul=#e5e5e5
+cells 2 27-28 w=1 fg=#e5e5e5 bg=#0000ff ul=#e5e5e5
+cells 2 30-31 w=1 fg=#e5e5e5 bg=#af00ff ul=#e5e5e5
+cells 2 33-34 w=1 fg=#e5e5e5 bg=#ff00ff ul=#e5e5e5
+row 3 |48:5:n|
+cells 3 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 3 12-13 w=1 fg=#e5e5e5 bg=#ff0000 ul=#e5e5e5
+cells 3 15-16 w=1 fg=#e5e5e5 bg=#ff8700 ul=#e5e5e5
+cells 3 18-19 w=1 fg=#e5e5e5 bg=#ffff00 ul=#e5e5e5
+cells 3 21-22 w=1 fg=#e5e5e5 bg=#00ff00 ul=#e5e5e5
+cells 3 24-25 w=1 fg=#e5e5e5 bg=#00ffff ul=#e5e5e5
+cells 3 27-28 w=1 fg=#e5e5e5 bg=#0000ff ul=#e5e5e5
+cells 3 30-31 w=1 fg=#e5e5e5 bg=#af00ff ul=#e5e5e5
+cells 3 33-34 w=1 fg=#e5e5e5 bg=#ff00ff ul=#e5e5e5
+row 4 |38;2;r;g;b  ██ ██ ██ ██ ██ ██ ██ ██|
+cells 4 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 4 12-13 w=1 fg=#ff2828 bg=#000000 ul=#ff2828
+cells 4 15-16 w=1 fg=#ff9600 bg=#000000 ul=#ff9600
+cells 4 18-19 w=1 fg=#e6dc00 bg=#000000 ul=#e6dc00
+cells 4 21-22 w=1 fg=#28c850 bg=#000000 ul=#28c850
+cells 4 24-25 w=1 fg=#00c8dc bg=#000000 ul=#00c8dc
+cells 4 27-28 w=1 fg=#2850ff bg=#000000 ul=#2850ff
+cells 4 30-31 w=1 fg=#963cdc bg=#000000 ul=#963cdc
+cells 4 33-34 w=1 fg=#f03cb4 bg=#000000 ul=#f03cb4
+row 5 |38:2::r:g:b ██ ██ ██ ██ ██ ██ ██ ██|
+cells 5 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 5 12-13 w=1 fg=#ff2828 bg=#000000 ul=#ff2828
+cells 5 15-16 w=1 fg=#ff9600 bg=#000000 ul=#ff9600
+cells 5 18-19 w=1 fg=#e6dc00 bg=#000000 ul=#e6dc00
+cells 5 21-22 w=1 fg=#28c850 bg=#000000 ul=#28c850
+cells 5 24-25 w=1 fg=#00c8dc bg=#000000 ul=#00c8dc
+cells 5 27-28 w=1 fg=#2850ff bg=#000000 ul=#2850ff
+cells 5 30-31 w=1 fg=#963cdc bg=#000000 ul=#963cdc
+cells 5 33-34 w=1 fg=#f03cb4 bg=#000000 ul=#f03cb4
+row 6 |48;2;r;g;b|
+cells 6 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 6 12-13 w=1 fg=#e5e5e5 bg=#ff2828 ul=#e5e5e5
+cells 6 15-16 w=1 fg=#e5e5e5 bg=#ff9600 ul=#e5e5e5
+cells 6 18-19 w=1 fg=#e5e5e5 bg=#e6dc00 ul=#e5e5e5
+cells 6 21-22 w=1 fg=#e5e5e5 bg=#28c850 ul=#e5e5e5
+cells 6 24-25 w=1 fg=#e5e5e5 bg=#00c8dc ul=#e5e5e5
+cells 6 27-28 w=1 fg=#e5e5e5 bg=#2850ff ul=#e5e5e5
+cells 6 30-31 w=1 fg=#e5e5e5 bg=#963cdc ul=#e5e5e5
+cells 6 33-34 w=1 fg=#e5e5e5 bg=#f03cb4 ul=#e5e5e5
+row 7 |48:2::r:g:b|
+cells 7 0-11 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 7 12-13 w=1 fg=#e5e5e5 bg=#ff2828 ul=#e5e5e5
+cells 7 15-16 w=1 fg=#e5e5e5 bg=#ff9600 ul=#e5e5e5
+cells 7 18-19 w=1 fg=#e5e5e5 bg=#e6dc00 ul=#e5e5e5
+cells 7 21-22 w=1 fg=#e5e5e5 bg=#28c850 ul=#e5e5e5
+cells 7 24-25 w=1 fg=#e5e5e5 bg=#00c8dc ul=#e5e5e5
+cells 7 27-28 w=1 fg=#e5e5e5 bg=#2850ff ul=#e5e5e5
+cells 7 30-31 w=1 fg=#e5e5e5 bg=#963cdc ul=#e5e5e5
+cells 7 33-34 w=1 fg=#e5e5e5 bg=#f03cb4 ul=#e5e5e5
+row 8 |bold green on blue = bold green on blue|
+cells 8 0-17 w=1 fg=#00ff00 bg=#0000af ul=#00ff00 bold
+cells 8 18-20 w=1 fg=#7f7f7f bg=#000000 ul=#7f7f7f
+cells 8 21-38 w=1 fg=#00ff00 bg=#0000af ul=#00ff00 bold

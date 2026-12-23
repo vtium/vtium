@@ -1,5 +1,5 @@
 # Shared by ADR-103's sixel acceptance screens (photos.sh, photo-scroll.sh,
-# mpv-sixel.sh, tmux-grid.inc), which source it: the
+# mpv-sixel.sh, tmux-grid.inc, img-tmux-pane.sh), which source it: the
 # programs they need, the photograph, the clip, and the figures a measured
 # screen reports. It draws nothing itself, and sources sixel-common.inc.
 here=$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")
@@ -152,4 +152,21 @@ report() {
 	fi
 	printf '\nmeasured over %s seconds: %s\n' \
 		"$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.1f", b - a }')" "$*"
+}
+
+# Called by each page that runs tmux, once tmux has exited. tmux, exiting,
+# drops the output it still holds, which can cut a sixel picture off inside
+# its DCS, and gives up its restore sequences (cursor shown, alternate
+# screen left, mode 2031's color scheme reports off) when the pty is full
+# (#154). So the page closes any DCS left open, leaves the alternate screen,
+# shows the cursor, turns mode 2031 off and clears the screen and the
+# scrollback itself, and what follows does not depend on what tmux managed
+# to write. With mode 2031 left on, a later screen that turns the
+# background light, or dark again, makes the console type its report,
+# CSI ? 997 ; Ps n, into the shell's input, in front of the next command
+# the driver types.
+after_tmux() {
+	printf '\033\\\033[?1049l\033[?25h\033[?2031l'
+	clear
+	printf '\033[3J'
 }

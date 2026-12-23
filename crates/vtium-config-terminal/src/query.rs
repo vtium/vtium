@@ -9,6 +9,10 @@
 /// `CSI ? LEVEL ; FEATURES c` answers it.
 pub const DA1: &[u8] = b"\x1b[c";
 
+/// DECRQM for the alternate screen and cursor visibility. Each answer
+/// is a private mode report, CSI ? MODE ; STATUS $ y.
+pub const SCREEN_MODES: &[u8] = b"\x1b[?1049$p\x1b[?25$p";
+
 /// XTVERSION, `CSI > q`, which `DCS > | TEXT ST` answers.
 pub const XTVERSION: &[u8] = b"\x1b[>q";
 

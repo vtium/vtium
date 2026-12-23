@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="704" viewBox="0 0 1000 704" font-family="DejaVu Sans Mono, monospace">
+<title>One review for each batch: what a passing gate line writes, where the maintainer judges, and the one step that applies every verdict</title>
+<desc>On the left, what a passing gate line leaves in the candidate's tree: tier 1's state baselines, tier 2's drawing of today, the specimens, vtium-config's screens, snapshots and acceptance test cases, the changed words items and each gate's result; below it, tier 3's report and the use cases' look-for pictures, when tier 3 ran on the same tree. Both feed make review, whose base is main's merge base. In the middle, the review it writes: an index, and parts of at most 512 files each. The index says what to judge here, what to judge on a real console and what judged itself. The first parts hold what the batch moved or added, the next parts tier 1's questions, the acceptance test cases' flows, the look-for pictures and the changed words, and the last parts the backlog of unapproved baselines that did not move. On the right, the maintainer judges each item on the page as pass, fail or blocked with a note, which gives a verdict file of rows with an id, a verdict and a note under the review's base and head. The questions that need a real console are walked on a VT with make vt-accept, and the pass record's answers become verdict rows through feedback.sh. Both reach make review APPLY, which applies every verdict: a pass takes a baseline off its unapproved list, a fail or a blocked becomes a row of the fix list, a question's answer becomes an adr consider line for its record, a word's new text becomes a CSV row for make strings-import, and the verdict files are committed under docs/acceptance.</desc>
+<rect width="1000" height="704" fill="#ffffff"/>
+<defs>
+<marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" fill="#1f2933"/></marker>
+</defs>
+<text x="16" y="34" font-size="17" fill="#1f2933">One review for each batch</text>
+<text x="16" y="56" font-size="13" fill="#1f2933">what a passing gate line writes, where the maintainer judges, and the one step that applies every verdict</text>
+
+<!-- the gate line's tree -->
+<rect x="16" y="80" width="300" height="228" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="28" y="102" font-size="15" fill="#1f2933">a passing gate line</text>
+<text x="28" y="120" font-size="13" fill="#1f2933">on the candidate's tree</text>
+<text x="36" y="148" font-size="13" fill="#1f2933">- tier 1's state baselines</text>
+<text x="36" y="166" font-size="13" fill="#1f2933">- tier 2's drawing of today</text>
+<text x="36" y="184" font-size="13" fill="#1f2933">- the specimens</text>
+<text x="36" y="202" font-size="13" fill="#1f2933">- vtium-config's screens,</text>
+<text x="52" y="220" font-size="13" fill="#1f2933">snapshots and acceptance</text>
+<text x="52" y="238" font-size="13" fill="#1f2933">test cases</text>
+<text x="36" y="256" font-size="13" fill="#1f2933">- the changed words items</text>
+<text x="36" y="274" font-size="13" fill="#1f2933">- each gate's result</text>
+
+<!-- tier 3 -->
+<rect x="16" y="332" width="300" height="128" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="28" y="354" font-size="15" fill="#1f2933">tier 3</text>
+<text x="28" y="372" font-size="13" fill="#1f2933">when its report's tree is</text>
+<text x="28" y="390" font-size="13" fill="#1f2933">this tree</text>
+<text x="36" y="414" font-size="13" fill="#1f2933">- its report's figures</text>
+<text x="36" y="432" font-size="13" fill="#1f2933">- the use cases' look-for</text>
+<text x="52" y="450" font-size="13" fill="#1f2933">pictures</text>
+
+<!-- make review -->
+<rect x="360" y="80" width="280" height="54" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="500" y="102" font-size="15" text-anchor="middle" fill="#1f2933">make review</text>
+<text x="500" y="122" font-size="13" text-anchor="middle" fill="#1f2933">BASE: main's merge base</text>
+<path d="M316,107 H356" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M316,396 H338 V107" stroke="#1f2933" stroke-width="1.5" fill="none"/>
+
+<!-- the review -->
+<rect x="360" y="160" width="280" height="300" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="372" y="182" font-size="15" fill="#1f2933">the review</text>
+<text x="372" y="200" font-size="13" fill="#1f2933">an index, and parts of at</text>
+<text x="372" y="218" font-size="13" fill="#1f2933">most 512 files each</text>
+<path d="M500,134 V156" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="374" y="230" width="252" height="58" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="384" y="248" font-size="13" fill="#1f2933">the index: to judge here,</text>
+<text x="384" y="264" font-size="13" fill="#1f2933">on a real console, and</text>
+<text x="384" y="280" font-size="13" fill="#1f2933">what judged itself</text>
+<rect x="374" y="296" width="252" height="42" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="384" y="314" font-size="13" fill="#1f2933">first parts: what the</text>
+<text x="384" y="330" font-size="13" fill="#1f2933">batch moved or added</text>
+<rect x="374" y="346" width="252" height="58" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="384" y="364" font-size="13" fill="#1f2933">next parts: questions,</text>
+<text x="384" y="380" font-size="13" fill="#1f2933">case flows, look-for</text>
+<text x="384" y="396" font-size="13" fill="#1f2933">pictures and words</text>
+<rect x="374" y="412" width="252" height="40" fill="#ffffff" stroke="#9aa5b1" stroke-width="1" stroke-dasharray="4 3"/>
+<text x="384" y="429" font-size="13" fill="#1f2933">last parts: the backlog,</text>
+<text x="384" y="445" font-size="13" fill="#1f2933">unapproved and not moved</text>
+
+<!-- the maintainer: on the page -->
+<rect x="684" y="80" width="300" height="74" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="696" y="102" font-size="15" fill="#1f2933">on the page</text>
+<text x="696" y="122" font-size="13" fill="#1f2933">pass, fail or blocked, and</text>
+<text x="696" y="140" font-size="13" fill="#1f2933">a note, for each item</text>
+<path d="M640,190 H662 V117 H680" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="684" y="180" width="300" height="92" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="696" y="202" font-size="15" fill="#1f2933">the verdict file</text>
+<text x="696" y="222" font-size="13" fill="#1f2933">ID  VERDICT  NOTE, a row</text>
+<text x="696" y="240" font-size="13" fill="#1f2933">for each item, under the</text>
+<text x="696" y="258" font-size="13" fill="#1f2933">review's BASE and HEAD</text>
+<path d="M834,154 V176" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+
+<!-- the maintainer: on a real VT -->
+<rect x="684" y="298" width="300" height="74" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="696" y="320" font-size="15" fill="#1f2933">on a real VT</text>
+<text x="696" y="340" font-size="13" fill="#1f2933">make vt-accept, for the</text>
+<text x="696" y="358" font-size="13" fill="#1f2933">questions the batch reaches</text>
+<path d="M640,260 H654 V335 H680" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="684" y="398" width="300" height="74" fill="#eef0f2" stroke="#9aa5b1" stroke-width="1"/>
+<text x="696" y="420" font-size="15" fill="#1f2933">the pass record</text>
+<text x="696" y="440" font-size="13" fill="#1f2933">feedback.sh gives its</text>
+<text x="696" y="458" font-size="13" fill="#1f2933">answers as verdict rows</text>
+<path d="M834,372 V394" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+
+<!-- apply -->
+<rect x="360" y="492" width="280" height="54" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="500" y="514" font-size="15" text-anchor="middle" fill="#1f2933">make review APPLY</text>
+<text x="500" y="534" font-size="13" text-anchor="middle" fill="#1f2933">every verdict, one step</text>
+<path d="M984,226 H994 V519 H644" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M984,435 H994" stroke="#1f2933" stroke-width="1.5" fill="none"/>
+
+<!-- what apply does -->
+<path d="M500,546 V566 M108,566 H892" stroke="#1f2933" stroke-width="1.5" fill="none"/>
+<path d="M108,566 V586" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M304,566 V586" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M500,566 V586" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M696,566 V586" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<path d="M892,566 V586" stroke="#1f2933" stroke-width="1.5" fill="none" marker-end="url(#arrow)"/>
+<rect x="16" y="590" width="184" height="70" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="26" y="610" font-size="13" fill="#1f2933">a pass</text>
+<text x="26" y="628" font-size="12" fill="#1f2933">the baseline leaves</text>
+<text x="26" y="646" font-size="12" fill="#1f2933">its unapproved list</text>
+<rect x="212" y="590" width="184" height="70" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="222" y="610" font-size="13" fill="#1f2933">a fail or blocked</text>
+<text x="222" y="628" font-size="12" fill="#1f2933">a row of the fix list</text>
+<text x="222" y="646" font-size="12" fill="#1f2933">for the fix round</text>
+<rect x="408" y="590" width="184" height="70" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="418" y="610" font-size="13" fill="#1f2933">a question's answer</text>
+<text x="418" y="628" font-size="12" fill="#1f2933">an adr consider line</text>
+<text x="418" y="646" font-size="12" fill="#1f2933">for its record</text>
+<rect x="604" y="590" width="184" height="70" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="614" y="610" font-size="13" fill="#1f2933">a word's new text</text>
+<text x="614" y="628" font-size="12" fill="#1f2933">a CSV row for</text>
+<text x="614" y="646" font-size="12" fill="#1f2933">make strings-import</text>
+<rect x="800" y="590" width="184" height="70" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="810" y="610" font-size="13" fill="#1f2933">the verdict files</text>
+<text x="810" y="628" font-size="12" fill="#1f2933">committed under</text>
+<text x="810" y="646" font-size="12" fill="#1f2933">docs/acceptance/</text>
+<text x="16" y="690" font-size="12" fill="#52606d">A dashed box is written every time and published only when the maintainer asks for it.</text>
+</svg>

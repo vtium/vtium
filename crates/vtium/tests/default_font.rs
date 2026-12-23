@@ -8,7 +8,7 @@
 //! `builtin` win over the top level's `font-name`, and a font a person
 //! chose falls to Terminus. vconsole's console font is not in the order.
 //! Each test boots the seat on the fake VT with one display in memory,
-//! with a font helper that starts and answers nothing, and expects its
+//! with a silent helper unless the test needs family lookup. It expects its
 //! build's order, `vtium::font::DEFAULT_SETS`. With no font helper at
 //! all, every font of a chain counts as missing, and the built-in font
 //! draws alone.
@@ -23,10 +23,6 @@
 #[path = "common/scratch.rs"]
 mod scratch;
 #[path = "common/helper.rs"]
-#[expect(
-    dead_code,
-    reason = "this binary's helper is the stand-in shell, which answers nothing"
-)]
 mod stand_in;
 
 use std::any::Any;
@@ -313,7 +309,7 @@ fn with_a_face_of_cullet_mono_missing_vtium_falls_back_to_terminus() {
     let expected: Vec<String> = (DEFAULT_SETS[0] == "cullet-mono")
         .then(|| {
             format!(
-                "look default: cullet-mono cannot draw, because its font file {}/CulletMono-Bold.ttf is missing; terminus draws.",
+                "look default: using terminus instead of cullet-mono because the font file {}/CulletMono-Bold.ttf is missing.",
                 dir.join("fonts").display()
             )
         })
@@ -362,7 +358,7 @@ fn with_no_font_file_installed_vtium_logs_why_and_draws_the_built_in_font() {
             _ => "ter-u16n.bdf.gz",
         };
         format!(
-            "look default: {font} cannot draw, because its font file {}/{file} is missing; the built-in font draws.",
+            "look default: using the built-in font instead of {font} because the font file {}/{file} is missing.",
             fonts.display()
         )
     };
@@ -394,13 +390,13 @@ fn with_no_font_helper_vtium_draws_the_built_in_font_alone() {
     assert_eq!(chain.len(), DEFAULT_SETS.len(), "{lines:?}");
     for (line, font) in chain.iter().zip(DEFAULT_SETS) {
         let start = format!(
-            "look default: {font} cannot draw, so the built-in font draws in its place. vtium cannot start the font helper, which reads every font file: "
+            "look default: using the built-in font instead of {font}. vtium cannot start the font helper, which reads every font file: "
         );
         assert!(line.starts_with(&start), "{line}");
         assert!(line.contains("/nonexistent/vtium-config"), "{line}");
     }
     // a look's section and the top level's font fall the same way
-    let heads = "version = 1\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let heads = "version = 1\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &[], Some(heads), None);
     assert_eq!(app.font_name(), "vtium-builtin");
     let (_lp, app, _) = boot_helped(1920, 1080, &dir, &["--font-name=ter-v16n"], None, None);
@@ -482,7 +478,7 @@ fn a_head_s_built_in_look_wins_over_the_top_level_s_font() {
         ("gone", "ter-v16n"),
     ] {
         let heads = format!(
-            "version = 1\n[head desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
+            "version = 1\n[display-group desk]\nlook = {look}\n[rules]\ndisplay * -> desk\ninput * -> desk\n"
         );
         let (_lp, app, lines) =
             boot_with(1920, 1080, &dir, &["--font-name=ter-v16n"], Some(&heads));
@@ -512,18 +508,18 @@ fn a_font_a_person_chose_whose_file_is_missing_falls_to_terminus() {
     .expect("the set");
     let line = |look: &str| {
         format!(
-            "look {look}: mine cannot draw, because its font file {} is missing; terminus draws.",
+            "look {look}: using terminus instead of mine because the font file {} is missing.",
             gone.display()
         )
     };
-    let written = "version = 1\n[look own]\nfont-name = mine\n[head desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let written = "version = 1\n[look own]\nfont-name = mine\n[display-group desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("own")), "{lines:?}");
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
     assert_eq!(app.font_name(), "mine.terminus");
     assert!(about_chain(&lines).contains(&&line("default")), "{lines:?}");
-    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[head desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let adjusted = "version = 1\n[look vt-console]\nfont-name = mine\n[display-group desk]\nlook = vt-console\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
     let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(adjusted));
     assert_eq!(app.font_name(), "vt-console.terminus");
     assert!(
@@ -555,4 +551,92 @@ fn logged() -> Vec<String> {
         log::set_max_level(log::LevelFilter::Info);
     });
     LINES.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+#[test]
+fn a_missing_text_family_falls_to_terminus() {
+    let dir = Scratch::new("missing-family");
+    package(&dir, &PACKAGED);
+    std::fs::create_dir_all(dir.join("frits")).expect("the frits' directory");
+    std::fs::write(
+        dir.join("frits/mine.vtfrit"),
+        format!(
+            "cell=8x16\nsource=outline:{}\nstyle=bold\nsource=font:VT420 Missing\n",
+            dir.join("fonts/CulletMono-Bold.ttf").display()
+        ),
+    )
+    .expect("the set");
+    // Silence is no evidence that the family is missing.
+    let (_lp, app, _) = boot_with(1920, 1080, &dir, &["--font-name=mine"], None);
+    assert_eq!(app.font_name(), "mine");
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
+}
+
+/// A set with a stated cell and a family that the font helper cannot find.
+fn family_set(name: &str, text: &str) -> Scratch {
+    let dir = Scratch::new(name);
+    let fonts = dir.join("fonts");
+    std::fs::create_dir_all(&fonts).expect("the fonts' folder");
+    let terminus = include_bytes!("../../vtium-font/data/ter-u16n.bdf");
+    for name in ["ter-u16n.bdf.gz", "ter-u16b.bdf.gz"] {
+        std::fs::write(fonts.join(name), terminus).expect("Terminus");
+    }
+    package(&dir, &[]);
+    std::fs::create_dir_all(dir.join("frits")).expect("the frits' directory");
+    std::fs::write(dir.join("frits/mine.vtfrit"), text).expect("the set");
+    dir
+}
+
+#[test]
+fn a_larger_bitmap_refuses_only_the_cell_even_with_a_missing_family() {
+    let dir = family_set(
+        "mixed-bitmap",
+        "cell=8x16\nsource=builtin:unscii-8\nsource=builtin:unifont\nsource=font:VT420 Missing\n",
+    );
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine", "{lines:?}");
+    assert_eq!(app.cells(), [(8, 16)]);
+    assert!(
+        lines.iter().any(|l| l.contains("does not fit")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_stated_cell_below_the_minimum_skips_the_font_even_on_timeout() {
+    let dir = family_set("small-cell", "cell=8x16\nsource=font:Example\n");
+    let written = "version = 1\n[look own]\nfont-name = mine\nmin-cell = 10x20\n[display-group desk]\nlook = own\n[rules]\ndisplay * -> desk\ninput * -> desk\n";
+    let (_lp, app, lines) = boot_with(1920, 1080, &dir, &[], Some(written));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
+    assert!(
+        about_chain(&lines)
+            .iter()
+            .any(|l| l.contains("min-cell 10x20")),
+        "{lines:?}"
+    );
+}
+
+#[test]
+fn a_missing_text_family_with_a_later_source_does_not_promise_the_built_in_font() {
+    let dir = family_set(
+        "missing-first",
+        "cell=10x20\nsource=font:VT420 Missing\nsource=builtin:unscii-8\n",
+    );
+    let _wait = vtium::helper::CellWait::new(std::time::Duration::from_secs(30));
+    let helper = stand_in::real_helper(&dir.join("requests"), None);
+    let (_lp, app, lines) =
+        boot_helped(1920, 1080, &dir, &["--font-name=mine"], None, Some(helper));
+    assert_eq!(app.font_name(), "mine.terminus", "{lines:?}");
+    let warning = lines
+        .iter()
+        .find(|line| line.contains("source=font:VT420 Missing"))
+        .expect("the reason");
+    assert!(!warning.contains("built-in font"), "{warning}");
 }

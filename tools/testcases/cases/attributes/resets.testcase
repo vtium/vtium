@@ -1,0 +1,7 @@
+title: Resets, SGR 22 to 29, one a word
+covers: sgr.bold, sgr.italic, sgr.underline, sgr.blink, sgr.conceal, sgr.strike
+expected: Only the last word, quartz, shows, and it is plain: the words before it are concealed, and SGR 22, 25 and 28 end bold, blink and conceal.
+fail: A concealed word that shows, or quartz bold, underlined, struck or hidden.
+size: 40x1
+fixture:
+1 \e[90m22-29 off \e[m\e[1;3;4;5;8;9mSph\e[23minx\e[24m of\e[29m black\e[22;25;28m quartz
