@@ -1704,7 +1704,6 @@ dependencies = [
  "seccompiler",
  "vtium",
  "vtium-broker-protocol",
- "vtium-config-core",
  "vtium-devices",
  "vtium-font",
  "vtium-font-helper",

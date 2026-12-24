@@ -1180,12 +1180,16 @@ test-build-settings: ## Check the package defaults in the console and vtium-conf
 	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
 		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium --features gpu --lib -- \
 		--include-ignored --exact \
-		config::tests::package_defaults_match_vtium_config \
+		config::tests::package_defaults_hold_until_vtium_conf_overrides_them \
 		check::tests::a_clean_configuration_exits_zero \
 		config::doc::tests::generated_files_match_the_table \
 		config::doc::tests::the_example_parses_to_the_defaults \
 		video::tests::the_count_the_build_names_comes_first \
 		app::tests::display_buffers_reaches_the_count_each_display_keeps
+	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
+		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-config-core --lib -- \
+		--include-ignored --exact \
+		commands::tests::package_defaults_hold_until_vtium_conf_overrides_them
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;

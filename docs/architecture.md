@@ -72,7 +72,7 @@ The tree shows the workspace as it is built today. vtium-term takes vtium-image 
 
 `vtium config` replaces the console process with the separate `vtium-config` executable (ADR-1201 D12). Its size falls outside the minspec console budget. The console starts `vtium-font-helper` to read the fonts in a font set and return rendered glyphs (ADR-1200). The editor uses the same helper for previews. The console binary contains neither the font decoders nor the outline rasterizer.
 
-The console's tests take vtium-font-helper and vtium-config-core as dev-dependencies. They run the font helper in a process of their own, and check that the console and vtium-config agree on font files and on the problems that `vtium check-config` reports. vtium-config's TUI stays in vtium-config, so the console's tests build without it.
+The console's tests take vtium-font-helper as a dev-dependency and run the font helper in a process of their own. They link none of vtium-config's crates. vtium-config's tests hold the checks that vtium-config agrees with the console, on font files and on the problems that `vtium check-config` reports.
 
 Two crates use `unsafe`:
 
