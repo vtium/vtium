@@ -38,6 +38,9 @@ considered:
   - operator: aaronsb
     said: "ok, let's accept this and move forward [D4, a separate SELinux domain for the image helper]"
     via: Review of the draft of D4, 2026-12-23
+  - operator: aaronsb
+    said: "I'd follow the system's switch. … we have to implciity trust root owned files. if the system volume itself is nfs mounted, then we trust that too. it's more about ownership and rights on the file system"
+    via: Review of the image helper's access to network home directories, 2026-12-23
 status: accepted
 date: 2026-12-20
 deciders:
@@ -95,6 +98,10 @@ A program can send vtium an image as the name of a file, a temporary file or a s
 
 **The broker finds the user.** Allow the console domain to read the login process's control group and logind's session and seat records. When it cannot read them, vtium acts as it does before login and refuses every file. These rules give the broker no access to the user's files.
 
+> Added 2026-12-23, from building the policy: vtium notices a login by the owner of the session's terminal, and logind's library reads the control group of process 1. The console domain therefore also opens user terminals for reading and writing, and reads the `/proc` files of login processes and of process 1. SELinux gives the things that these rules cover one label, so they reach further than vtium needs: to every user's terminals, SSH sessions included, and to more than the control groups. File ownership still applies.
+>
+> The broker also uses the `kill` capability, because the helper runs under the user's account. Without it, a helper that hung outlived its session. The process rules limit the signals to vtium's own domains.
+
 **The helper reads the file.** Label `/usr/bin/vtium-image` with a type of its own, and switch to the helper's domain when the broker starts it. vtium sets no-new-privileges first, and SELinux then allows a change of domain only with the `nnp_transition` permission. Grant that permission for this one switch. The helper's domain gets no capability, no network and no device. It exchanges requests and images with the console only through the descriptors that they pass to each other.
 
 **Name each file type the helper may read.** Allow these:
@@ -105,9 +112,13 @@ A program can send vtium an image as the name of a file, a temporary file or a s
 
 Do not use the distribution's interface for all home content. It also covers the types of `~/.ssh` and `~/.gnupg`. The helper still runs as the user, so ordinary file permissions apply as well.
 
+> Added 2026-12-23: files in `/run/user` also have the type `user_tmp_t`, so the helper may read those that belong to the user.
+
 **Each packager sets the places.** A packager already chooses where vtium's programs and data go, with `PREFIX` and the build's path settings. The recipe derives its file labels from the same settings, so a helper installed in another folder still gets its label. The list above is the default, and each packager adapts the type names to its distribution.
 
-A place that only some machines need gets an SELinux boolean, a switch that an administrator turns on with `setsebool`. The packager sets its default. Home directories on NFS and Samba follow the distribution's own booleans, `use_nfs_home_dirs` and `use_samba_home_dirs`. Removable media get a boolean of vtium's, `vtium_image_read_removable`, which is off by default.
+A place that only some machines need gets an SELinux boolean, a switch that an administrator turns on with `setsebool`. The packager sets its default. Home directories on NFS and Samba follow the distribution's own booleans, `use_nfs_home_dirs` and `use_samba_home_dirs`. Files there normally share one type, so SELinux cannot keep the helper from `~/.ssh` on a network home directory. Removable media get a boolean of vtium's, `vtium_image_read_removable`, which is off by default.
+
+> Decided 2026-12-23: vtium adds no boolean of its own for network home directories. Trust rests on who owns a file and on its permissions, whatever file system holds it. The helper runs as the user and reads only what that user may read, on a network home directory as on a local one.
 
 `vtium.conf` names the folders that vtium itself reads images from, with `image-paths` (ADR-1101 D5). On a system with SELinux, both have to allow a file. `image-paths` can narrow what the policy allows and cannot widen it, so a folder of a type the policy leaves out needs its boolean as well.
 
