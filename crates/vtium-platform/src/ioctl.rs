@@ -633,10 +633,6 @@ pub(crate) const BTN_RIGHT: u16 = 0x111;
 pub(crate) const BTN_MIDDLE: u16 = 0x112;
 /// `BTN_TOUCH`, `linux/input-event-codes.h`.
 pub(crate) const BTN_TOUCH: u16 = 0x14a;
-/// `BTN_TOOL_DOUBLETAP`, `linux/input-event-codes.h`.
-pub(crate) const BTN_TOOL_DOUBLETAP: u16 = 0x14d;
-/// `BTN_TOOL_TRIPLETAP`, `linux/input-event-codes.h`.
-pub(crate) const BTN_TOOL_TRIPLETAP: u16 = 0x14e;
 /// `REL_X`, `linux/input-event-codes.h`.
 pub(crate) const REL_X: u16 = 0x00;
 /// `REL_Y`, `linux/input-event-codes.h`.
@@ -1265,8 +1261,6 @@ mod tests {
             ("BTN_RIGHT", BTN_RIGHT),
             ("BTN_MIDDLE", BTN_MIDDLE),
             ("BTN_TOUCH", BTN_TOUCH),
-            ("BTN_TOOL_DOUBLETAP", BTN_TOOL_DOUBLETAP),
-            ("BTN_TOOL_TRIPLETAP", BTN_TOOL_TRIPLETAP),
             ("REL_X", REL_X),
             ("REL_Y", REL_Y),
             ("REL_WHEEL", REL_WHEEL),
