@@ -18,6 +18,10 @@ basis:
     said: "we might need to have directives or configuration options for where things are stored - each packager could set them"
     via: "Review of the draft of D4, 2026-12-23"
   - upstream: "fedora-selinux/selinux-policy, rawhide branch, policy/global_tunables, read 2026-12-23: the booleans use_nfs_home_dirs and use_samba_home_dirs, both off by default."
+  - operator: aaronsb
+    level: guided
+    said: "'where things are stored' is the root owned /etc/vtium.conf which is system imposing"
+    via: "Review of the draft of ADR-1527 D4, 2026-12-23"
 agent:
   name: Codex
   model: GPT-6
@@ -102,7 +106,7 @@ Do not use the distribution's interface for all home content. It also covers the
 
 A place that only some machines need gets an SELinux boolean, a switch that an administrator turns on with `setsebool`. The packager sets its default. Home directories on NFS and Samba follow the distribution's own booleans, `use_nfs_home_dirs` and `use_samba_home_dirs`. Removable media get a boolean of vtium's, `vtium_image_read_removable`, which is off by default.
 
-`vtium.conf` gets no option for these places. SELinux decides from the policy that is loaded, so an option there could promise access that vtium cannot give.
+`vtium.conf` names the folders that vtium itself reads images from, with `image-paths` (ADR-1101 D5). On a system with SELinux, both have to allow a file. `image-paths` can narrow what the policy allows and cannot widen it, so a folder of a type the policy leaves out needs its boolean as well.
 
 **Test each way of sending an image.** In an enforcing guest, send one image inline, from the home directory, from `/tmp`, as a temporary file and through shared memory. Check vtium's reply to each, and that the temporary file and the shared-memory object are gone. Check that the helper runs in its own domain. Check that the helper cannot read a file in `~/.ssh`, and that the broker cannot read one in the home directory. Check each boolean that the package defines, both off and on. Set enforcement before the console starts, because a running console can keep refusing files after enforcement changes.
 
