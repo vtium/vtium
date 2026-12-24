@@ -118,7 +118,8 @@ pub fn record_text(files: &[PathBuf]) -> String {
 
 /// Writes the record of `files` at `record`, making its folder with mode
 /// 0755 when it is missing. The record replaces the earlier one in one
-/// rename and keeps no backup, since only vtium-config writes it.
+/// rename and keeps no backup, since only this command and
+/// vtium-config write it.
 pub fn write_record(record: &Path, files: &[PathBuf]) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     if let Some(folder) = record.parent().filter(|f| !f.as_os_str().is_empty()) {
