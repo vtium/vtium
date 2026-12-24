@@ -13,6 +13,11 @@ basis:
   - evidence: A shared executable label blocked systemctl during recovery. The Fedora builder joined identical executables until the recipe limited duplicate detection to data files. Unloading the policy from a live console left processes with invalid labels.
   - evidence: "Enforcing guests with the published Alpha 18 packages, Fedora 44 and Tumbleweed 20261219, 2026-12-23: vtium shows images sent inline and refuses every image sent as a file, a temporary file or shared memory. A Fedora 44 guest that was permissive before the console started showed all of them."
   - upstream: "fedora-selinux/selinux-policy, rawhide branch, read 2026-12-23: userdom_read_user_home_content_files grants read on every type with the attribute user_home_type. ssh_home_t and gpg_secret_t have that attribute. The policy capability nnp_nosuid_transition is on."
+  - operator: aaronsb
+    level: guided
+    said: "we might need to have directives or configuration options for where things are stored - each packager could set them"
+    via: "Review of the draft of D4, 2026-12-23"
+  - upstream: "fedora-selinux/selinux-policy, rawhide branch, policy/global_tunables, read 2026-12-23: the booleans use_nfs_home_dirs and use_samba_home_dirs, both off by default."
 agent:
   name: Codex
   model: GPT-6
@@ -93,7 +98,13 @@ A program can send vtium an image as the name of a file, a temporary file or a s
 
 Do not use the distribution's interface for all home content. It also covers the types of `~/.ssh` and `~/.gnupg`. The helper still runs as the user, so ordinary file permissions apply as well.
 
-**Test each way of sending an image.** In an enforcing guest, send one image inline, from the home directory, from `/tmp`, as a temporary file and through shared memory. Check vtium's reply to each, and that the temporary file and the shared-memory object are gone. Check that the helper runs in its own domain. Check that the helper cannot read a file in `~/.ssh`, and that the broker cannot read one in the home directory. Set enforcement before the console starts, because a running console can keep refusing files after enforcement changes.
+**Each packager sets the places.** A packager already chooses where vtium's programs and data go, with `PREFIX` and the build's path settings. The recipe derives its file labels from the same settings, so a helper installed in another folder still gets its label. The list above is the default, and each packager adapts the type names to its distribution.
+
+A place that only some machines need gets an SELinux boolean, a switch that an administrator turns on with `setsebool`. The packager sets its default. Home directories on NFS and Samba follow the distribution's own booleans, `use_nfs_home_dirs` and `use_samba_home_dirs`. Removable media get a boolean of vtium's, `vtium_image_read_removable`, which is off by default.
+
+`vtium.conf` gets no option for these places. SELinux decides from the policy that is loaded, so an option there could promise access that vtium cannot give.
+
+**Test each way of sending an image.** In an enforcing guest, send one image inline, from the home directory, from `/tmp`, as a temporary file and through shared memory. Check vtium's reply to each, and that the temporary file and the shared-memory object are gone. Check that the helper runs in its own domain. Check that the helper cannot read a file in `~/.ssh`, and that the broker cannot read one in the home directory. Check each boolean that the package defines, both off and on. Set enforcement before the console starts, because a running console can keep refusing files after enforcement changes.
 
 The Tumbleweed package takes the same rules, built and tested against its own policy (ADR-1528 D1).
 
@@ -101,7 +112,7 @@ The Tumbleweed package takes the same rules, built and tested against its own po
 
 The Fedora recipe can follow changes to Fedora’s policy without a new console API. A successful build alone leaves login unverified. The packager needs a booted guest for each supported release.
 
-vtium keeps refusing an image whose file has any other type, such as one on a network share or under `~/.config`. A program gets the same reply as for a missing file, so the person has to look in the audit log for the reason. Allowing another type takes a change to the policy.
+vtium keeps refusing an image whose file has any other type, such as one under `~/.config`, or one on a USB drive while its boolean is off. A program gets the same reply as for a missing file, so the person has to look in the audit log for the reason. The package's documentation names the booleans. Allowing a type that no boolean covers takes a change to the policy.
 
 Labels protect only what the distribution labels. A secret kept in an ordinary home file has the type `user_home_t`, and the helper may read it. The helper's sandbox limits what it can do with such a file.
 
