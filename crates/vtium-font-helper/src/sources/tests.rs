@@ -1036,11 +1036,19 @@ fn a_font_on_a_network_filesystem_is_refused() {
         .map(|line| {
             let (head, tail) = line.split_once(" - ").unwrap();
             let rest = tail.split_once(' ').map_or("", |(_, rest)| rest);
-            let mut fields: Vec<&str> = head.split(' ').collect();
-            if fields[4] == "/" {
-                fields[4] = &point;
-            }
-            let head = fields.join(" ");
+            // the fifth field is the mount point
+            let head: Vec<&str> = head
+                .split(' ')
+                .enumerate()
+                .map(|(n, field)| {
+                    if (n, field) == (4, "/") {
+                        &point
+                    } else {
+                        field
+                    }
+                })
+                .collect();
+            let head = head.join(" ");
             format!("{head} - nfs4 {rest}\n")
         })
         .collect();
