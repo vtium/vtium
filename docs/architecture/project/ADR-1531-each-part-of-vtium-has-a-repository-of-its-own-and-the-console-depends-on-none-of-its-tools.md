@@ -25,6 +25,14 @@ basis:
     said: "I sort of like the idea of using my own terminal I built myself"
     via: in conversation with the steering session, 2026-12-24
   - operator: aaronsb
+    level: directed
+    said: "the default posture for vtium (on arch, at least, and should be similar intent for other distros) is that it pulls in all these parts of the ecosystem to build the complete thing"
+    via: in conversation with the steering session, 2026-12-24
+  - operator: aaronsb
+    level: directed
+    said: "[this] makes it so libvtium becomes our data contract and helps us get to an actual stable spec"
+    via: in conversation with the steering session, 2026-12-24
+  - operator: aaronsb
     level: guided
     said: 'we might be able to /greatly/ simplify the core vtium repo by moving vtium-config out of it'
     via: in conversation with the steering session, 2026-12-24
@@ -52,6 +60,7 @@ related: [ADR-1500, ADR-1510, ADR-1522]
 ## Summary
 
 - **Decided:** vtium's parts live in repositories by what they are for: the console, the fonts, the configuration tool, the small tools, the Qt terminal, the packages and the website. Dependencies point one way. The tools build against a released vtium, and the console needs none of them to build, start or be configured. `vtium-config` moves out after the first beta. libvtium stays in the console's repository until two programs outside it have proven its interface.
+- **What a person installs** stays the whole set by default, from packages of its parts.
 - **Trades away:** one change across the console and `vtium-config` becomes two, in two repositories. About a third of `vtium-config`'s branches during the alphas were such changes. `vtium-config` gets a change to the console only once a release or a pinned revision carries it.
 - **One-way?** No, but expensive. A repository can be merged back with its history. The packages, the links and the habits that follow a split take longer to move twice.
 - **Probes:**
@@ -85,15 +94,30 @@ New tools raise the same question. A small program that is useful in any termina
 - **The tools name a vtium release.** Each one pins a tag, or a full revision between releases, and commits its lockfile.
 - **What a file means is vtium's.** The format, its checks and their messages stay in vtium-settings, so a file written by hand and one written by `vtium-config` get the same answer.
 
-### D3: where a tool goes
+### D3: two contracts hold the parts together
+
+- **libvtium** is the contract for what a terminal shows. It says what bytes from a program mean, what a screen holds, and how a screen is drawn. A program that uses it draws what the console draws.
+- **The format of `vtium.conf` and of font sets** is the contract for what a person asks for. ADR-1510 says how it may change.
+
+Each contract is what a stable specification of vtium would describe. A part that needs something neither one offers asks for it there, and does not reach into the console.
+
+### D4: where a tool goes
 
 A tool goes to `vtium-tools` when it is useful in a terminal that is not vtium. The ANSI art viewer, the clipboard tool and the picture gallery pass. `vtium-config` does not: it installs files as root and only makes sense beside the console. A program that the console starts, such as the font helper, stays in vtium.
 
-### D4: documentation stays with what it describes
+### D5: the usual install is the whole of vtium
+
+The guides tell a person to install everything: the console, its fonts, `vtium-config` and the small tools. On Arch that is the package `vtium-full`, which depends on each part. The Debian and RPM packages of the console recommend the other parts, so their package managers install them unless a person says no.
+
+The console's own package still works alone. It never depends on a tool, and a small machine can leave the rest out.
+
+Today's console packages hold `vtium-config` themselves. When it moves to a package of its own, a person who has only the console's package would lose it in the upgrade. The packagers carry it across, and the release notes say so.
+
+### D6: documentation stays with what it describes
 
 Each repository holds the pages about its own part, and the website builds them into one site. A page that is generated from code, or that a check compares with code, stays beside that code.
 
-### D5: the order
+### D7: the order
 
 1. **The first beta,** with everything where it is. The tests that ADR-1510 asks for before the beta read the files of the release before. They are also what keeps a separate `vtium-config` honest.
 2. **Untangling inside vtium.** The shipped font sets move out of `vtium-config`'s folder. The console's tests, and the tools that draw specimens and pictures, stop using its code. After this step the split moves files and changes no behavior.
