@@ -319,3 +319,108 @@ fn the_color_schemes_known_without_a_record_are_still_shipped() {
         assert!(folder.join(name).is_file(), "{name}");
     }
 }
+
+impl Machine {
+    fn console(&self) -> (u8, String, String) {
+        self.command("vtium")
+    }
+
+    fn command(&self, program: &str) -> (u8, String, String) {
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let status = Upgrade {
+            program,
+            version: "9.9.9",
+            places: &self.places,
+            record: &self.record,
+        }
+        .run(&self.trust, &mut out, &mut err);
+        (
+            status,
+            String::from_utf8(out).unwrap(),
+            String::from_utf8(err).unwrap(),
+        )
+    }
+}
+
+#[test]
+fn console_upgrade_keeps_a_disabled_resource_and_the_first_backup_on_rerun() {
+    let m = Machine::new("console", &[]);
+    let new = m.places.palettes.join("dawn.palette");
+    let off = m.places.palettes.join("dusk.palette");
+    put(&new, "palette");
+    put(&off, "palette");
+    let before = format!("# local choices\n-{}\n", off.display());
+    put(&m.places.file, &before);
+    let (status, out, err) = m.console();
+    assert_eq!((status, err.as_str()), (0, ""));
+    assert_eq!(out.lines().count(), 2);
+    assert!(out.contains("vtium activated"), "{out}");
+    assert!(out.ends_with(&format!("activated\tcolor scheme\t{}\n", new.display())));
+    let after = m.batch();
+    assert_eq!(after, with_added(&before, &[new], "9.9.9"));
+    let record = std::fs::read(&m.record).unwrap();
+    assert_eq!(m.console(), (0, String::new(), String::new()));
+    assert_eq!(m.batch(), after);
+    assert_eq!(std::fs::read(m.backup()).unwrap(), before.as_bytes());
+    assert_eq!(std::fs::read(&m.record).unwrap(), record);
+}
+
+#[test]
+fn console_upgrade_without_a_batch_writes_nothing() {
+    let m = Machine::new("console-fresh", &[]);
+    put(&m.places.palettes.join("dawn.palette"), "palette");
+    assert_eq!(m.console(), (0, String::new(), String::new()));
+    assert!(!m.places.file.exists());
+    assert!(!m.backup().exists());
+    assert!(!m.record.exists());
+}
+
+#[test]
+fn console_upgrade_reports_failure_without_changing_a_full_batch() {
+    let m = Machine::new("console-full", &[]);
+    put(&m.places.palettes.join("dawn.palette"), "palette");
+    let before = "#".repeat(BATCH_MAX);
+    put(&m.places.file, &before);
+    let (status, out, err) = m.console();
+    assert_eq!((status, out.as_str()), (1, ""));
+    assert!(err.starts_with("vtium: "), "{err}");
+    assert!(err.contains("sudo vtium activate-shipped"), "{err}");
+    assert_eq!(m.batch(), before);
+    assert!(!m.backup().exists());
+    assert!(!m.record.exists());
+}
+
+// After an upgrade that ships a new shader, activate-shipped says how
+// many resources it activated, where the earlier file is kept, and
+// one line for each; a second run prints nothing; a batch file vtium
+// refuses is named and left alone.
+#[cfg(feature = "filters")]
+#[test]
+fn activate_shipped_says_what_it_activated_and_nothing_when_nothing_is_new() {
+    let m = Machine::new("config-shipped", &["glow"]);
+    let glow = m.shader("glow");
+    let places = &m.places;
+    put(&places.file, "# root's own\n");
+    let file = places.file.display().to_string();
+    let backup = format!("{file}.bak");
+    let (status, out, err) = m.command("vtium-config");
+    assert_eq!((err.as_str(), status), ("", 0));
+    assert_eq!(
+        out,
+        format!(
+            "{}\n{}\n",
+            words::shipped_added("vtium-config", 1, &file, &backup),
+            words::shipped_line("shader", &glow.display().to_string())
+        )
+    );
+    assert_eq!(m.command("vtium-config"), (0, String::new(), String::new()));
+    std::fs::set_permissions(&places.file, std::fs::Permissions::from_mode(0o666)).unwrap();
+    let (status, out, _) = m.command("vtium-config");
+    assert_eq!(status, 0);
+    assert!(out.starts_with(&file), "{out}");
+    assert!(
+        out.ends_with(&format!("{}\n", words::shipped_refused(""))),
+        "{out}"
+    );
+}

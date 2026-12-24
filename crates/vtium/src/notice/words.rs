@@ -473,8 +473,21 @@ pub mod usage {
     /// `vtium config`'s help as one text.
     const CONFIG_HELP: &str = crate::joined!(CONFIG_HELP_LINES);
 
+    /// What the console does for the package after an upgrade.
+    const ACTIVATE_LINES: &[&str] = &[
+        "Usage: vtium activate-shipped",
+        "",
+        "Run this command as root after a package upgrade. vtium adds new resources to /etc/vtium/batch.conf and leaves disabled resources off. Without that file, vtium already uses all the resources the package ships.",
+        "",
+        "vtium keeps the previous file as /etc/vtium/batch.conf.bak. vtium records what the package ships in /var/lib/vtium/shipped.conf. If nothing is new, the command prints nothing.",
+        "",
+    ];
+
+    /// Help for the upgrade command and its entry in vtium(8).
+    pub const ACTIVATE_HELP: &str = crate::joined!(ACTIVATE_LINES);
+
     /// Every subcommand, in the order `vtium --help` lists them.
-    pub const COMMANDS: [Command; 9] = [
+    pub const COMMANDS: [Command; 10] = [
         Command {
             word: "check-config",
             forms: &[Form {
@@ -482,6 +495,14 @@ pub mod usage {
                 does: "check the configuration and apply nothing",
             }],
             help: || crate::check::HELP,
+        },
+        Command {
+            word: "activate-shipped",
+            forms: &[Form {
+                synopsis: "activate-shipped",
+                does: "activate new resources after an upgrade as root",
+            }],
+            help: || ACTIVATE_HELP,
         },
         Command {
             word: crate::config_tool::WORD,
@@ -593,7 +614,7 @@ mod tests {
     fn the_usage_lines_list_each_subcommand_in_a_column() {
         assert_eq!(
             usage::lines(),
-            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]    check the configuration and apply nothing\n       vtium config [COMMAND] [ARG]...          run vtium-config, the font and settings tool\n       vtium blank --vt N                       turn off the displays of vtium on VT N now\n       vtium wake --vt N                        turn on the displays of vtium on VT N\n       vtium reload --vt N                      make vtium on VT N apply vtium.conf again\n       vtium status [--json]                    show what runs on each VT and what each vtium did\n       vtium display-group active NAME [--vt N] make NAME the active display group\n       vtium identify [--vt N]                  label each display with its name and its display group\n       vtium console enable N|--all             run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all            stop vtium on VT N, or on every VT\n       vtium console status                     show what runs on each VT\n       vtium console fallback N                 start a login prompt on VT N after vtium failed there\n"
+            "Usage: vtium [OPTION]... [--login -- COMMAND...]\n       vtium check-config [OPTION]... [FILE]    check the configuration and apply nothing\n       vtium activate-shipped                   activate new resources after an upgrade as root\n       vtium config [COMMAND] [ARG]...          run vtium-config, the font and settings tool\n       vtium blank --vt N                       turn off the displays of vtium on VT N now\n       vtium wake --vt N                        turn on the displays of vtium on VT N\n       vtium reload --vt N                      make vtium on VT N apply vtium.conf again\n       vtium status [--json]                    show what runs on each VT and what each vtium did\n       vtium display-group active NAME [--vt N] make NAME the active display group\n       vtium identify [--vt N]                  label each display with its name and its display group\n       vtium console enable N|--all             run vtium on VT N, or on every VT, from the next start\n       vtium console disable N|--all            stop vtium on VT N, or on every VT\n       vtium console status                     show what runs on each VT\n       vtium console fallback N                 start a login prompt on VT N after vtium failed there\n"
         );
         for command in &usage::COMMANDS {
             assert!(

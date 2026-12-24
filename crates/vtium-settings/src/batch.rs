@@ -53,6 +53,8 @@ use crate::error::{Problem, Untrusted};
 pub use crate::bounds::BATCH_MAX;
 
 mod lists;
+mod resource;
+pub use resource::{Kind, kind, named};
 pub mod words;
 
 /// The font helper's words for a font file the batch does not list, which
@@ -62,8 +64,8 @@ mod upgrade;
 mod vconsole;
 pub use lists::{Folder, List, ListFile, ListFinding, ListState};
 pub use upgrade::{
-    PALETTES_BEFORE_RECORD, RECORD, Upgraded, activate_shipped, known_without_record, record_text,
-    shipped, with_added, write_record,
+    PALETTES_BEFORE_RECORD, RECORD, Upgrade, Upgraded, activate_shipped, known_without_record,
+    record_text, shipped, with_added, write_record,
 };
 pub use vconsole::{Vconsole, vconsole};
 

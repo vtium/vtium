@@ -11,7 +11,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 
 use vtium_settings::Trust;
-use vtium_settings::batch::{Batch, Entry, FRESH_FONTS, Places};
+use vtium_settings::batch::{Batch, Entry, FRESH_FONTS, Places, words};
 use vtium_settings::cullet::{Check, Gate, Rule};
 use vtium_settings::mounts::{Mounts, Place, Unsteady};
 
@@ -91,11 +91,11 @@ fn kinds(root: &Path) -> Vec<Kind> {
         fresh,
     };
     vec![
-        file("font", &font, true),
-        file("color scheme", &scheme, true),
-        file("color map", &cube, false),
+        file(words::FONT, &font, true),
+        file(words::COLOR_SCHEME, &scheme, true),
+        file(words::COLOR_MAP, &cube, false),
         Kind {
-            name: "pointer theme",
+            name: words::POINTER_THEME,
             listed: theme,
             opened: picture,
             fresh: false,
