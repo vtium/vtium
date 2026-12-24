@@ -392,10 +392,10 @@ impl Mounts {
     /// it is neither a network filesystem, a FUSE filesystem, an
     /// automount point, a filesystem below one, nor a filesystem on a
     /// removable disk. The root filesystem stays mounted for the system's
-    /// life whatever disk holds it, as on a system that boots from a USB
-    /// stick. So the filesystem mounted on `/` is never refused as
-    /// removable, and neither is a filesystem whose disks all lie beneath
-    /// `/`, such as `/home` on another partition of the boot stick. When
+    /// life whatever its type and whatever disk or server holds it, as on
+    /// a system that boots from a USB stick or from NFS. So the filesystem
+    /// mounted on `/` always passes, and a filesystem whose disks all lie
+    /// beneath `/` is never refused as removable, such as `/home` on another partition of the boot stick. When
     /// vtium cannot find the disks beneath `/`, only `/` is exempt.
     ///
     /// When this table holds no line for the file's mount, vtium reads the
@@ -432,6 +432,11 @@ impl Mounts {
     /// Whether the filesystem of `mount`, a line of this table, stays
     /// mounted.
     fn verdict(&self, mount: &Mount, depth: usize) -> Result<(), Unsteady> {
+        // The system runs from the root filesystem, so it stays mounted
+        // whatever its type and whatever disk or server holds it.
+        if mount.point == Path::new("/") {
+            return Ok(());
+        }
         let point = || mount.point.clone();
         let fstype = mount.fstype.as_str();
         if NETWORK.contains(&fstype) || fstype.starts_with("nfs") {
@@ -454,10 +459,6 @@ impl Mounts {
                 point: point(),
                 automount: automount.point.clone(),
             });
-        }
-        // The root filesystem stays mounted whatever disk holds it.
-        if mount.point == Path::new("/") {
-            return Ok(());
         }
         let found = match self.block_dir(mount) {
             Err(found) => Err(found),
