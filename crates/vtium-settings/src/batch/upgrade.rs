@@ -4,7 +4,7 @@
 //! A machine whose batch file was written before an upgrade keeps the list
 //! of active resources as it stood then, so a shader or a color scheme the
 //! new package ships would stay inactive, and every preset that names it
-//! would draw nothing. After an upgrade, root runs `vtium-config
+//! would draw nothing. After an upgrade, root runs `vtium
 //! activate-shipped`, which calls [`activate_shipped`]. It adds to the
 //! batch file each file the package ships now and did not ship before,
 //! unless the batch file already lists it, turns it off with a `-` line,
@@ -28,14 +28,15 @@
 //! - ADR-1205 D4, "An upgrade activates what the package newly ships": the decision of 2026-12-02, the record of known files, the files 0.1.0-alpha.13 shipped, the backup and the command.
 //! - ADR-1201 D5: the one way a configuration file is replaced, keeping the old one as `NAME.bak`.
 
+use super::words;
 use std::collections::BTreeSet;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use super::{BATCH_MAX, Batch, Entry, FRESH_FONTS, Finding, Places, folder_files};
 use crate::Trust;
 
-/// The record of the files the package shipped when vtium-config last
+/// The record of the files the package shipped when vtium last
 /// read the batch file after an upgrade, or wrote it from the list of a
 /// fresh install: set at build time with `VTIUM_SHIPPED_RECORD`, as the
 /// batch file is with `VTIUM_BATCH`.
@@ -69,11 +70,9 @@ pub const PALETTES_BEFORE_RECORD: [&str; 14] = [
 
 /// The comment that opens the record.
 const RECORD_HEADER: &str = "\
-# The files the vtium package shipped when vtium-config last updated
-# /etc/vtium/batch.conf after an upgrade. vtium-config activate-shipped
-# adds to batch.conf only the files the package ships that this list does
-# not name, so a file root deactivated stays inactive. vtium-config
-# writes this file; do not edit it.
+# The files the vtium package shipped at the last update of batch.conf.
+# vtium activate-shipped adds only files absent from this list, so a file
+# root deactivated stays inactive. vtium writes this file. Do not edit it.
 "; // not on screen: the comment atop the record of shipped files
 
 /// The files the package ships at `places`: the fonts of
@@ -119,7 +118,8 @@ pub fn record_text(files: &[PathBuf]) -> String {
 
 /// Writes the record of `files` at `record`, making its folder with mode
 /// 0755 when it is missing. The record replaces the earlier one in one
-/// rename and keeps no backup, since only vtium-config writes it.
+/// rename and keeps no backup, since only this command and
+/// vtium-config write it.
 pub fn write_record(record: &Path, files: &[PathBuf]) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     if let Some(folder) = record.parent().filter(|f| !f.as_os_str().is_empty()) {
@@ -265,6 +265,95 @@ pub fn activate_shipped(
         added: new,
         backup: PathBuf::from(backup),
     })
+}
+
+/// The program running `activate-shipped` and the files installed by the package.
+/// Each program supplies its name for diagnostics and its version for
+/// the comment in batch.conf.
+pub struct Upgrade<'a> {
+    pub program: &'a str,
+    pub version: &'a str,
+    pub places: &'a Places,
+    pub record: &'a Path,
+}
+
+impl Upgrade<'_> {
+    /// Run the upgrade as root. Any argument is a usage error.
+    pub fn command(&self, argument: Option<&str>, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+        let program = self.program;
+        if let Some(arg) = argument {
+            let _ = writeln!(
+                err,
+                "{}",
+                words::shipped_error(program, &words::shipped_takes_none(arg))
+            );
+            let _ = writeln!(err, "{}", words::shipped_help(program));
+            return 2;
+        }
+        if !rustix::process::geteuid().is_root() {
+            let _ = writeln!(
+                err,
+                "{}",
+                words::shipped_error(program, &words::shipped_as_root(program))
+            );
+            return 1;
+        }
+        self.run(&Trust::ROOT, out, err)
+    }
+
+    // A refused batch uses the list of a fresh install, which already
+    // contains every shipped resource. Only a failed update exits 1.
+    fn run(&self, trust: &Trust, out: &mut dyn Write, err: &mut dyn Write) -> u8 {
+        let Self {
+            program,
+            places,
+            record,
+            ..
+        } = *self;
+        let file = places.file.display().to_string();
+        match activate_shipped(places, record, trust, self.version) {
+            Ok(Upgraded::NoBatchFile | Upgraded::Unchanged { .. }) => 0,
+            Ok(Upgraded::Refused(finding)) => {
+                let _ = writeln!(out, "{}", words::shipped_refused(&finding.to_string()));
+                0
+            }
+            Ok(Upgraded::Added { added, backup }) => {
+                let backup = backup.display().to_string();
+                let _ = writeln!(
+                    out,
+                    "{}",
+                    words::shipped_added(program, added.len(), &file, &backup)
+                );
+                for path in &added {
+                    let line = words::shipped_line(super::kind(path), &path.display().to_string());
+                    let _ = writeln!(out, "{line}");
+                }
+                0
+            }
+            Ok(Upgraded::TooLong { len, new }) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    words::shipped_error(
+                        program,
+                        &words::shipped_too_long(program, &file, new.len(), len, BATCH_MAX)
+                    )
+                );
+                1
+            }
+            Err(e) => {
+                let _ = writeln!(
+                    err,
+                    "{}",
+                    words::shipped_error(
+                        program,
+                        &words::shipped_not_written(&file, &e.to_string())
+                    )
+                );
+                1
+            }
+        }
+    }
 }
 
 #[cfg(test)]

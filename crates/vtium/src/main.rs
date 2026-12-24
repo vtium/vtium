@@ -150,6 +150,26 @@ fn main() -> ExitCode {
     } else {
         None
     };
+    if args.first().is_some_and(|word| word == "activate-shipped") {
+        use vtium_settings::batch::{Places, RECORD, Upgrade};
+
+        if matches!(args.as_slice(), [_, arg] if arg == "--help" || arg == "-h") {
+            print!("{}", vtium::notice::words::usage::ACTIVATE_HELP);
+            return ExitCode::SUCCESS;
+        }
+        let upgrade = Upgrade {
+            program: "vtium",
+            version: env!("CARGO_PKG_VERSION"),
+            places: &Places::system(),
+            record: Path::new(RECORD),
+        };
+        let arg = args.get(1).map(|arg| arg.to_string_lossy());
+        return ExitCode::from(upgrade.command(
+            arg.as_deref(),
+            &mut io::stdout(),
+            &mut io::stderr(),
+        ));
+    }
     if let Some(status) = vtium::config_tool::subcommand(&args)
         .or_else(|| vtium::blank::subcommand(&args))
         .or_else(|| vtium::control::subcommand(&args))

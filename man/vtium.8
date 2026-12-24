@@ -8,6 +8,8 @@ vtium \- a terminal for the Linux virtual console
 .br
 \fBvtium\fR \fBcheck\-config\fR [\fIOPTION\fR]... [\fIFILE\fR]
 .br
+\fBvtium\fR \fBactivate\-shipped\fR
+.br
 \fBvtium\fR \fBconfig\fR [\fICOMMAND\fR] [\fIARG\fR]...
 .br
 \fBvtium\fR \fBblank\fR \fB\-\-vt\fR \fIN\fR
@@ -72,6 +74,12 @@ check-config exits 0 when it finds no error or warning. check-config exits 6 whe
 check-config prints notes on standard output, and notes do not change the exit status. A note can be about a weak match, a rule that needs udev, a display group that no rule uses, or a device that the rules do not place. A note can also be about a display group whose VTs have no vtium enabled, or a font helper that vtium would refuse. Other notes are about a look whose font set has no glyph for letters of the system's language, or a font set whose CJK layer has no unifont layer after it. vtium draws such letters as hollow boxes. The notes end with what vtium would do with the file at start, and the policy of the file.
 .PP
 check-config only reads. check-config reads vtium.conf, the font set that font-name names, and the owner and mode of the font helper. check-config also reads the vtium and vtium-session accounts, the kernel's landlock version, the devices from /sys and /run/udev/data, and systemd's unit links under /etc/systemd. check-config starts the font helper to ask which letters of the language a look's font set has, and the font helper reads the installed fonts. check-config opens nothing under /dev and changes nothing.
+.SS "vtium activate\-shipped"
+\fBvtium\fR \fBactivate\-shipped\fR
+.PP
+Run this command as root after a package upgrade. vtium adds new resources to /etc/vtium/batch.conf and leaves disabled resources off. Without that file, vtium already uses all the resources the package ships.
+.PP
+vtium keeps the previous file as /etc/vtium/batch.conf.bak. vtium records what the package ships in /var/lib/vtium/shipped.conf. If nothing is new, the command prints nothing.
 .SS "vtium config"
 \fBvtium\fR \fBconfig\fR [\fICOMMAND\fR] [\fIARG\fR]...
 .PP

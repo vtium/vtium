@@ -2,6 +2,7 @@
 //! of active resources beside it: what each finding means and what to do,
 //! in check-config's report and vtium-config's Problems list, and the
 //! font helper's reason for a font file the batch does not list.
+//! The upgrade report and configuration tool share the resource names.
 //!
 //! References:
 //! - ADR-1205 D4, as amended on 2026-11-27: the batch, the lists, their
@@ -198,5 +199,105 @@ pub fn more_lines_of(
 ) -> String {
     format!(
         "{path}: vtium also ignores {count} more lines of this file. Only the first {errors_max} of those lines show here."
+    )
+}
+
+/// A font, as the batch's commands and the tabs name the kind.
+pub const FONT: &str = "font";
+
+/// A color map, as the batch's commands and the tabs name the kind.
+pub const COLOR_MAP: &str = "color map";
+
+/// A shader, as the batch's commands and the tabs name the kind.
+pub const SHADER: &str = "shader";
+
+/// A color scheme, as the batch's commands and the tabs name the kind.
+pub const COLOR_SCHEME: &str = "color scheme";
+
+/// A pointer theme, as the batch's commands and the tabs name the kind.
+pub const POINTER_THEME: &str = "pointer theme";
+
+/// Fonts, as a heading over several of them names the kind.
+pub const FONTS: &str = "fonts";
+
+/// Color maps, as a heading over several of them names the kind.
+pub const COLOR_MAPS: &str = "color maps";
+
+/// Shaders, as a heading over several of them names the kind.
+pub const SHADERS: &str = "shaders";
+
+/// Color schemes, as a heading over several of them names the kind.
+pub const COLOR_SCHEMES: &str = "color schemes";
+
+/// Pointer themes, as a heading over several of them names the kind.
+pub const POINTER_THEMES: &str = "pointer themes";
+
+/// A diagnostic from the program running the upgrade.
+pub fn shipped_error(program: &str, why: &str) -> String {
+    format!("{program}: {why}")
+}
+
+/// Where to find help after a usage error.
+pub fn shipped_help(program: &str) -> String {
+    format!("Try {program} --help.")
+}
+
+/// `activate-shipped` given an argument, which it does not take.
+pub fn shipped_takes_none(arg: &str) -> String {
+    format!("activate-shipped takes no argument, but got {arg}")
+}
+
+/// `activate-shipped` run by a user other than root.
+pub fn shipped_as_root(program: &str) -> String {
+    format!(
+        "activate-shipped changes root's list of active resources. Run the command as root: sudo {program} activate-shipped"
+    )
+}
+
+/// What `activate-shipped` prints after it added `n` resources the package
+/// newly ships to the batch file `file`, keeping the earlier file as
+/// `backup`, before one line for each resource.
+pub fn shipped_added(program: &str, n: usize, file: &str, backup: &str) -> String {
+    match n {
+        1 => format!(
+            "This vtium ships 1 new resource. {program} activated the resource in {file}. {program} keeps the earlier file as {backup}. To put back the earlier file, copy {backup} over {file}."
+        ),
+        _ => format!(
+            "This vtium ships {n} new resources. {program} activated the resources in {file}. {program} keeps the earlier file as {backup}. To put back the earlier file, copy {backup} over {file}."
+        ),
+    }
+}
+
+/// One line of `activate-shipped`'s list of what it activated: its kind,
+/// such as font or shader, and its path, separated by tabs.
+pub fn shipped_line(kind: &str, path: &str) -> String {
+    format!("activated\t{kind}\t{path}")
+}
+
+/// What `activate-shipped` prints when vtium refuses the batch file, after
+/// the refusal `why`, which names the file and the reason.
+pub fn shipped_refused(why: &str) -> String {
+    format!("{why} activate-shipped leaves the file unchanged.")
+}
+
+/// `activate-shipped`'s failure when the batch file `file` with the lines
+/// of the `n` new resources would be `len` bytes, longer than the `max`
+/// bytes vtium reads.
+pub fn shipped_too_long(program: &str, file: &str, n: usize, len: usize, max: usize) -> String {
+    match n {
+        1 => format!(
+            "activate-shipped left {file} unchanged. With the line for 1 new resource, {file} would be {len} bytes, longer than the {max} bytes that vtium reads. Remove lines that the file does not need, then run sudo {program} activate-shipped again."
+        ),
+        _ => format!(
+            "activate-shipped left {file} unchanged. With the lines for {n} new resources, {file} would be {len} bytes, longer than the {max} bytes that vtium reads. Remove lines that the file does not need, then run sudo {program} activate-shipped again."
+        ),
+    }
+}
+
+/// `activate-shipped`'s failure when writing the batch file `file`, or the
+/// record beside it, failed with the error `error`.
+pub fn shipped_not_written(file: &str, error: &str) -> String {
+    format!(
+        "activate-shipped could not write {file} or the record of the files that vtium ships: {error}. The batch file is the earlier one or the new one, never half of each."
     )
 }
