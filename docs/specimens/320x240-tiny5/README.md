@@ -6,7 +6,7 @@ minspec's display floor, a 320×240 SPI panel, in the example font set tiny5: 32
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 320×240, 24-bit color | small color LCD | 6×9 | 53×26 | `tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/small/tiny5.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png), [screen-19.png](screen-19.png), [screen-20.png](screen-20.png), [screen-21.png](screen-21.png), [screen-22.png](screen-22.png), [screen-23.png](screen-23.png), [screen-24.png](screen-24.png), [screen-25.png](screen-25.png) |
+| 320×240, 24-bit color | small color LCD | 6×9 | 53×26 | `tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/data/font-sets/small/tiny5.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png), [screen-17.png](screen-17.png), [screen-18.png](screen-18.png), [screen-19.png](screen-19.png), [screen-20.png](screen-20.png), [screen-21.png](screen-21.png), [screen-22.png](screen-22.png), [screen-23.png](screen-23.png), [screen-24.png](screen-24.png), [screen-25.png](screen-25.png) |
 
 ## Why this font
 
@@ -17,7 +17,7 @@ This profile shows the smallest font vtium ships a font set for: the example fon
 [vtium.conf](vtium.conf):
 
 ```ini
-# The font set tiny5: crates/vtium-config/frits/small/tiny5.vtfrit in
+# The font set tiny5: data/font-sets/small/tiny5.vtfrit in
 # /etc/vtium/fonts/small, with Tiny5 Mono's BDF file installed where its
 # source= line says. It draws at its own 6×9 cell.
 font-name=tiny5
