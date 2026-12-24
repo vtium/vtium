@@ -37,6 +37,10 @@ basis:
     said: "let's put a plan that gets us to a finish with all the changes to repos and seperation of work. this could be alpha 19"
     via: in conversation with the steering session, 2026-12-24
   - operator: aaronsb
+    level: directed
+    said: "nobody really uses vtium that I can tell. it's alpha and it's at their peril right now, so no worries about changing things - release notes would be fine."
+    via: in conversation with the steering session, 2026-12-24
+  - operator: aaronsb
     level: guided
     said: 'we might be able to /greatly/ simplify the core vtium repo by moving vtium-config out of it'
     via: in conversation with the steering session, 2026-12-24
@@ -115,7 +119,7 @@ The guides tell a person to install everything: the console, its fonts, `vtium-c
 
 The console's own package still works alone. It never depends on a tool, and a small machine can leave the rest out.
 
-Today's console packages hold `vtium-config` themselves. When it moves to a package of its own, a person who has only the console's package would lose it in the upgrade. The packagers carry it across, and the release notes say so.
+Today's console packages hold `vtium-config` themselves. When it moves to a package of its own, a person who has only the console's package loses it in the upgrade. The release notes say which package to install, and nothing else carries it across.
 
 ### D6: documentation stays with what it describes
 
@@ -125,14 +129,13 @@ Each repository holds the pages about its own part, and the website builds them 
 
 The split comes before the first beta. Until then a format, a package or a path may change for a practical reason, as ADR-1510 says, and nobody has been promised otherwise.
 
-1. **The tests that ADR-1510 asks for.** They read the files of the release before. From here on they also show whether a separate `vtium-config` and the console still agree.
-2. **Untangling inside vtium.** The shipped font sets move to a folder of their own. The console's tests, and the tools that draw specimens and pictures, stop using `vtium-config`. The interface toolkit loses the screens and keys that belong to `vtium-config` alone, and stays in vtium beside the engine for every tool to use. This step ends when vtium passes its gates with `vtium-config`'s crates deleted.
-3. **`vtium-config` moves,** with its history, its tests, its baselines and its open issues. The files do not change in the move.
-4. **The small tools move** to `vtium-tools`.
-5. **The packages follow,** and an upgrade from the release before keeps every program a person had.
-6. **libvtium is looked at again,** as ADR-1525 D3 says. `vtium-config` draws its previews with the engine and the renderer, so it is the second program to use them from outside, after `vtium-qt`.
+1. **Untangling inside vtium.** The shipped font sets move to a folder of their own. The console's tests, and the tools that draw specimens and pictures, stop using `vtium-config`. The interface toolkit loses the screens and keys that belong to `vtium-config` alone, and stays in vtium beside the engine for every tool to use. This step ends when vtium passes its gates with `vtium-config`'s crates deleted.
+2. **`vtium-config` moves,** with its history, its tests, its baselines and its open issues. The files do not change in the move.
+3. **The small tools move** to `vtium-tools`.
+4. **The packages follow,** and the release notes say what to install.
+5. **libvtium is looked at again,** as ADR-1525 D3 says. `vtium-config` draws its previews with the engine and the renderer, so it is the second program to use them from outside, after `vtium-qt`.
 
-The fonts move after 0.1.0.
+The fonts move after 0.1.0. The tests that ADR-1510 asks for before the first beta come after the split, because that is when someone may first rely on a format.
 
 ## Consequences
 
