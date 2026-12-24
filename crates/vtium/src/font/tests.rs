@@ -1126,10 +1126,10 @@ fn the_built_in_font_steps_from_its_8x8_strike_to_its_8x16() {
 }
 
 /// Each font file the shipped font set or layer `rel`, under
-/// vtium-config's `frits` folder, names by its path.
+/// `data/font-sets`, names by its path.
 fn shipped_paths(rel: &str) -> Vec<PathBuf> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vtium-config/frits")
+        .join("../../data/font-sets")
         .join(rel);
     std::fs::read_to_string(&path)
         .unwrap()

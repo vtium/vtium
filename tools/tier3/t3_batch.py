@@ -50,7 +50,7 @@ ADMIN_SHADERS = "/etc/vtium/shaders"
 # The source that holds the fresh-install list's font names, FRESH_FONTS.
 BATCH_RS = os.path.join(ROOT, "crates", "vtium-settings", "src", "batch.rs")
 # The frits and layers vtium ships, which a configuration names by name.
-SHIPPED_FRITS = os.path.join(ROOT, "crates", "vtium-config", "frits")
+SHIPPED_FRITS = os.path.join(ROOT, "data", "font-sets")
 # The sets whose fonts vtium draws when the configuration names no font,
 # from the built-in look default: in a console built with any feature,
 # cullet-mono and then terminus, and in the minspec console terminus alone,

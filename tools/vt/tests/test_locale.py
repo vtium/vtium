@@ -2,11 +2,11 @@
 """Tests the locale mode scripts in tools/vt/locale. Each script is sourced by
 a shell on a pseudo-terminal that answers as vtium does, and runs the real
 vtium-config, which adds the script's look to a draft of its own, checks the
-look's font set against the catalog in crates/vtium-config/frits, and uses
-the look on the console with OSC 50's trial form. The tests check what each
-script prints, that it sets LANG and the console's look and changes nothing
-else in the shell or on the terminal, and that it changes neither when the
-console does not keep the look.
+look's font set against the catalog in data/font-sets, and uses the look on
+the console with OSC 50's trial form. The tests check what each script
+prints, that it sets LANG and the console's look and changes nothing else in
+the shell or on the terminal, and that it changes neither when the console
+does not keep the look.
 
 The tests need a vtium-config build that reads VTIUM_CONFIG_SYSTEM_ROOT.
 VTIUM_CONFIG_BIN names it. Otherwise the tests take target/debug/vtium-config.
@@ -38,7 +38,7 @@ WAIT_BOUND = 60
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 LOCALE = os.path.join(ROOT, "tools", "vt", "locale")
-CATALOG = os.path.join(ROOT, "crates", "vtium-config", "frits")
+CATALOG = os.path.join(ROOT, "data", "font-sets")
 VTIUM_CONFIG = os.environ.get("VTIUM_CONFIG_BIN") or os.path.join(
     os.environ.get("CARGO_TARGET_DIR") or os.path.join(ROOT, "target"), "debug", "vtium-config")
 

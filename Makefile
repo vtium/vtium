@@ -462,14 +462,14 @@ SEAT_UNITS := $(if $(PAM_SESSION), --seat$(if $(SPLIT), --split))
 # The font sets (frits) make install and make install-tree stage into
 # /etc/vtium/fonts, each in its category's folder, and the layers they add
 # in /etc/vtium/fonts/layers (ADR-1204 D9, ADR-1500 D8). Each set is
-# NAME.vtfrit in a category folder of crates/vtium-config/frits, and each
-# layer NAME.vtlayer in its layers folder. The default is the vtium
+# NAME.vtfrit in a category folder of data/font-sets, and each layer
+# NAME.vtlayer in its layers folder. The default is the vtium
 # package's: the two sets for text, terminus and cullet-mono, then
 # jetbrains-mono and the small panels' two sets, and
 # FRIT_LAYERS names the layers those sets add. Every console package, the
 # minspec ones included, ships these lists. FRITS='' stages no set, and
 # FRIT_LAYERS='' no layer. A set names its fonts.
-FRIT_ROOT := crates/vtium-config/frits
+FRIT_ROOT := data/font-sets
 FRIT_CATEGORIES := console classic code nerd scripts small
 FRIT_DIRS := $(addprefix $(FRIT_ROOT)/,$(FRIT_CATEGORIES))
 CONSOLE_FRITS := terminus cullet-mono jetbrains-mono unifont-icons unscii-icons
