@@ -358,14 +358,14 @@ fn check_config_lists_each_planted_head_file_error_with_its_line_and_exits_1() {
     assert!(!err.contains("unknown option"), "{err}");
 }
 
-// vtium-config counts the problems of a draft from `vtium check-config`'s
-// standard error, where each error is followed by the line that says what
-// it drops: run on vtium's own report, it counts each error once and none
-// of those lines, whatever words the drops lines use
+// Each error on standard error is followed by one line that says what the
+// error drops, and that line ends with one of vtium-settings' sentences
+// for it, `Drops::ALL`. A tool that counts the errors, as vtium-config
+// does, tells the two kinds of line apart by those sentences.
 #[test]
-fn vtium_config_counts_each_error_of_check_config_once() {
+fn each_error_is_followed_by_one_of_vtium_settings_drops_sentences() {
     let (d, _) = head_file(
-        "counted",
+        "drops-sentences",
         "version = 1\n\
          [display-group desk]\n\
          frob = 1\n\
@@ -375,29 +375,18 @@ fn vtium_config_counts_each_error_of_check_config_once() {
     );
     let out = check(&d, &["--no-devices"]);
     assert_eq!(out.status.code(), Some(1));
-    let problems: Vec<String> = String::from_utf8_lossy(&out.stderr)
+    let err = String::from_utf8_lossy(&out.stderr);
+    let drops: Vec<bool> = err
         .lines()
-        .map(str::to_owned)
-        .collect();
-    let drops = problems
-        .iter()
-        .filter(|l| {
+        .map(|l| {
             vtium_settings::Drops::ALL
                 .iter()
                 .any(|d| l.ends_with(&d.to_string()))
         })
-        .count();
-    // the two errors, each followed by what it drops
-    assert_eq!(drops, 2, "{problems:#?}");
-    let checked = vtium_config_core::drafts::Checked {
-        verdict: vtium_config_core::drafts::Verdict::Failed,
-        problems: problems.clone(),
-        notes: Vec::new(),
-    };
-    // the two errors, `frob` and the rule to `desc`, and none of what they
-    // drop
-    assert_eq!(checked.count(), 2, "{problems:#?}");
-    assert_eq!(problems.len(), 4, "{problems:#?}");
+        .collect();
+    // the two errors, `frob` and the rule to `desc`, each followed by what
+    // it drops
+    assert_eq!(drops, [false, true, false, true], "{err}");
 }
 
 // ADR-1401 D7: a policy line vtium cannot read makes the file closed and

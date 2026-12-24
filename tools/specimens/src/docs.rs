@@ -141,11 +141,11 @@ fn font_cell(p: &Profile) -> String {
             font.name()
         ),
         Glyphs::Desktop { .. } => {
-            "`jetbrains-mono`, the font set [`code/jetbrains-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/code/jetbrains-mono.vtfrit)"
+            "`jetbrains-mono`, the font set [`code/jetbrains-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/data/font-sets/code/jetbrains-mono.vtfrit)"
                 .to_owned()
         }
         Glyphs::Tiny5 { .. } => {
-            "`tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/small/tiny5.vtfrit)"
+            "`tiny5`, the font set [`small/tiny5.vtfrit`](https://github.com/vtium/vtium/blob/main/data/font-sets/small/tiny5.vtfrit)"
                 .to_owned()
         }
     }

@@ -1,8 +1,8 @@
 # Claims of scenario-jetbrains-mono.svg, a font set whose fonts are not active and its fix, in docs/change-the-configuration.md.
 element	file	symbol
-jetbrains-mono names JetBrains Mono by its family	crates/vtium-config/frits/code/jetbrains-mono.vtfrit	source=font:JetBrains Mono
-jetbrains-mono's layers name Symbols Nerd Font Mono and Noto Color Emoji	crates/vtium-config/frits/code/jetbrains-mono.vtfrit	layer=noto-emoji
-the emoji layer names Noto Color Emoji	crates/vtium-config/frits/layers/noto-emoji.vtlayer	source=font:Noto Color Emoji
+jetbrains-mono names JetBrains Mono by its family	data/font-sets/code/jetbrains-mono.vtfrit	source=font:JetBrains Mono
+jetbrains-mono's layers name Symbols Nerd Font Mono and Noto Color Emoji	data/font-sets/code/jetbrains-mono.vtfrit	layer=noto-emoji
+the emoji layer names Noto Color Emoji	data/font-sets/layers/noto-emoji.vtlayer	source=font:Noto Color Emoji
 the card's Fonts by role marks each font active, not active or missing	crates/vtium-config-tab-looks/src/missing.rs	RoleRow
 the marks: ● active, ○ not active, ✗ missing	crates/vtium-config-core/src/fontuse/states.rs	mark
 [Alt+P] lists the problems	docs/architecture/platform/ADR-1403-keys.tsv	alt-p.view

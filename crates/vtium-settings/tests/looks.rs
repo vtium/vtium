@@ -20,7 +20,7 @@ use vtium_settings::looks::{
 /// of.
 fn catalog(path: &str) -> String {
     let root = env!("CARGO_MANIFEST_DIR");
-    std::fs::read_to_string(Path::new(root).join("../vtium-config/frits").join(path))
+    std::fs::read_to_string(Path::new(root).join("../../data/font-sets").join(path))
         .unwrap_or_else(|e| panic!("read the catalog's {path}: {e}"))
 }
 

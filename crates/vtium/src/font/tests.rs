@@ -1126,10 +1126,10 @@ fn the_built_in_font_steps_from_its_8x8_strike_to_its_8x16() {
 }
 
 /// Each font file the shipped font set or layer `rel`, under
-/// vtium-config's `frits` folder, names by its path.
+/// `data/font-sets`, names by its path.
 fn shipped_paths(rel: &str) -> Vec<PathBuf> {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vtium-config/frits")
+        .join("../../data/font-sets")
         .join(rel);
     std::fs::read_to_string(&path)
         .unwrap()
@@ -2108,34 +2108,6 @@ fn a_font_paths_source_follows_the_files_extension() {
         ("/f/gz", "file"),
     ] {
         assert_eq!(path_source(path), format!("{source}:{path}"), "{path}");
-    }
-}
-
-// vtium-config's Fonts tab sends OSC 50 the path of a font file that
-// it lists, and draws its own preview of that file from a font set
-// whose source it builds by the same rule. For each extension of a file
-// the tab lists, the console builds the source that the preview builds,
-// so the console draws the font the tab showed.
-//
-// References:
-// - ADR-1200 D5, "Trying one font from vtium-config's Fonts tab".
-#[test]
-fn a_font_paths_source_is_the_one_the_fonts_tab_previews() {
-    use vtium_config_core::discover::source_of;
-    use vtium_config_core::discover::{COMPRESSED, COMPRESSIBLE_SUFFIXES, FONT_SUFFIXES};
-    let mut names: Vec<String> = FONT_SUFFIXES.iter().map(|s| format!("a.{s}")).collect();
-    for s in COMPRESSIBLE_SUFFIXES {
-        names.extend(COMPRESSED.iter().map(|c| format!("a.{s}.{c}")));
-    }
-    for name in names {
-        for name in [name.clone(), name.to_ascii_uppercase()] {
-            let path = format!("/usr/share/fonts/{name}");
-            assert_eq!(
-                Some(path_source(&path)),
-                source_of(Path::new(&path)),
-                "{path}"
-            );
-        }
     }
 }
 

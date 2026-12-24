@@ -29,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(HERE, "list")
 TABLE = os.path.join(HERE, "packages.tsv")
-CATALOG = os.path.join(ROOT, "crates", "vtium-config", "frits")
+CATALOG = os.path.join(ROOT, "data", "font-sets")
 BOUNDS = os.path.join(ROOT, "crates", "vtium-settings", "src", "bounds.rs")
 LIST = "share/vtium/batch.d/vtium-fonts.conf"
 # The folder of the fonts every vtium build installs, which the list of a

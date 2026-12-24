@@ -6,7 +6,7 @@ A full HD monitor: 1920×1080, 24-bit color, drawn in `jetbrains-mono` at 11×24
 
 | Display | Class | Cell | Grid | Font | Screens |
 |---|---|---|---|---|---|
-| 1920×1080, 24-bit color | order unknown | 11×24 | 174×45 | `jetbrains-mono`, the font set [`code/jetbrains-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/crates/vtium-config/frits/code/jetbrains-mono.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png) |
+| 1920×1080, 24-bit color | order unknown | 11×24 | 174×45 | `jetbrains-mono`, the font set [`code/jetbrains-mono.vtfrit`](https://github.com/vtium/vtium/blob/main/data/font-sets/code/jetbrains-mono.vtfrit) | [screen-1.png](screen-1.png), [screen-2.png](screen-2.png), [screen-3.png](screen-3.png), [screen-4.png](screen-4.png), [screen-5.png](screen-5.png), [screen-6.png](screen-6.png), [screen-7.png](screen-7.png), [screen-8.png](screen-8.png), [screen-9.png](screen-9.png), [screen-10.png](screen-10.png), [screen-11.png](screen-11.png), [screen-12.png](screen-12.png), [screen-13.png](screen-13.png), [screen-14.png](screen-14.png), [screen-15.png](screen-15.png), [screen-16.png](screen-16.png) |
 
 ## Why this font
 
@@ -17,7 +17,7 @@ vtium draws an outline font only when you name a font set that lists one. This p
 [vtium.conf](vtium.conf):
 
 ```ini
-# The font set jetbrains-mono: crates/vtium-config/frits/code/jetbrains-mono.vtfrit
+# The font set jetbrains-mono: data/font-sets/code/jetbrains-mono.vtfrit
 # in /etc/vtium/fonts/code, its glyphs generated while vtium runs.
 font-name=jetbrains-mono
 font-size=0

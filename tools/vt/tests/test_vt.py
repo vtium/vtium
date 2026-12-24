@@ -1568,7 +1568,7 @@ class RunVt(Case):
         shutil.copytree(os.path.join(dest, "etc", "vtium", "fonts"), fonts)
         write(os.path.join(fonts, "admin.vtfrit"), "source=kbd:lat2-16\n", 0o644)
         installed = sorted(os.path.relpath(os.path.join(d, n), fonts) for d, _, ns in os.walk(fonts) for n in ns)
-        catalog = os.path.join(ROOT, "crates", "vtium-config", "frits")
+        catalog = os.path.join(ROOT, "data", "font-sets")
         self.assertEqual(installed, sorted(["admin.vtfrit"] + [os.path.relpath(os.path.join(d, n), catalog)
                                                                for d, _, ns in os.walk(catalog) for n in ns]))
         for want in ("console/cullet-mono.vtfrit", "console/terminus.vtfrit", "layers/unifont.vtlayer"):
@@ -4664,16 +4664,16 @@ class Package(Case):
 
     # Where each staged file that vtium's tree holds as it is comes from.
     SOURCES = {
-        "etc/vtium/fonts/console/terminus.vtfrit": "crates/vtium-config/frits/console/terminus.vtfrit",
-        "etc/vtium/fonts/console/cullet-mono.vtfrit": "crates/vtium-config/frits/console/cullet-mono.vtfrit",
-        "etc/vtium/fonts/code/jetbrains-mono.vtfrit": "crates/vtium-config/frits/code/jetbrains-mono.vtfrit",
-        "etc/vtium/fonts/small/unifont-icons.vtfrit": "crates/vtium-config/frits/small/unifont-icons.vtfrit",
-        "etc/vtium/fonts/small/unscii-icons.vtfrit": "crates/vtium-config/frits/small/unscii-icons.vtfrit",
-        "etc/vtium/fonts/layers/nerd-symbols.vtlayer": "crates/vtium-config/frits/layers/nerd-symbols.vtlayer",
-        "etc/vtium/fonts/layers/nerd-symbols-small.vtlayer": "crates/vtium-config/frits/layers/nerd-symbols-small.vtlayer",
-        "etc/vtium/fonts/layers/noto-emoji.vtlayer": "crates/vtium-config/frits/layers/noto-emoji.vtlayer",
-        "etc/vtium/fonts/layers/noto-emoji-small.vtlayer": "crates/vtium-config/frits/layers/noto-emoji-small.vtlayer",
-        "etc/vtium/fonts/layers/unifont.vtlayer": "crates/vtium-config/frits/layers/unifont.vtlayer",
+        "etc/vtium/fonts/console/terminus.vtfrit": "data/font-sets/console/terminus.vtfrit",
+        "etc/vtium/fonts/console/cullet-mono.vtfrit": "data/font-sets/console/cullet-mono.vtfrit",
+        "etc/vtium/fonts/code/jetbrains-mono.vtfrit": "data/font-sets/code/jetbrains-mono.vtfrit",
+        "etc/vtium/fonts/small/unifont-icons.vtfrit": "data/font-sets/small/unifont-icons.vtfrit",
+        "etc/vtium/fonts/small/unscii-icons.vtfrit": "data/font-sets/small/unscii-icons.vtfrit",
+        "etc/vtium/fonts/layers/nerd-symbols.vtlayer": "data/font-sets/layers/nerd-symbols.vtlayer",
+        "etc/vtium/fonts/layers/nerd-symbols-small.vtlayer": "data/font-sets/layers/nerd-symbols-small.vtlayer",
+        "etc/vtium/fonts/layers/noto-emoji.vtlayer": "data/font-sets/layers/noto-emoji.vtlayer",
+        "etc/vtium/fonts/layers/noto-emoji-small.vtlayer": "data/font-sets/layers/noto-emoji-small.vtlayer",
+        "etc/vtium/fonts/layers/unifont.vtlayer": "data/font-sets/layers/unifont.vtlayer",
         "usr/bin/vtium-gallery": "tools/gallery/gallery",
         "usr/share/licenses/vtium/COPYING": "COPYING",
         "usr/share/licenses/vtium/LICENSE": "LICENSE",
@@ -5192,7 +5192,7 @@ class Package(Case):
     def test_install_fonts_stages_the_catalog_but_what_a_console_package_ships(self):
         p = self.make("install-fonts", f"DESTDIR={self.dest}", "PREFIX=/usr")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        catalog = os.path.join(ROOT, "crates/vtium-config/frits")
+        catalog = os.path.join(ROOT, "data/font-sets")
         console = {f[len("etc/vtium/fonts/"):] for f in self.STAGED if f.startswith("etc/vtium/fonts/")}
         self.assertEqual(len(console), 10)
         files = sorted(os.path.join(d, f) for d in os.listdir(catalog) for f in os.listdir(os.path.join(catalog, d))
@@ -5746,7 +5746,7 @@ class Guide(Case):
         # use name only font files every vtium build installs, so the font
         # is on the VT tour machine.
         frits = os.path.join(VT, "sections", "frits")
-        catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "crates", "vtium-config", "frits"))
+        catalog = {f[:-len(".vtfrit")] for _, _, fs in os.walk(os.path.join(ROOT, "data", "font-sets"))
                    for f in fs if f.endswith(".vtfrit")}
         named = []
         for guide in GUIDES:

@@ -4449,7 +4449,7 @@ class DevicesTest(unittest.TestCase):
                                cwd=t3_common.ROOT, capture_output=True, text=True, check=True)
             return r.stdout.splitlines()
         lines = make_n()
-        frits = "crates/vtium-config/frits"
+        frits = "data/font-sets"
         self.assertIn(f"install -Dm644 -t /D/etc/vtium/fonts/console {frits}/console/terminus.vtfrit "
                       f"{frits}/console/cullet-mono.vtfrit && "
                       f"install -Dm644 -t /D/etc/vtium/fonts/code {frits}/code/jetbrains-mono.vtfrit && "

@@ -17,7 +17,7 @@ font-size takes effect in place on a reload	crates/vtium-settings/src/keys.rs	ke
 font-name names the look's font set	crates/vtium-settings/src/keys.rs	key font-name
 font-size is the size in points	crates/vtium-settings/src/keys.rs	key font-size
 the look's card writes font-name = and font-size = under [look NAME]	crates/vtium-config-core/src/ops.rs	section_keys
-cullet-mono draws Cullet Mono from /usr/share/vtium/fonts	crates/vtium-config/frits/console/cullet-mono.vtfrit	source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf
+cullet-mono draws Cullet Mono from /usr/share/vtium/fonts	data/font-sets/console/cullet-mono.vtfrit	source=outline:/usr/share/vtium/fonts/CulletMono-Regular.ttf
 the list of a fresh install activates Cullet Mono's files	crates/vtium-settings/src/batch.rs	FRESH_FONTS
 vtium-config look set NAME --frit F --size PT	crates/vtium-config-core/src/flowcli/mod.rs	look
 vtium check-config reads vtium.conf as vtium does at start, and exits 0, 6 or 1	crates/vtium/src/check/words.rs	HELP

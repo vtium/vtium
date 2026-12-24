@@ -15,7 +15,7 @@ use vtium_font_helper::frit::{Frit, Origin};
 /// these sets and whose `layers/` folder holds the layers they add; `make
 /// install-fonts` stages them for the vtium-fonts package (ADR-1204 D9).
 fn catalog() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/vtium-config/frits")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/font-sets")
 }
 
 /// The layers every catalog set adds after its script: icons, emoji and
