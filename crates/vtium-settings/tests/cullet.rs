@@ -287,8 +287,8 @@ fn the_file_read_is_the_file_checked_whatever_the_path_names_later() {
 
 // The mount check runs on the descriptor that was opened: a mount table
 // that says the opened file's own mount is NFS refuses it. The table puts
-// that mount at `/srv`, since the filesystem on `/` passes whatever its
-// type, and the test's folder may lie on it.
+// that mount on the test's own folder, since the filesystem on `/` passes
+// whatever its type and may hold the folder.
 #[test]
 fn the_mount_check_reads_the_opened_files_own_mount() {
     let dir = fixture("mount-of-file");
@@ -299,12 +299,13 @@ fn the_mount_check_reads_the_opened_files_own_mount() {
     let place = Place::of(&handle, &file).expect("where it sits");
     let mount = real.find(&place).expect("its mount").clone();
     let table = fs::read_to_string("/proc/self/mountinfo").expect("the mount table");
+    let point = dir.to_str().expect("a UTF-8 path").replace(' ', "\\040");
     let nfs: String = table
         .lines()
         .map(|l| {
             if l.split(' ').next() == Some(&mount.id.to_string()) {
                 let mut fields: Vec<&str> = l.split(' ').take(6).collect();
-                fields[4] = "/srv";
+                fields[4] = &point;
                 format!("{} - nfs4 server:/export rw\n", fields.join(" "))
             } else {
                 format!("{l}\n")

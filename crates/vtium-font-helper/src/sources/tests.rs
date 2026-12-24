@@ -1028,14 +1028,19 @@ fn a_font_on_a_network_filesystem_is_refused() {
     let me = rustix::process::geteuid().as_raw();
     // the system's mount table, each filesystem's type made nfs4, so
     // the line that holds the tree's folder says nfs4. The filesystem on
-    // `/` passes whatever its type, so the table mounts it elsewhere.
+    // `/` passes whatever its type, so the table mounts it on the tree.
+    let point = t.0.to_str().unwrap().replace(' ', "\\040");
     let table: String = fs::read_to_string("/proc/self/mountinfo")
         .unwrap()
         .lines()
         .map(|line| {
             let (head, tail) = line.split_once(" - ").unwrap();
             let rest = tail.split_once(' ').map_or("", |(_, rest)| rest);
-            let head = head.replacen(" / / ", " / /srv ", 1);
+            let mut fields: Vec<&str> = head.split(' ').collect();
+            if fields[4] == "/" {
+                fields[4] = &point;
+            }
+            let head = fields.join(" ");
             format!("{head} - nfs4 {rest}\n")
         })
         .collect();
