@@ -35,6 +35,9 @@ considered:
   - operator: aaronsb
     said: "I accept adr 1527."
     via: Alpha 18 review of Fedora and Tumbleweed SELinux policy, 2026-12-21
+  - operator: aaronsb
+    said: "ok, let's accept this and move forward [D4, a separate SELinux domain for the image helper]"
+    via: Review of the draft of D4, 2026-12-23
 status: accepted
 date: 2026-12-20
 deciders:
