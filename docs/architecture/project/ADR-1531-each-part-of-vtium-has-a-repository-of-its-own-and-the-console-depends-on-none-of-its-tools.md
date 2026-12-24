@@ -67,7 +67,7 @@ related: [ADR-1500, ADR-1510, ADR-1522]
 
 ## Summary
 
-- **Decided:** vtium's parts live in repositories by what they are for: the console, the fonts, the configuration tool, the small tools, the Qt terminal, the packages and the website. Dependencies point one way. The tools build against a released vtium, and the console needs none of them to build, start or be configured. `vtium-config` moves out before the first beta. libvtium stays in the console's repository until two programs outside it have proven its interface.
+- **Decided:** vtium's parts live in repositories by what they are for: the console, the fonts, the configuration tool, the small tools, the Qt terminal, the packages and the website. Dependencies point one way. The tools build against a released vtium, and the console needs none of them to build, start or be configured. `vtium-config` moves out before the first beta. libvtium starts as an interface in a repository of its own, and its code follows when two programs outside the console have proven that interface.
 - **What a person installs** stays the whole set by default, from packages of its parts.
 - **Trades away:** one change across the console and `vtium-config` becomes two, in two repositories. About a third of `vtium-config`'s branches during the alphas were such changes. `vtium-config` gets a change to the console only once a release or a pinned revision carries it.
 - **One-way?** No, but expensive. A repository can be merged back with its history. The packages, the links and the habits that follow a split take longer to move twice.
@@ -82,13 +82,16 @@ related: [ADR-1500, ADR-1510, ADR-1522]
 
 New tools raise the same question. A small program that is useful in any terminal has no reason to wait for a console's release. ADR-1525 keeps the libraries in one workspace, and says to look again when their interface has two proven consumers.
 
+One more tie does not show in the code. The packages ask `vtium-config` to add a new release's effects to a person's list of active ones during an upgrade, and skip that step where the tool is missing.
+
 ## Decision
 
 ### D1: the repositories
 
 | Repository | What it holds |
 |---|---|
-| `vtium` | The console and the commands that are part of it, such as `check-config`, `status` and `identify`. Also the font and image helpers, the terminfo entry, the format of `vtium.conf` and of font sets, and libvtium. |
+| `vtium` | The console and the commands that are part of it, such as `check-config`, `status` and `identify`. Also the font and image helpers, the terminfo entry, and the format of `vtium.conf` and of font sets. The code of the engine and the renderer lives here too, until D7's last step. |
+| `libvtium` | One crate that offers the names other programs use of the engine and the renderer, the tests of what they promise, and examples. It names a release of vtium for the code behind them, so the code can move here later without a change to any program that uses it. |
 | `vtium-config` | The configuration tool and its demonstration. |
 | `vtium-tools` | The small tools that a person runs as `vt`, which work in any terminal. |
 | `vtium-fonts` | Cullet Mono and the project's font releases. |
@@ -104,7 +107,7 @@ New tools raise the same question. A small program that is useful in any termina
 
 ### D3: two contracts hold the parts together
 
-- **libvtium** is the contract for what a terminal shows. It says what bytes from a program mean, what a screen holds, and how a screen is drawn. A program that uses it draws what the console draws.
+- **libvtium** is the contract for what a terminal shows, and a program outside the console takes the engine from nowhere else. It says what bytes from a program mean, what a screen holds, and how a screen is drawn. A program that uses it draws what the console draws.
 - **The format of `vtium.conf` and of font sets** is the contract for what a person asks for. ADR-1510 says how it may change.
 
 Each contract is what a stable specification of vtium would describe. A part that needs something neither one offers asks for it there, and does not reach into the console.
@@ -129,13 +132,13 @@ Each repository holds the pages about its own part, and the website builds them 
 
 The split comes before the first beta. Until then a format, a package or a path may change for a practical reason, as ADR-1510 says, and nobody has been promised otherwise.
 
-1. **Untangling inside vtium.** The shipped font sets move to a folder of their own. The console's tests, and the tools that draw specimens and pictures, stop using `vtium-config`. The interface toolkit loses the screens and keys that belong to `vtium-config` alone, and stays in vtium beside the engine for every tool to use. This step ends when vtium passes its gates with `vtium-config`'s crates deleted.
+1. **Untangling inside vtium.** The shipped font sets move to a folder of their own. The console's tests, and the tools that draw specimens and pictures, stop using `vtium-config`, and the console itself does what its packages ask of `vtium-config` during an upgrade. The interface toolkit loses the screens and keys that belong to `vtium-config` alone, and stays in vtium beside the engine for every tool to use. This step ends when vtium passes its gates with `vtium-config`'s crates deleted.
 2. **`vtium-config` moves,** with its history, its tests, its baselines and its open issues. The files do not change in the move.
 3. **The small tools move** to `vtium-tools`.
 4. **The packages follow,** and the release notes say what to install.
 5. **libvtium is looked at again,** as ADR-1525 D3 says. `vtium-config` draws its previews with the engine and the renderer, so it is the second program to use them from outside, after `vtium-qt`.
 
-The fonts move after 0.1.0. The tests that ADR-1510 asks for before the first beta come after the split, because that is when someone may first rely on a format.
+`vtium-fonts` has Cullet Mono's builder already. vtium takes the built faces from its first release, and drops its own copy of the builder then. The tests that ADR-1510 asks for before the first beta come after the split, because that is when someone may first rely on a format.
 
 ## Consequences
 
@@ -156,5 +159,5 @@ The fonts move after 0.1.0. The tests that ADR-1510 asks for before the first be
 - **Split after the first beta.** The beta would have come sooner. Its first users would then have met the largest change to the packages, at a time when vtium has asked them to rely on it.
 - **Leave `vtium-config` in vtium.** One change stays one change. The console's repository would go on carrying a program that the console does not need, and nothing would stop the two from growing together.
 - **Put `vtium-config` in `vtium-tools`.** Its size and its outside dependencies would outweigh every other tool there, and a tool that writes system files needs its own care.
-- **Move libvtium first.** The console changes the engine often, and only one program outside vtium uses it. Its interface would be fixed before anyone knew what it should be.
+- **Move libvtium's code first.** The console changes the engine often, and only one program outside vtium uses it. Its interface would be fixed before anyone knew what it should be.
 - **One repository for all documentation.** The checks that compare a page with the code would have to reach across repositories, and a page would change after the code it describes.
