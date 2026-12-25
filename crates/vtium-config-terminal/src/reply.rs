@@ -4,7 +4,7 @@
 //! The parts here read one reply each: a string reply, DCS, OSC or APC,
 //! once its end has come ([`string_end`], [`string_reply`],
 //! [`capabilities`]), DA1's parameters ([`attributes`]) and XTWINOPS 14's
-//! text area ([`text_area`]). The TUI's decoders in vtium-config-widgets,
+//! text area ([`text_area`]). The TUI's decoders in vtium-widgets,
 //! which also tell keys from replies, call them. [`Reader`] reads replies
 //! alone, for a probe or a batch of queries that drops whatever keys come
 //! with them.

@@ -1,0 +1,21 @@
+[package]
+name = "vtium-widgets"
+description = "Terminal drawing, input, menus, lists and search for tools that use ratatui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ratatui-core = { version = "=0.1.2", default-features = false, features = ["std"] }
+# Cell widths and the script position of a character.
+vtium-term.workspace = true
+# The same filter of controls and format characters that `vtium status` uses.
+vtium-settings.workspace = true
+# The terminal's replies and the environment's rules for color.
+vtium-config-terminal = { path = "../vtium-config-terminal" }

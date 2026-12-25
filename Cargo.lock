@@ -1930,11 +1930,8 @@ name = "vtium-config-widgets"
 version = "0.1.0-alpha.18"
 dependencies = [
  "ratatui-core",
- "vtium-config-terminal",
- "vtium-font",
- "vtium-settings",
- "vtium-term",
  "vtium-unapproved",
+ "vtium-widgets",
 ]
 
 [[package]]
@@ -2286,6 +2283,16 @@ dependencies = [
  "vtium-font-helper",
  "vtium-settings",
  "vtium-unapproved",
+]
+
+[[package]]
+name = "vtium-widgets"
+version = "0.1.0-alpha.18"
+dependencies = [
+ "ratatui-core",
+ "vtium-config-terminal",
+ "vtium-settings",
+ "vtium-term",
 ]
 
 [[package]]

@@ -40,9 +40,11 @@ vtium-config (binary)   the editor and CLI for configuration drafts, previews, a
 ├── vtium-config-tui       menus, editing, previews, and the save flow
 ├── vtium-config-tab-*     Fonts, Effects, Looks, Flow, Settings, and Help
 ├── vtium-config-macro     reads and writes editor macros
-├── vtium-config-widgets   the TUI's toolkit: its Backend, its rows of styled text, its colors, the shared list and the decoder of keys and replies
-│   ├── vtium-font       the superscript and subscript a style carries
-│   └── vtium-term       the terminal's cluster width rule
+├── vtium-config-widgets   the frame, tabs, color roles, interface tree and key table
+│   └── vtium-widgets      drawing, keys, menus, lists and search
+│       ├── vtium-config-terminal   terminal replies and color preferences
+│       ├── vtium-settings          printable text
+│       └── vtium-term              cluster widths and script positions
 ├── vtium-config-core   the configuration and the commands: the drafts, the store, the installs, the flow, the font scan and the specimens
 │   ├── vtium-font-helper
 │   ├── vtium-config-widgets
