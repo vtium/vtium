@@ -12,6 +12,9 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 publish = false
+# 198 MB that only tools run from a checkout read. Without this line,
+# the vendor archive of a program that builds with vtium's crates holds them.
+exclude = ["/baselines"]
 
 [lints]
 workspace = true
