@@ -38,9 +38,10 @@
 //! With `write = tests`, the key `package` names the package whose tests
 //! write the baselines, `binary` and `test` narrow them to one test binary
 //! and to the tests whose names hold a word, and `with` names the packages
-//! to build beside them. With `write = make`, `targets` names the make
-//! targets. `make` and `transcripts` take `build`, the build the step runs
-//! in. With `write = nothing`, `how` says how the baselines change.
+//! to build beside them, which must be members of the same workspace. With
+//! `write = make`, `targets` names the make targets. `make` and
+//! `transcripts` take `build`, the build the step runs in. With
+//! `write = nothing`, `how` says how the baselines change.
 //!
 //! A line `book = FOLDER` before the first store names a folder of
 //! Markdown chapters whose fenced `text` blocks show screens, which the
