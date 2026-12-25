@@ -1,0 +1,5 @@
+kind	crate	value	reason
+build	cfg_aliases	absent	nix's build script names its conditional builds with it. It prints flags for the compiler and writes no code.
+build	miniz_oxide	absent	vtium-font's build script compresses vtium's built-in font with it. The output is the font's data, which COPYING covers. The crate is also linked, and then listed as any other.
+build	pkg-config	absent	It finds the system's libudev, libseat and libsystemd and prints flags for the linker.
+text	vtium-script-samples	LicenseRef-CC-BY-2.0-FR	The crate's NOTICE, printed above, names each sentence's author and the address of the license.
