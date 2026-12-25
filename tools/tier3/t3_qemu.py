@@ -226,8 +226,7 @@ class Qemu:
         self.cmd("screendump", filename=tmp, format="ppm", **(output or {}))
         # screendump returns before the file is complete on some backends.
         # The file is read again every 10 ms, for up to 10 s, so a capture
-        # costs little more than QEMU's own write: a demonstration video's
-        # live mode captures many a second (t3_demo).
+        # costs little more than QEMU's own write.
         for _ in range(1000):
             try:
                 img = t3img.read(tmp)

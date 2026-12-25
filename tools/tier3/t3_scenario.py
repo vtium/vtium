@@ -8,7 +8,6 @@ import shutil
 import subprocess
 import time
 
-import t3_apply
 import t3_batch
 import t3_bench
 import t3_builtin
@@ -32,7 +31,6 @@ import t3_showcase
 import t3_split
 import t3_testcases
 import t3_trial
-import t3_use_cases
 import t3img
 from t3_common import BASE, BASE_SYSVINIT, GUEST, GUEST_SYSVINIT, ROOT, RUNDIR, rel
 from t3_evaluate import (BENCHMARKS, CASES, DRAWS_PICTURES, IMAGE_SCREENS, KEYED, KEYS_AFTER,
@@ -494,26 +492,6 @@ SEAT_VARIANTS = ["seat-seatd", "seat-logind", "direct-logind", "seat-seatd-wait"
 # the notice of a kernel message, both judged by their baselines.
 VARIANTS["builtin-font"] = dict(POWER, conf="vtium-minimal.conf", builtin=True, agent=True)
 
-# apply-root checks vtium-config's privileged step as root (t3_apply) on
-# the minspec machine with the minimal configuration, in make
-# tier3-minimal. Once vtium shows its login prompt, the agent installs a
-# bundle with a new font set and a vtium.conf that names it through
-# /usr/bin/vtium-config apply, and presses k on the trial from a keyboard
-# of its own, so the install is kept. It then tries a second bundle into a
-# frits' directory at mode 0777, which apply must refuse, and starts vtium
-# again. Before that, the case apply-revert runs a trial that no key
-# answers, which must go back and leave /etc/vtium as it was. Each case is
-# a check without a baseline: the login prompt after the trial went back,
-# and the new vtium's screen, each kept when its check passes.
-#
-# References:
-# - ADR-1403 D8: apply's check reads root's copies of the font sets under
-#   /run, and apply checks the frits' directory with the console's walk.
-# - ADR-1401 D12: apply tries vtium.conf on the running vtium first, and
-#   writes /etc/vtium only once k is pressed.
-VARIANTS["apply-root"] = dict(POWER, conf="vtium-minimal.conf", login=False, agent=True,
-                              checks=[t3_apply.REVERT_CASE, t3_apply.CASE])
-
 # The built-in look default (ADR-1204 D16, t3_fonts), with no font named at
 # a cell N pixels high on the minspec machine: default-font-N runs the
 # minspec console and draws Terminus, cullet-mono-N runs a console built
@@ -850,24 +828,15 @@ VARIANTS["split-sessions-survive"] = dict(VARIANTS["split-survive"],
 # trial runs vtium as the packages build it, a console built with
 # session-processes, which builds split too, on heads-survive's machine with
 # the head file trial.conf, under an open policy. The scenario logs in on
-# its first console, and each of its checks (t3_trial) runs one trial of
-# vtium-config apply as root on the running vtium, which the agent keeps
-# with k from a keyboard of its own, lets run out, kills, interrupts after a
-# reload, or lets go back by a restart. The variant runs only when named.
+# its first console, and its check (t3_trial) has a program in the shell try
+# a look, which k typed on the console keeps. The variant runs only when
+# named.
 #
 # References:
-# - ADR-1401 D12: the trial of an installed configuration, and its revert.
-# - ADR-1401 D13: the sessions that survive vtium's restart.
+# - ADR-1400 D4: the session process that the look's request crosses from.
 VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
                          heads="tools/tier3/guest/heads/trial.conf", policy="open",
                          vt_switch=False, checks=list(t3_trial.CASES))
-# use-cases plays every use case of vtium-config against the real console
-# on VT 5, and checks what really happened after each step (t3_use_cases).
-# It runs only when named.
-#
-# References:
-# - ADR-1516: the use cases as live macros in tier 3's VM.
-VARIANTS[t3_use_cases.VARIANT] = t3_use_cases.variant()
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
 # seat-logind-survive's checks under the split in seat mode under logind, on
@@ -927,7 +896,6 @@ NOVT_VARIANTS = ["novt-closed-unmatched", "novt-closed-broken", "novt-open"]
 # reason, which the refusal prints.
 SINGLE_PROCESS = ("split", "session-processes")
 TREE_WITHOUT = {
-    "apply-root": (SINGLE_PROCESS, "the process that replies to apply also logs the trial"),
     "reload-direct": (SINGLE_PROCESS, "vtium runs as one process and listens on its control "
                       "socket itself"),
     "hand-over": (SINGLE_PROCESS, "one process holds the card and hands it over"),
@@ -935,7 +903,6 @@ TREE_WITHOUT = {
                    "process holds, where the drawing process holds them under split"),
     "heads-open-away": (SINGLE_PROCESS, "its check reads the root process's lines, which the "
                         "drawing process logs under split"),
-    "use-cases": (SINGLE_PROCESS, "it judges one console process's state"),
     "split-survive": (("session-processes",), "it checks the split's root process alone, "
                       "which session processes change"),
 }
@@ -1000,7 +967,6 @@ REQUIREMENTS = {
     "split-seatd": "platform.libseat, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
     "split-logind": "platform.libseat, ADR-1400 D3, ADR-1400 D4, ADR-1406 D1, ADR-1406 D8",
     "builtin-font": "ADR-1204 D1, ADR-1401 D15",
-    "apply-root": "ADR-1401 D12, ADR-1403 D8",
     **{name: "ADR-1204 D16" for name in t3_fonts.variants()},
     "legacy-computing": "ADR-1204 D16, ADR-1209 D5",
     "boot-claim": "ADR-1500 D7",
@@ -1036,8 +1002,7 @@ REQUIREMENTS = {
     "split-fallback": "ADR-1400 D4, ADR-1401 D9",
     "split-survive": "ADR-1400 D4, ADR-1401 D13",
     "split-sessions-survive": "ADR-1400 D4, ADR-1401 D13",
-    "trial": "ADR-1401 D12, ADR-1401 D13",
-    t3_use_cases.VARIANT: "ADR-1516 D6",
+    "trial": "ADR-1400 D4",
     "novt-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
     "novt-closed-broken": "ADR-1401 D3, ADR-1401 D7",
     "novt-open": "ADR-1401 D3",
@@ -1424,8 +1389,7 @@ def build_disc(variant, work, impl):
     once the claim is made, the agent and its unit if it runs it,
     t3-novt, the script that hides /dev/tty0 from vtium, if vtium runs as on
     a machine without kernel VTs, the probe t3-probe if the agent runs
-    it (t3_handover), and the use cases' plans and scripts in use-cases if
-    it plays them (t3_use_cases), and the screens of the test repository's
+    it (t3_handover), and the screens of the test repository's
     test cases if it plays them, with their plan in `work` (t3_testcases)."""
     disc = os.path.join(work, "disc")
     shutil.rmtree(disc, ignore_errors=True)
@@ -1530,8 +1494,6 @@ def build_disc(variant, work, impl):
         shutil.copy(os.path.join(GUEST, "t3-novt"), disc)
     if VARIANTS[variant].get("probe"):
         shutil.copy(t3_handover.build_probe(), os.path.join(disc, "t3-probe"))
-    if VARIANTS[variant].get("use_cases"):
-        t3_use_cases.write_disc(disc, work)
     iso = os.path.join(work, "t3pkg.iso")
     make_iso(disc, "T3PKG", iso)
     return iso
@@ -1734,9 +1696,8 @@ def run_variant(variant, timing, impl, log):
     scenario.
 
     Returns ({case: capture path}, metadata). A scenario that fails part way
-    keeps the captures taken before the failure; metadata carries the error,
-    per-case errors under "errors", and the cases a check could not run on
-    this guest under "skipped", each with why. If the console drew with a renderer
+    keeps the captures taken before the failure; metadata carries the error
+    and per-case errors under "errors". If the console drew with a renderer
     other than the one the variant tests, no capture is returned: they show
     the wrong path. `timing` gets the seconds from the start of the variant to the
     end of each phase.
@@ -1767,12 +1728,9 @@ def run_variant(variant, timing, impl, log):
               capture=v.get("capture", "screendump"), cpus=v["cpus"], memory_mb=v["memory_mb"],
               extra=v.get("qemu", ()),
               heads=t3_devices.heads(v.get("outputs", []) + ([v["second"]] if "second" in v
-                                                              else []) + v.get("sized", [])),
+                                                              else [])),
               agent=v.get("agent", False))
     caps, errors, notes, error, installed = {}, {}, {}, None, None
-    # the cases a check finds it cannot run on this guest, each with why
-    # (t3_use_cases.run_case)
-    vm.skipped = {}
     try:
         line = wait_install(vm)
         log(line)
@@ -1852,7 +1810,7 @@ def run_variant(variant, timing, impl, log):
     rss = resident_kb(vm)
     meta = {"installed": installed, "kernel": installed and installed["kernel"],
             "passed": passed,
-            "displays": displays, "errors": errors, "notes": notes, "skipped": vm.skipped,
+            "displays": displays, "errors": errors, "notes": notes,
             "device": v["device"],
             "qemu": list(v.get("qemu", ())), "config": conf,
             "cell": console_cell(vm.serial), "cpus": v["cpus"], "memory_mb": v["memory_mb"],
@@ -2382,9 +2340,7 @@ CHECK_RUNS = {"vtium-status": check_vtium_status,
               **t3_handover.CHECK_RUNS,
               **t3_split.CHECK_RUNS,
               **t3_sessions.CHECK_RUNS,
-              **t3_apply.CHECK_RUNS,
               **t3_trial.CHECK_RUNS,
-              **t3_use_cases.CHECK_RUNS,
               **t3_keyecho.CHECK_RUNS,
               **t3_heads.CHECK_RUNS,
               **t3_images.CHECK_RUNS,

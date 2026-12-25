@@ -13,7 +13,7 @@
 # took, Earthrise and the Blue Marble. The scene writes the rest of the
 # session byte for byte, and the last prompt is the shell's own, with its
 # cursor. For an animated example, run `vtium-config --help about` on
-# a vtium console. Press any key to skip [Spectrum](https://github.com/vtium/vtium/tree/main/crates/vtium-spectrum).
+# a vtium console. Press any key to skip [Spectrum](https://github.com/vtium/vtium-config).
 # alt: A console screen showing a shell session in a smooth monospaced font:
 # alt: prompts in blue, gray and green segments, a colored listing of the
 # alt: vtium source tree, a git log with a branch graph and yellow commit

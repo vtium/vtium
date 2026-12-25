@@ -5,7 +5,6 @@ import os
 import re
 import subprocess
 
-import t3_apply
 import t3_bench
 import t3_builtin
 import t3_clock
@@ -26,7 +25,6 @@ import t3_sessions
 import t3_split
 import t3_trial
 import t3_unapproved
-import t3_use_cases
 import t3img
 from t3_common import BASELINES, GUEST, HERE, ROOT, RUNDIR, rel
 
@@ -289,14 +287,12 @@ CHECKS = {
     **t3_split.CHECKS,
     **t3_sessions.CHECKS,
     **t3_clock.CHECKS,
-    **t3_apply.CHECKS,
     **t3_trial.CHECKS,
     **t3_keyecho.CHECKS,
     **t3_seat.CAPTIONS,
     **t3_builtin.CAPTIONS,
     **t3_fonts.CHECKS,
     **t3_legacy.CHECKS,
-    **t3_use_cases.CHECKS,
     **t3_ghostty.CHECKS,
 }
 # The checks without a baseline: each passes when its capture was taken, or,
@@ -306,9 +302,9 @@ CHECKS = {
 # that the screen finished.
 NO_BASELINE = {"vt-switch", "sync-clock", *t3_power.CHECKS, *t3_pointer.CHECKS, *t3_devices.CHECKS,
              *t3_images.CHECKS, *t3_seat.CHECKS, *t3_handover.CHECKS, *t3_keyecho.CHECKS,
-             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_legacy.CHECKS, *t3_apply.CHECKS, *t3_trial.CHECKS,
+             *t3_heads.CHECKS, *t3_fonts.CHECKS, *t3_legacy.CHECKS, *t3_trial.CHECKS,
              *t3_split.CHECKS, *t3_sessions.CHECKS, *(set(t3_clock.CHECKS) - {t3_clock.OFF}),
-             *t3_use_cases.CHECKS, *t3_ghostty.CHECKS}
+             *t3_ghostty.CHECKS}
 
 UNAPPROVED_FILE = os.path.join(HERE, t3_unapproved.FILE)
 
@@ -490,10 +486,7 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     (baseline_for). A case of a variant whose
     `verdict` is "capture", the showcase's, has no baseline: it carries the
     status capture once captured, which passes and judges nothing, and
-    fails only when it has no capture or the scenario found it wrong. A
-    case that a check found it cannot run on this guest (the metadata's
-    "skipped") carries the status skip and why, which passes, unless the
-    check also gave it an error."""
+    fails only when it has no capture or the scenario found it wrong."""
     baseline, tolpath = ((None, None) if verdict == "capture"
                        else baseline_for(variant, case, root, features))
     stem = os.path.join(RUNDIR, variant, case)
@@ -520,12 +513,6 @@ def evaluate(variant, case, ppm, meta, log, root=None, verdict=None, features=()
     if ppm is None and baseline is None and case in meta.get("passed", ()):
         entry["status"] = "pass"
         entry["note"] = "passed on the guest's state; the guest has no display to capture"
-        return entry
-    if ppm is None and case in meta.get("skipped", {}) and case not in meta.get("errors", {}):
-        # the guest lacks what the case needs, as a device of a kind it has
-        # none of: the case judges nothing here, and fails nothing
-        entry["status"] = "skip"
-        entry["note"] = meta["skipped"][case]
         return entry
     if ppm is None:
         entry["status"] = "fail"
