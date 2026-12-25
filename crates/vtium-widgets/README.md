@@ -2,7 +2,7 @@
 
 This crate draws menus, lists and search rows in a terminal. A tool supplies the entries, the fields to search and the action to take when a person picks an item. [The directory picker](tests/picker.rs) shows how to do all three. It searches by folder and extension.
 
-The widgets draw into ratatui's buffer. A tool can draw its own rows in the same buffer with `paint` and use the same keyboard and mouse decoder. The backend measures cells and sets the script position with vtium-term. It reads replies and color preferences through vtium-config-terminal. Text from files passes through the same filter in vtium-settings that `vtium status` uses.
+The widgets draw into ratatui's buffer. A tool can draw its own rows in the same buffer with `paint` and use the same keyboard and mouse decoder. The backend measures cells and sets the script position with vtium-term. It reads replies and color preferences through vtium-config-terminal. Text from files passes through the same filter in vtium-term that `vtium status` uses.
 
 The terminal's replies are untrusted input. The crate forbids unsafe code and denies the lints that find a panic: unchecked indexing, and `unwrap`, `expect`, `panic!`, `unreachable!` and `todo!`.
 

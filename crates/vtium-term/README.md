@@ -89,6 +89,7 @@ These parts are in place:
 | `src/terminal/display.rs` | setBackground and setForeground: a program hands the display to a graphical program and takes it back, for the host to take. |
 | `src/terminal/input.rs` | What keys, the pointer, focus and pastes send the program: xterm's encodings, modifyOtherKeys and xterm's paste filtering. |
 | `src/termcap.rs` | XTGETTCAP's table, its bounds and its reply. |
+| `src/display_text.rs` | The filter that keeps controls and direction overrides out of names shown on a terminal. |
 | `src/unicode.rs` | Each codepoint's cell width, and the UAX #29 grapheme cluster rules. |
 | `src/placeholder.rs` | With the `images` feature: kitty's Unicode placeholders (ADR-1100, D13), the table of 297 row and column diacritics taken from Ghostty with its MIT notice, a placeholder cell's image id, placement id, row and column, the rules for marks left out, and the runs vtium-term hands the image store. |
 | `src/unicode/data.rs`, `src/unicode/grapheme_break_test.txt`, `src/unicode/above_marks.txt` | The property table, the GraphemeBreakTest cases and the list of nonspacing marks with canonical combining class 230 and no decomposition that the diacritic table's test checks against, generated from the Unicode Character Database 18.0.0 by `gen-unicode/`, with the Unicode License v3 notice. |

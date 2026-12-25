@@ -13,9 +13,7 @@ workspace = true
 
 [dependencies]
 ratatui-core = { version = "=0.1.2", default-features = false, features = ["std"] }
-# Cell widths and the script position of a character.
+# Cell widths, script positions and the filter for text shown on screen.
 vtium-term.workspace = true
-# The same filter of controls and format characters that `vtium status` uses.
-vtium-settings.workspace = true
 # The terminal's replies and the environment's rules for color.
 vtium-config-terminal = { path = "../vtium-config-terminal" }
