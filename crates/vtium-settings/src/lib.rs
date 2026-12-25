@@ -103,6 +103,8 @@ mod scratch;
 mod split;
 pub mod state;
 pub mod translation;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod tree;
 pub mod trial;
 pub mod vtlook;
 pub mod words;

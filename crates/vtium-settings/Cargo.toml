@@ -31,10 +31,12 @@ vtium-render = { workspace = true, optional = true, features = ["filters"] }
 # build leaves the reader out.
 filters = ["dep:vtium-render"]
 # What only tests read: `value_for`, the value and level of one key from a
-# file's text, whether a vtlook holds a filter vtium draws, and the
-# control socket's answers. This crate's tests under tests/ and the tests
-# of the console and of vtium-config-core turn it on through their
-# [dev-dependencies], so a build outside tests leaves it out.
+# file's text, whether a vtlook holds a filter vtium draws, the control
+# socket's answers, and the files of vtium's tree that vtium-config's tests
+# read. This crate's tests under tests/ and the tests of the console
+# and of vtium-config-core turn it on through their [dev-dependencies], and
+# vtium-config-core's `fixture`, which only tests and tools turn on, needs
+# it too, so no shipped binary holds what it adds.
 #
 # References:
 # - ADR-1515: code that only tests name stays out of the shipped build.
