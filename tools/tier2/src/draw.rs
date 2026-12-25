@@ -203,7 +203,7 @@ pub enum InkFonts {
     /// Bengali and Arabic, the showcase's fonts for those scripts
     /// ([`crate::fonts::SCRIPT_FONTS`]).
     Scripts,
-    /// The ANSI viewer's Classic VGA font set, including its policy for
+    /// The VGA font set for ANSI art in `frits/`, including its policy for
     /// drawing shades, blocks and box lines from the font.
     AnsiVga,
     /// A font set vtium ships for a script that needs room, as it ships,

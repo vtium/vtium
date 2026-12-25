@@ -1,0 +1,23 @@
+# The font set of tier 2's screen ansi-ibm-vga-9x16, which src/fonts.rs reads.
+# It is tier 2's own copy of the set that vtium-tools installs under this name
+# for `vt art`, its viewer of ANSI art, so that tier 2 builds without the
+# viewer.
+#
+# The font draws line work, shades and blocks with the same dots as the letters.
+# Px437 IBM VGA 9x16 comes from VileR's Ultimate Oldschool PC Font Pack
+# (https://int10h.org/oldschool-pc-fonts/) under CC-BY-SA-4.0.
+# GNU Unifont supplies missing characters.
+#
+# References:
+# - ADR-1010 D5: use the PC font at its own cell size.
+
+name=ansi-ibm-vga-9x16
+cell=9x16
+glyph-source=font
+license=CC-BY-SA-4.0 AND OFL-1.1
+
+source=font:Px437 IBM VGA 9x16
+version=2.2
+url=https://int10h.org/oldschool-pc-fonts/fontlist/
+
+layer=unifont

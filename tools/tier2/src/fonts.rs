@@ -184,7 +184,7 @@ const PC_FONTS: Archive = Archive {
     sha256: "b30dc3ecc9931ad2dd8be7517dd01813c8834a1911b582ab7643191b41a3d759",
 };
 
-/// The ANSI viewer's default VGA face, with nine pixels per column.
+/// The VGA face that ANSI art draws in by default, with nine pixels per column.
 pub const VGA: Pinned = Pinned {
     file: "Px437_IBM_VGA_9x16.ttf",
     sha256: "6e28fafe0d5d85a4697eeb34c3a408c96cda863a7350ef5d05df76878c030184",
@@ -632,14 +632,14 @@ pub fn check_shipped(dir: &Path) -> Result<(), String> {
     }
 }
 
-/// The viewer's Classic font set with its Unifont fallback.
+/// The font set for ANSI art in `frits/`, with its Unifont fallback.
 pub(crate) fn ansi_vga(dir: &Path) -> Result<String, String> {
     if let Some(why) = fault(dir, VGA.file, VGA.sha256) {
         return Err(format!(
             "{why}; `make tier2-fonts` fetches the pinned fonts"
         ));
     }
-    let text = include_str!("../../../crates/vtium-ansi/frits/ansi-ibm-vga-9x16.vtfrit");
+    let text = include_str!("../frits/ansi-ibm-vga-9x16.vtfrit");
     Ok(vtium_font::set::layer::expand(
         text,
         &mut |name| Ok((name == "unifont").then(unifont_layer)),
