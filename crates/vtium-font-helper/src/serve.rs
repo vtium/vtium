@@ -7,6 +7,11 @@
 //! console started it as, and answers in the strike chunk format the
 //! console already reads.
 //!
+//! A client that gives `--protocol N` first reads a [`FRAME_GREETING`]
+//! before it sends a request. The helper names its [`PROTOCOL`], its
+//! [`DESCRIPTION_REVISION`] and its release version. The console starts
+//! the helper without that option and sends its first request at once.
+//!
 //! The console sends four requests (the operator's fill model,
 //! 2026-10-28). An ask names codepoints and clusters at a cell, those on
 //! the screen or newly needed, and is answered whole, ahead of any fill:
@@ -280,15 +285,16 @@ pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
+pub(crate) use sandbox::status_ids;
 pub use sandbox::{NoDomain, SHED_VAR, command};
 pub use wire::{
     ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_MADE, ASK_PARTS, ActiveAsk, BATCH,
     COVERAGE, DESCRIBE, DescribeAsk, FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE,
     FRAME_DESCRIPTION, FRAME_DONE, FRAME_DRAWS_NOTHING, FRAME_FAILED, FRAME_FILL, FRAME_FILLED,
-    FRAME_GLYPHS, FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL, FRAME_NO_POINTER,
-    FRAME_NO_TEXT_FONT, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_READ,
-    FRAME_READING, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, FritText,
-    HELD_RANGES_MAX, LATIN_AND_BOX, LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING,
+    FRAME_GLYPHS, FRAME_GREETING, FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL,
+    FRAME_NO_POINTER, FRAME_NO_TEXT_FONT, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER,
+    FRAME_READ, FRAME_READING, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING,
+    FritText, HELD_RANGES_MAX, LATIN_AND_BOX, LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING,
     NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG,
     POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, READING, REASON_BYTES_MAX,
     REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
@@ -299,6 +305,18 @@ pub use wire::{
 use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use wire::{leave_out_request, reading_request};
+
+/// The layout and meaning of requests and replies. Raise this number
+/// and change [`REQUEST_MAGIC`] together, so that clients which start the
+/// helper without a greeting also refuse a different layout. The console
+/// keeps copies in `vtium/src/helper/wire.rs` and `vtium/src/pointer_file.rs`.
+pub const PROTOCOL: u32 = 1;
+
+/// Which files the helper recognizes, how it describes fonts and why it
+/// refuses a file. Raise this for changes to either kind of cached answer.
+pub const DESCRIPTION_REVISION: u32 = 1;
+
+const _: () = assert!(PROTOCOL > 0 && DESCRIPTION_REVISION > 0);
 
 /// How long the helper waits for a request before it exits (the operator,
 /// 2026-10-28; ADR-1301 D2).
@@ -473,9 +491,16 @@ impl Fill {
 type Requests = mpsc::Receiver<Result<Option<Request>, String>>;
 
 fn read_requests(input: impl Read + Send + 'static) -> Requests {
+    start_reader(move || Some(input))
+}
+
+/// Start the thread while the helper may still create one. A client
+/// asking for a greeting gets no reader on stdin until setup succeeds
+/// and the helper has flushed its matching greeting.
+fn start_reader<R: Read>(open: impl FnOnce() -> Option<R> + Send + 'static) -> Requests {
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || {
-        let mut input = input;
+        let Some(mut input) = open() else { return };
         loop {
             let r = read_request(&mut input);
             let end = !matches!(r, Ok(Some(_)));
