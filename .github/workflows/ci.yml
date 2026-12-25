@@ -360,8 +360,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       # libudev and libxkbcommon, which vtium-platform links, and Mesa's EGL
-      # and llvmpipe, which the shader timing tests draw on.
-      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
+      # and llvmpipe, which the shader timing tests draw on; and ffmpeg, with
+      # which tools/vt/kvm.py and its tests read a screen's picture.
+      - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1 ffmpeg
       # The toolchain rust-toolchain.toml pins, for the cargo tests and
       # cargo tree the target runs.
       - id: toolchain
