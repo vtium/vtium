@@ -4,7 +4,6 @@ the stores of baselines that a passing gate line leaves, which the review reads	
 tier 2's drawing of today, held against an unapproved baseline	tools/unapproved/src/stores.rs	Store::today
 tier 3's report figures	tools/tier3/t3_common.py	REPORT = os.path.join(OUT, "report.json")
 tier 3 joins only when its report is of this tree	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	Otherwise the index says that tier 3 has not run on this tree.
-the use cases' look-for pictures	tools/tier3/t3_use_cases.py	look-N.png
 make review, from main's merge base	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	with BASE set to the merge base of HEAD and `origin/main`
 the review's index and its three sections	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	The review is an index and its parts (D7). The index has three sections:
 the parts of at most 512 files, in their order, the backlog last	docs/architecture/project/ADR-1521-the-maintainer-reviews-each-batch-in-one-review-that-a-passing-gate-line-writes-every-verdict-takes-one-format-and-one-step-applies-them-all.md	The parts come in a fixed order:

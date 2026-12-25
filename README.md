@@ -26,7 +26,7 @@ Press Ctrl+Alt and a function key to switch to a Linux virtual terminal (VT). On
 
 ## New in [Alpha 18](docs/releases/0.1.0-alpha.18.md)
 
-[View ANSI art](docs/ansi-art.md), play [Spectrum](crates/vtium-spectrum/README.md) with `vtium-config --help about`, or [run the terminal engine from Rust](docs/api/getting-started.md).
+[View ANSI art](docs/ansi-art.md), play [Spectrum](https://github.com/vtium/vtium-config) with `vtium-config --help about`, or [run the terminal engine from Rust](docs/api/getting-started.md).
 
 ## What vtium does
 

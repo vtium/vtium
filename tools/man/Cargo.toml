@@ -1,8 +1,9 @@
 # The generator of vtium's man pages: vtium(8), vtium.conf(5),
 # vtium-clipboard(1) and vtium-gallery(1), written in roff from the key
 # table, each command's own option list and the templates in templates/. Its
-# library writes the roff, which crates/vtium-config-man shares. `make man` writes them into man/, and `make man-check` fails
-# when a committed page differs from what the generator writes.
+# library writes the roff, which vtium-config shares for its own page.
+# `make man` writes them into man/, and `make man-check` fails when a
+# committed page differs from what the generator writes.
 [package]
 name = "vtium-man"
 description = "Generates vtium's man pages from the key table, the commands' option lists and its templates"

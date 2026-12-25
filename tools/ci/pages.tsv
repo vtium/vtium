@@ -3,7 +3,6 @@ docs/config.md	generated	VTIUM_BLESS=1 cargo test -p vtium generated_files	vtium
 docs/modes.md	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes the page from its mode table.
 docs/modes.tsv	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes the table from its mode table.
 docs/sequences/**	generated	VTIUM_TERM_BLESS=1 cargo test -p vtium-term generated_documents	vtium-term writes each sequence page from ADR-1000's features table and crates/vtium-term/src/terminal/sequences.rs.
-docs/reference/vtium-config-keys.md	generated	VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test keys_page	vtium-config-widgets writes the page from ADR-1403's interface tree and key table.
 docs/specimens/**	generated	make specimens-fonts && make specimens	make specimens draws every file here from the profile table, apart from unapproved.tsv.
 docs/showcase/**	generated	make showcase	make showcase writes the showcase's screens and pages from tier 3's scenes.
 docs/heads.md	test	cargo test -q -p vtium-settings --test syntax --test template --test write	vtium-settings checks that each block of the page is the head file it links, byte for byte.
@@ -22,9 +21,6 @@ docs/architecture/**	test	cargo test -q -p vtium-term --lib -- terminal::sequenc
 docs/architecture/term/ADR-1000-*	test	docs/scripts/coverage	The coverage ledger checks each row's tests column against the tests' covers tags.
 docs/architecture/term/ADR-1000-*	later	-	Tier 1's coverage map and its issue check read ADR-1000's tables. vtium-conformance builds the vtium crate for its tests, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/architecture/term/ADR-1000-*	test	python3 -I -B tools/tier3/test_t3.py ShowcaseTest	The showcase checks that each style its shell scene draws is one ADR-1000 supports.
-docs/architecture/platform/ADR-1403-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1403's tables into its code and writes the keys page from them.
-docs/architecture/platform/ADR-1407-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets compiles ADR-1407's command tree and options into its code.
-docs/architecture/font/ADR-1201-*	test	cargo test -q -p vtium-config-widgets --test contract --test keys_page	vtium-config-widgets reads ADR-1201's views table.
 docs/architecture/font/ADR-1204-*	later	-	The specimens compile in ADR-1204's table of what each built-in look promises. vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/architecture/project/ADR-1501-*	later	-	The VT review's tests read ADR-1501. They build vtium-specimens when they load, and vtium-specimens builds the vtium crate, which a change to pages alone never builds. alpha.16 (#540) moves the check out of its reach; until then the next change to the code runs it.
 docs/scripts/claims	test	python3 -I -B docs/scripts/test_claims.py	The claims script's own tests.

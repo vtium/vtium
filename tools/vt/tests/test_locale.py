@@ -9,13 +9,11 @@ the shell or on the terminal, and that it changes neither when the console
 does not keep the look.
 
 The tests need a vtium-config build that reads VTIUM_CONFIG_SYSTEM_ROOT.
-VTIUM_CONFIG_BIN names it. Otherwise the tests take target/debug/vtium-config.
-In a checkout without vtium-config's source, the tests skip unless
-VTIUM_CONFIG_BIN names one.
+vtium-config has a repository of its own, where its feature
+vtium-config-core/test-hooks makes such a build. VTIUM_CONFIG_BIN names the
+program, and without it the tests skip.
 
-    cargo build -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
-
-    python3 -I -B tools/vt/tests/test_locale.py [-v] [TestCase.test_name ...]
+    VTIUM_CONFIG_BIN=PATH python3 -I -B tools/vt/tests/test_locale.py [-v] [TestCase.test_name ...]
 
 References:
 - ADR-1511 D3: what a locale mode script switches, and that one of the
@@ -41,8 +39,7 @@ WAIT_BOUND = 60
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 LOCALE = os.path.join(ROOT, "tools", "vt", "locale")
 CATALOG = os.path.join(ROOT, "data", "font-sets")
-VTIUM_CONFIG = os.environ.get("VTIUM_CONFIG_BIN") or os.path.join(
-    os.environ.get("CARGO_TARGET_DIR") or os.path.join(ROOT, "target"), "debug", "vtium-config")
+VTIUM_CONFIG = os.environ.get("VTIUM_CONFIG_BIN")
 
 # Each script: the language, the font set from vtium's catalog that covers its
 # script, LANG, and the xkb layout the script names, which vtium cannot switch
@@ -225,10 +222,10 @@ class Terminal:
 
 class Case(unittest.TestCase):
     def setUp(self):
-        if not os.environ.get("VTIUM_CONFIG_BIN") and not os.path.isdir(os.path.join(ROOT, "crates", "vtium-config")):
-            self.skipTest("this checkout does not hold vtium-config; name a built one with VTIUM_CONFIG_BIN")
+        if not VTIUM_CONFIG:
+            self.skipTest("vtium-config has a repository of its own; name a built one with VTIUM_CONFIG_BIN")
         if not os.access(VTIUM_CONFIG, os.X_OK):
-            self.fail(f"no vtium-config at {VTIUM_CONFIG}: build it with cargo build -p vtium-config --bin vtium-config, or name it with VTIUM_CONFIG_BIN")
+            self.fail(f"no vtium-config at {VTIUM_CONFIG}, which VTIUM_CONFIG_BIN names")
         os.makedirs(SCRATCH, exist_ok=True)
         self.tmp = tempfile.mkdtemp(prefix="vtium-locale-", dir=SCRATCH)
         # The pseudo-terminal answers the trial. The real vtium-config

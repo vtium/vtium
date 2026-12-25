@@ -139,13 +139,23 @@ def within_budget(impl):
 def describe(impl):
     """The report's account of the tree: where it was, its digest, the
     features its console was built with, the binary's bytes against the
-    budget (None for a tree the budget does not judge), and the bytes it
-    installs in all."""
+    budget (None for a tree the budget does not judge), the bytes it installs
+    in all, and the vtium-config beside it if a variant runs one."""
     budget = ({"binary_bytes": BINARY_BUDGET, "met": within_budget(impl)}
               if judged_by_budget(impl) else None)
-    return {"tree": rel(impl["path"]), "tree_sha256": impl["tree_sha256"],
-            "features": impl["tree_features"], "binary_bytes": impl["binary_bytes"],
-            "installed_bytes": impl["installed_bytes"], "budget": budget}
+    out = {"tree": rel(impl["path"]), "tree_sha256": impl["tree_sha256"],
+           "features": impl["tree_features"], "binary_bytes": impl["binary_bytes"],
+           "installed_bytes": impl["installed_bytes"], "budget": budget}
+    if impl.get("vtium_config"):
+        out["vtium_config"] = vtium_config(impl["vtium_config"])
+    return out
+
+
+def vtium_config(program):
+    """The vtium-config a variant runs, which is no part of the tree: its path
+    and its SHA-256."""
+    with open(program, "rb") as f:
+        return {"path": program, "sha256": hashlib.file_digest(f, "sha256").hexdigest()}
 
 
 def mib(nbytes):

@@ -1,6 +1,6 @@
 # Many voices, one console
 
-[Watch the four pages](160.gif) or [build the player](../../../../crates/vtium-spectrum/). Run it with `turn` to rotate the stone as the light crosses it.
+[Watch the four pages](160.gif) or build the player, vtium-spectrum, in [vtium-config's repository](https://github.com/vtium/vtium-config). Run it with `turn` to rotate the stone as the light crosses it.
 
 | Grid | UTF-8 with a SAUCE comment | CP437 with iCE colors |
 |---|---|---|

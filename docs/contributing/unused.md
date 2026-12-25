@@ -7,7 +7,7 @@ rustc warns about a private item that nothing uses, and the gate line makes that
 `make unused` reads every `.rs` file under `crates/` and `tools/` and builds no crate, so it takes about half a second once the tool is built. It prints one line for each finding, as `path:line: kind: name`, and then a table of the findings by crate and kind:
 
 ```text
-crates/vtium-config/src/kitty.rs:48: fn: show
+crates/vtium-settings/src/conf.rs:319: fn: edit_conf
 crates/vtium/src/app.rs:919: method: App::set_power
 crates/vtium-font/src/bounds.rs:11: allow(dead_code): struct Bound
 ```
@@ -43,7 +43,7 @@ Before deleting a method, use your editor's Find All References on the definitio
 
 ## Keeping an item that nothing uses
 
-An item whose purpose is not a use in code, such as a public constant that documents a bound, goes in `tools/unused/exempt.tsv`. Each row holds the file's path from the top of the tree, the name as the finding prints it, and the reason the item stays, separated by tabs. A name of `*` covers every finding of the file. A row without a reason is an error, and a row that no longer matches a finding is reported, so the table shrinks as the code does. An item kept in case it is needed later does not belong there, because git keeps it.
+An item whose purpose is not a use in code, such as a public constant that documents a bound, goes in `tools/unused/exempt.tsv`. So does an item that a program in another repository uses, such as [vtium-config](https://github.com/vtium/vtium-config), because the check reads this repository alone. Each row holds the file's path from the top of the tree, the name as the finding prints it, and the reason the item stays, separated by tabs. A name of `*` covers every finding of the file. A row without a reason is an error, and a row that no longer matches a finding is reported, so the table shrinks as the code does. An item kept in case it is needed later does not belong there, because git keeps it.
 
 ## The tool
 

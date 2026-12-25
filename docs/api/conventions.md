@@ -40,6 +40,5 @@ The default build of each crate is the minspec build's, the smallest console. A 
 | `unifont`, `unscii` | vtium-font | The fonts built into the console, on by default. |
 | `deflate` | vtium-font | The compression the glyph set writer uses. vtium-config turns it on, and the console leaves it out. |
 | `performance-cache` | vtium-render | The glyph cache starts in its performance profile. |
-| `kitty-check` | vtium-config | vtium-config's tests read images through the console's terminal. No shipped build turns it on. |
 
 The reference on this site is built with every feature, so it documents the items each feature adds.

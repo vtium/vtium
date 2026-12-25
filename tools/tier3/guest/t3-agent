@@ -103,36 +103,6 @@
 #                    waits until it is active; answers the PID of vtium
 #                    before, "gone PATH" or "kept PATH" for each path, the
 #                    unit's state, and the new vtium's PID and age
-#   apply-root       installs a font set as root through vtium-config's
-#                    privileged step (t3_apply.py): builds an install bundle
-#                    in a folder of root's own, whose MANIFEST writes the new
-#                    font set fonts/t3-apply.vtfrit and a vtium.conf that
-#                    names it, and runs /usr/bin/vtium-config apply on it,
-#                    while /usr/bin/vtium is a program that writes down
-#                    each copy of a font set apply's check reads and then
-#                    runs the console moved aside; answers apply's output,
-#                    each copy the check read with its folder's owner and
-#                    mode, apply's exit status, the installed set's owner
-#                    and mode, the count of /run/vtium-config-apply-* left,
-#                    whether vtium.conf names the set and whether the
-#                    console is back as it was. Its own keyboard, made
-#                    through uinput, presses k once apply says the trial
-#                    shows, so the trial is kept, and the answer says what
-#                    the keyboard did. Then the same with the
-#                    frits' directory at mode 0777, which apply must
-#                    refuse, and the directory's mode before and once
-#                    restored. Last it stops vtium's unit on tty2 and
-#                    starts it again, as `bare` does, and answers the
-#                    unit's state and the new vtium's PID and age
-#   apply-revert     runs vtium-config apply as apply-root does on a
-#                    bundle that writes the font set t3-revert and a
-#                    vtium.conf that names it, and presses no key, so the
-#                    trial goes back once its count ends; answers vtium's
-#                    PID before and after, apply's output and exit status,
-#                    the set's owner and mode or none, the count of
-#                    /run/vtium-config-apply-* left, whether vtium.conf
-#                    names the set, and whether /etc/vtium holds what it
-#                    held before, file for file
 #   trial-start NAME KIND
 #                    one trial of vtium-config apply as root on the running
 #                    vtium (t3_trial.py), named NAME, one of kept, revert,
@@ -268,9 +238,6 @@
 #                    check reads without typing on the console
 #                    (t3_clock.py); mounts debugfs first if the guest has
 #                    not
-#   uc-WORDS         the use cases' requests (t3_use_cases.py), which
-#                    t3-use-cases-agent runs with WORDS once it has checked
-#                    each word against the plans on the run's disc
 # Any other request, spelled even one character differently, answers
 # "T3-AGENT N refused REQUEST" and runs nothing. T3_AGENT_PORT names another
 # port, as the harness's self-test does with a pty.
@@ -310,15 +277,12 @@ bare_paths=(/etc/vtium /usr/share/vtium/fonts /usr/local/share/tier3-fonts
             /usr/local/share/fonts/vtium-tier3 /usr/local/share/fonts/vtium-showcase
             /usr/bin/vtium-font-helper)
 
-# The privileged step that apply-root runs, the console that runs its
-# check, and the folder for its bundles, below T3_AGENT_ROOT too.
+# The program that the trial requests run apply with, the console that
+# reloads during a trial, and the folder for each trial's files, below
+# T3_AGENT_ROOT too.
 apply_program=$bare_root/usr/bin/vtium-config
 apply_console=$bare_root/usr/bin/vtium
 apply_home=$bare_root/root
-# How long one apply may run, its trial included, before the agent sends it
-# SIGINT, which ends a trial as Ctrl-C does: apply takes the candidate back
-# and installs nothing.
-apply_limit=100
 # The keyboard the agent presses k on, made through uinput, below
 # T3_AGENT_ROOT too.
 apply_uinput=$bare_root/dev/uinput
@@ -630,176 +594,12 @@ bare() {
     vtium_age
 }
 
-# An install bundle in the new folder $1 that writes the font set $2 and a
-# vtium.conf that names it at its top level: the installed vtium.conf with
-# the line font-name=$2 after it. MANIFEST gives the installed vtium.conf's
-# SHA-256, as a draft made from it does, and `new` for the font set.
-apply_bundle() {
-    local etc=$bare_root/etc/vtium
-    mkdir -m 700 "$1" "$1/fonts"
-    printf '# tier 3 apply-root: vtium built-in'"'"'s 8x8 strike alone, in its 8x8 cell\nsource=builtin:unscii-8\ncell=8x8\n' \
-        > "$1/fonts/$2.vtfrit"
-    { cat "$etc/vtium.conf"; printf 'font-name=%s\n' "$2"; } > "$1/vtium.conf"
-    printf 'write\tfonts/%s.vtfrit\tnew\nwrite\tvtium.conf\t%s\n' "$2" \
-        "$(sha256sum < "$etc/vtium.conf" | cut -d' ' -f1)" > "$1/MANIFEST"
-}
-
-# A program at $1 that apply runs as its check in place of the console, for
-# the bundle $2: it writes to $2.checked the path of each font set copy the
-# check is given with --with-frit, with the owner and mode of the folder that
-# holds the copy, while the copy is there, and then runs the console $3 with
-# the same arguments.
-apply_recorder() {
-    sed -e "s|@CHECKED@|$2.checked|" -e "s|@CONSOLE@|$3|" > "$1" <<'EOF'
-#!/bin/bash
-prev=
-for arg in "$@"; do
-    if [ "$prev" = --with-frit ]; then
-        printf '%s %s\n' "$arg" "$(stat -c '%U %a' "${arg%/*}")" >> '@CHECKED@'
-    fi
-    prev=$arg
-done
-exec '@CONSOLE@' "$@"
-EOF
-    chmod 0755 "$1"
-}
-
-# Runs apply on the bundle $1 and presses k on the trial's VT, as a person
-# keeps a trial: the agent's keyboard (apply_keyboard) is made before apply
-# starts, so vtium has it open by the time the trial shows. Once apply says
-# the trial shows, the agent presses k and waits up to 3 s for apply to say
-# the trial is kept, and presses again if not, up to 5 times, since a press
-# before vtium opened the keyboard is lost. Answers with the prefix $2 what
-# the keyboard said: "made" first, then "pressed k" for each press.
-apply_keyed() {
-    local said presses=0 from to pid
-    coproc keyboard { python3 -I -c "$apply_keyboard" "$apply_uinput" 2>&1; }
-    # bash sets keyboard_PID with the coproc, which shellcheck does not know
-    # shellcheck disable=SC2154
-    from=${keyboard[0]} to=${keyboard[1]} pid=$keyboard_PID
-    IFS= read -r -t 10 said <&"$from"
-    echo "$2 keyboard ${said:-none}"
-    { timeout -s INT "$apply_limit" "$apply_program" apply "$1"; echo $? > "$1.status"; } \
-        > "$1.out" 2>&1 &
-    while [ ! -e "$1.status" ] && [ "$presses" -lt 5 ] && [ "$said" = made ]; do
-        if grep -qs '^trial kept ' "$1.out"; then
-            break
-        elif grep -qs '^trial shown ' "$1.out"; then
-            echo k >&"$to"
-            IFS= read -r -t 5 said <&"$from" || said=none
-            echo "$2 keyboard $said"
-            [ "$said" = "pressed k" ] && said=made
-            presses=$((presses + 1))
-            for _ in $(seq 30); do
-                [ -e "$1.status" ] || grep -qs '^trial kept ' "$1.out" && break
-                sleep 0.1
-            done
-        else
-            sleep 0.1
-        fi
-    done
-    wait "$!"
-    exec {to}>&- 2>/dev/null
-    wait "$pid" 2>/dev/null
-}
-
-# Runs apply on the bundle $1, which writes the font set $2, and answers
-# with the prefix $3: apply's output, each copy its check read
-# (apply_recorder), its exit status, the set's owner and mode or none, how
-# many of apply's private folders /run still holds, and how many lines of
-# vtium.conf name the set. With $4 "k", the agent presses k on the trial's
-# VT (apply_keyed); otherwise no key is pressed, and a trial goes back once
-# its count ends.
-apply_report() {
-    local etc=$bare_root/etc/vtium status
-    if [ "${4:-}" = k ]; then
-        apply_keyed "$1" "$3"
-    else
-        { timeout -s INT "$apply_limit" "$apply_program" apply "$1"; echo $? > "$1.status"; } \
-            > "$1.out" 2>&1
-    fi
-    status=$(cat "$1.status")
-    sed "s/^/$3 said /" "$1.out"
-    if [ -e "$1.checked" ]; then
-        sed "s/^/$3 checked /" "$1.checked"
-    fi
-    echo "$3 status $status"
-    if [ -e "$etc/fonts/$2.vtfrit" ]; then
-        echo "$3 frit $(stat -c '%U %a' "$etc/fonts/$2.vtfrit")"
-    else
-        echo "$3 frit none"
-    fi
-    echo "$3 left $(find "$bare_root/run" -maxdepth 1 -name 'vtium-config-apply-*' | wc -l)"
-    echo "$3 conf $(grep -cx "font-name=$2" "$etc/vtium.conf")"
-}
-
-apply_root() {
-    local fonts=$bare_root/etc/vtium/fonts d mode sum
-    d=$(mktemp -d "$apply_home/t3-apply.XXXXXX") || return
-    apply_bundle "$d/ok" t3-apply
-    # apply's check runs the console by the path it was built with, and
-    # root may not name another, so the console steps aside for the length
-    # of this one install, for a program that writes down the copies the
-    # check reads and then runs the console
-    sum=$(sha256sum < "$apply_console")
-    mv "$apply_console" "$d/console"
-    apply_recorder "$apply_console" "$d/ok" "$d/console"
-    apply_report "$d/ok" t3-apply apply k
-    mv -f "$d/console" "$apply_console"
-    if [ "$(sha256sum < "$apply_console")" = "$sum" ]; then
-        echo "apply console kept"
-    else
-        echo "apply console changed"
-    fi
-    # the frits' directory open to every user: apply must refuse it and
-    # write nothing, and the directory gets its mode back afterwards
-    mode=$(stat -c %a "$fonts")
-    echo "open was $mode"
-    chmod 0777 "$fonts"
-    apply_bundle "$d/open" t3-open
-    apply_report "$d/open" t3-open open
-    chmod "$mode" "$fonts"
-    echo "open mode $(stat -c %a "$fonts")"
-    rm -rf -- "$d"
-    echo "before $(systemctl show -P MainPID "${units[0]}")"
-    systemctl stop "${units[0]}" && echo "stopped ${units[0]}"
-    systemctl start "${units[0]}" && echo "started ${units[0]}"
-    echo "unit ${units[0]} $(systemctl show -P ActiveState "${units[0]}")"
-    vtium_age
-}
-
 # Every file, folder and link below /etc/vtium, one a line, with its kind,
 # mode and owner, and each file's SHA-256.
 etc_state() {
     (cd "$bare_root/etc/vtium" &&
         find . -printf '%y %m %u %p\n' | sort &&
         find . -type f -print0 | sort -z | xargs -0 -r sha256sum)
-}
-
-# A trial that no key answers: a bundle that writes the font set
-# t3-revert and a vtium.conf that names it, applied with no key pressed, so
-# the trial goes back once its count ends. Answers with the prefix "revert"
-# vtium's PID before, apply's output, status, the set, the folders left in
-# /run and the lines of vtium.conf that name the set, as apply_report does;
-# then "etc same" when /etc/vtium holds what it held before, file for file,
-# or "etc changed" with each line of etc_state that differs; and vtium's PID
-# after.
-apply_revert() {
-    local d before after
-    d=$(mktemp -d "$apply_home/t3-revert.XXXXXX") || return
-    apply_bundle "$d/revert" t3-revert
-    before=$(etc_state)
-    echo "revert before $(systemctl show -P MainPID "${units[0]}")"
-    apply_report "$d/revert" t3-revert revert
-    after=$(etc_state)
-    if [ "$before" = "$after" ]; then
-        echo "revert etc same"
-    else
-        diff <(printf '%s\n' "$before") <(printf '%s\n' "$after") |
-            sed -n 's/^\([<>]\) /revert etc changed \1 /p'
-    fi
-    echo "revert after $(systemctl show -P MainPID "${units[0]}")"
-    rm -rf -- "$d"
 }
 
 # The trial variant's requests (t3_trial.py) run one trial of vtium-config
@@ -1080,8 +880,6 @@ answer() {
         limit) limit ;;
         prelogin) prelogin ;;
         bare) bare ;;
-        apply-root) apply_root ;;
-        apply-revert) apply_revert ;;
         "trial-start "*)
             read -r name kind extra <<< "${request#trial-start }"
             if [ -n "$extra" ] || ! [[ $name =~ ^($trial_names)$ ]] \
@@ -1514,16 +1312,6 @@ while True:
                 [ -r "$f" ] && { state=$f; break; }
             done
             if [ -n "$state" ]; then cat "$state"; else echo "no readable $debugfs/dri/*/state"; fi
-            ;;
-        # The use cases' requests (t3_use_cases.py), which t3-use-cases-agent
-        # checks word by word against the plans on the run's disc.
-        "uc-"*)
-            if [ -x /usr/local/sbin/t3-use-cases-agent ]; then
-                read -ra words <<< "${request#uc-}"
-                /usr/local/sbin/t3-use-cases-agent "${words[@]}"
-            else
-                echo "refused $request"
-            fi
             ;;
         *) echo "refused $request" ;;
     esac 2>&1 | while IFS= read -r line; do echo "T3-AGENT $n $line"; done

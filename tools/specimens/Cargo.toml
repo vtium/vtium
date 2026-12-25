@@ -59,6 +59,3 @@ vtium-font-helper = { workspace = true, features = ["test-hooks"] }
 vtium = { path = "../../crates/vtium", features = ["bidi", "test-hooks"] }
 # the built-in looks' chains and compiled layers, which src/tiers.rs reads
 vtium-settings.workspace = true
-
-# The spectrum card reads the same terminal stream as the executable.
-vtium-spectrum = { path = "../../crates/vtium-spectrum" }

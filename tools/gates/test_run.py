@@ -321,7 +321,8 @@ class Make(unittest.TestCase):
         return p.stdout
 
     def test_jobs_is_half_the_cores_and_at_least_8_unless_set(self):
-        jobs = max(8, os.cpu_count() // 2)
+        # the cores this run may use, as nproc counts them
+        jobs = max(8, len(os.sched_getaffinity(0)) // 2)
         self.assertIn(f"tools/gates/run --jobs {jobs} --dir {ROOT}/target/gates ", self.dry_run())
         self.assertIn("tools/gates/run --jobs 4 ", self.dry_run("JOBS=4"))
         self.assertIn("tools/gates/run --jobs 1 ", self.dry_run("JOBS=1"))
