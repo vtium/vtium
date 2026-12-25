@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+"""
+notices - the copyright and license notices of the outside crates that a program links
+
+Usage:
+
+    tools/vendor/notices write SRC OUT [--target TRIPLE] PROGRAM...
+
+SRC is a source tree, vtium's or another program's, whose crates cargo can read with no network: from the registry cache, or from a vendor archive unpacked over the tree. Each PROGRAM names a package of SRC and the features it is built with, as cargo takes them: `vtium-font-helper`, or `'vtium:images logind gpu'`. Packages that one cargo command builds together share their features, so they are joined with a plus: `vtium-font-helper+vtium-image-helper`. TRIPLE is the target the programs are built for, and the host's when it is left out. `write` writes OUT, one text file for all the programs. A package installs it, because the licenses of most crates ask that their notice goes with each copy of the program.
+
+What the file lists:
+
+- Each crate from outside SRC that a program links, as `cargo tree -e normal` resolves it for the target and the features. A crate that only tests or only a build uses is left out.
+- Each procedural macro that a linked crate uses, because the code that the macro writes is compiled into the program. The crates that the macro itself runs on are left out, because they write none.
+- Each build dependency whose output is in the program. Cargo cannot tell which those are, so crates.tsv answers for every crate that a build script of a linked crate uses, and the script fails for one that it does not name. C or data that a crate bundles belongs to that crate, and its notices are found there.
+
+What an entry holds:
+
+- The crate's name, version, repository and SPDX license expression. Where the expression offers a choice, the entry says which license is taken: one that SRC's deny.toml allows, in the order of PREFERENCE below.
+- The full text of each license, copying, copyright, notice and authors file in the crate's source. The file of a license that the choice leaves out is not printed, but its copyright lines are.
+- Each comment in the crate's source that holds a copyright line and a permission notice, such as the header of a file copied from another project, and each other copyright line in its comments and its README.
+- For a crate that ships no text of its license, the authors that its Cargo.toml names and the license's standard text, NAME.txt in notices-data/. The script fails when there is none, unless crates.tsv gives the reason.
+
+The files under a crate's tests/, benches/, examples/ and fuzz/ are left out, because no program links them. A license text that several crates ship is printed once, at the end, and each crate's entry prints the lines that stand above the text in its own file, which hold its copyright lines. Two texts count as the same when they differ only in spaces and line breaks.
+
+notices-data/crates.tsv, beside this script, is a tab-separated table with a reason in each row. SRC's own tools/vendor/notices-data/ is read too, for the texts and rows that only another program needs. The columns are:
+
+- kind: `build` for a crate that a build script uses, or `text` for a license whose text the crate does not ship.
+- crate: the crate's name.
+- value: for `build`, `absent` when nothing of the crate is in the program, or `output` when its output is. For `text`, the license's SPDX identifier.
+- reason: why, in a sentence. The file prints the reason of a `text` row.
+
+Another program runs the script from its pinned vtium, on its own tree. Its package build has no checkout of vtium, so its vendor archive carries this script and notices-data/ beside it.
+
+The same commit, target and features give the same bytes on every machine. The script reads the same files of a crate from the registry cache, from cargo's checkout of a git repository and from a vendor archive: it leaves out what a git crate's `exclude` and `include` keep out of the archive.
+"""
+
+import json
+import re
+import subprocess
+import sys
+import textwrap
+import tomllib
+from pathlib import Path
+
+DATA = "notices-data"
+# The license taken where a crate offers a choice: MIT first, which is vtium's own, then the other short ones. A license that deny.toml allows and this list does not name comes after these, in deny.toml's order.
+PREFERENCE = ("MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib")
+NOT_LINKED = ("tests", "benches", "examples", "fuzz")
+
+NOTICE_FILE = re.compile(r"licen[cs]e|copying|copyright|notice|patents|^authors(\.|$)|^(ofl|mit|apache|bsd|isc|zlib|cc0?|mpl)[-_.\d]*[a-z\d.-]*\.(txt|md)$", re.I)
+CODE = {".rs", ".c", ".cc", ".cpp", ".h", ".hpp", ".s", ".py", ".sh", ".js", ".ts", ".toml", ".json", ".yml", ".yaml", ".tsv", ".svg", ".html"}
+# The words a permission notice starts with. The lines above them in a license file are the crate's own, and the text from them on is the license's.
+GRANT = re.compile(r"permission\s+is\s+hereby\s+granted|permission\s+to\s+use,\s+copy|redistribution\s+and\s+use\s+in\s+source|this\s+software\s+is\s+provided\s+['‘]as-is", re.I)
+COPYRIGHT = re.compile(r"(?:copyright|\(c\)(?=\s*\d)|©)(?=.*(?:\d{4}|\(c\)|©|(?-i:\b[Tt]he [A-Z]|[A-Z][\w.]+ [A-Z])))", re.I)
+NOT_COPYRIGHT = re.compile(r"\[?yyyy|[<\[{](?:year|fullname|name)|name of (?:author|copyright)|copyright(?: and \w+)? (?:notice|licen|holder|owner|law|statement|interest)|\$\(", re.I)
+COMMENT = re.compile(r"\s*(?://+!?|/\*+!?|\*+/|\*+|#+!?|;+|--+|%+|<!--)\s?")
+
+
+class NoticesError(Exception):
+    pass
+
+
+# ---- cargo ----
+
+
+def cargo(src, *args):
+    done = subprocess.run(["cargo", *args], cwd=src, stdout=subprocess.PIPE, check=False)
+    if done.returncode != 0:
+        raise NoticesError(f"cargo {args[0]} failed in {src}. It runs with no network, so fetch the crates first: cargo fetch --locked")
+    return done.stdout.decode("utf-8")
+
+
+def parse_program(text):
+    """The packages and the features of a PROGRAM argument."""
+    names, _, features = text.partition(":")
+    packages = tuple(names.split("+"))
+    if not all(re.fullmatch(r"[\w-]+", p) for p in packages):
+        raise NoticesError(f"cannot read the program {text!r}: write PACKAGE, PACKAGE:FEATURES or PACKAGE+PACKAGE")
+    return packages, tuple(sorted(set(re.split(r"[\s,]+", features)) - {""}))
+
+
+def parse_tree(text):
+    """The packages of `cargo tree --prefix depth --format '|{p}'`: each root with every package below it, a procedural macro included and nothing below the macro. A package is its name, its version and the rest of its line."""
+    below, roots, path = {}, [], []
+    for line in filter(None, text.splitlines()):
+        found = re.fullmatch(r"(\d+)\|(\S+) v(\S+)(.*?)( \(\*\))?", line)
+        if not found:
+            raise NoticesError(f"cannot read cargo tree's line {line!r}")
+        depth, package = int(found[1]), (found[2], found[3], found[4])
+        del path[depth:]
+        if depth == 0:
+            roots.append(package)
+        elif not path[-1][2].startswith(" (proc-macro)"):
+            below.setdefault(path[-1], set()).add(package)
+        path.append(package)
+    closures = {}
+    for root in roots:
+        seen, todo = set(), [root]
+        while todo:
+            package = todo.pop()
+            if package not in seen:
+                seen.add(package)
+                todo.extend(below.get(package, ()))
+        closures[root] = seen
+    return closures
+
+
+def describe(package, by_name):
+    """cargo metadata's description of a package that cargo tree names."""
+    name, version, rest = package
+    found = by_name.get((name, version), [])
+    if len(found) > 1:
+        # Two sources of one version: cargo tree names the source of each that is not from crates.io.
+        def named(p):
+            source = (p["source"] or f"path+{Path(p['manifest_path']).parent}").partition("+")[2].partition("#")[0]
+            return source in rest
+        found = [p for p in found if named(p)] or [p for p in found if "crates.io" in (p["source"] or "")]
+    if len(found) != 1:
+        raise NoticesError(f"cargo metadata describes {len(found)} packages named {name} {version}")
+    return found[0]
+
+
+def linked(src, target, programs):
+    """The outside crates of the programs, each with the names of the programs that hold it, and one line about each program."""
+    metadata = json.loads(cargo(src, "metadata", "--format-version", "1", "--all-features", "--offline", "--locked", "--filter-platform", target))
+    by_name = {}
+    for p in metadata["packages"]:
+        by_name.setdefault((p["name"], p["version"]), []).append(p)
+    holders, about, compiled = {}, [], {}
+    for packages, features in programs:
+        args = [a for p in packages for a in ("-p", p)] + (["--features", " ".join(features)] if features else [])
+        tree = cargo(src, "tree", *args, "--target", target, "-e", "normal", "--prefix", "depth", "--format", "|{p}", "--offline", "--locked")
+        for root, closure in parse_tree(tree).items():
+            program = describe(root, by_name)
+            bins = [t["name"] for t in program["targets"] if "bin" in t["kind"]]
+            name = bins[0] if len(bins) == 1 else program["name"]
+            about.append(f"{name} {program['version']}" + (f", with the features {', '.join(features)}" if features else ""))
+            for package in closure:
+                p = describe(package, by_name)
+                compiled[p["id"]] = p
+                if p["source"] is not None:
+                    holders.setdefault(p["id"], set()).add(name)
+    return metadata, compiled, holders, sorted(about)
+
+
+def add_generators(metadata, compiled, holders, table):
+    """Adds the build dependencies whose output is in a program, and fails for one that the table does not name."""
+    packages = {p["id"]: p for p in metadata["packages"]}
+    for node in metadata["resolve"]["nodes"]:
+        user = compiled.get(node["id"])
+        if user is None or any("proc-macro" in t["kind"] for t in user["targets"]):
+            continue
+        for dep in node["deps"]:
+            used = packages[dep["pkg"]]
+            if used["source"] is None or not any(k["kind"] == "build" for k in dep["dep_kinds"]):
+                continue
+            row = table.get(("build", used["name"]))
+            if row is None:
+                raise NoticesError(f"the build script of {user['name']} uses {used['name']}, and crates.tsv does not say whether its output is in the program. Add a `build` row for it")
+            if "output" in row:
+                holders.setdefault(used["id"], set()).update(holders.get(user["id"], {"the build"}))
+
+
+# ---- licenses ----
+
+
+def alternatives(expression):
+    """The choices an SPDX expression offers, each a tuple of the licenses that hold together."""
+    tokens = re.findall(r"[()]|/|[^\s()/]+", expression)
+
+    def either(at):
+        out, at = both(at)
+        while at < len(tokens) and tokens[at] in ("OR", "/"):
+            more, at = both(at + 1)
+            out = out + more
+        return out, at
+
+    def both(at):
+        out, at = one(at)
+        while at < len(tokens) and tokens[at] == "AND":
+            more, at = one(at + 1)
+            out = [tuple(dict.fromkeys(a + b)) for a in out for b in more]
+        return out, at
+
+    def one(at):
+        if at < len(tokens) and tokens[at] == "(":
+            out, at = either(at + 1)
+            if at < len(tokens) and tokens[at] == ")":
+                return out, at + 1
+        elif at < len(tokens) and tokens[at] not in (")", "/", "OR", "AND", "WITH"):
+            if tokens[at + 1:at + 2] == ["WITH"] and at + 2 < len(tokens):
+                return [(f"{tokens[at]} WITH {tokens[at + 2]}",)], at + 3
+            return [(tokens[at],)], at + 1
+        raise NoticesError(f"cannot read the license expression {expression!r}")
+
+    out, at = either(0)
+    if at != len(tokens):
+        raise NoticesError(f"cannot read the license expression {expression!r}")
+    return out
+
+
+def choose(expression, allowed, shipped):
+    """The licenses taken from an expression: a choice whose licenses are all allowed, one whose texts the crate ships before one whose texts it does not."""
+    order = [*PREFERENCE, *(a for a in allowed if a not in PREFERENCE)]
+    open_to = [a for a in alternatives(expression) if all(license in allowed for license in a)]
+    if not open_to:
+        return None
+    return min(open_to, key=lambda a: (not set(a) <= shipped, len(a), [order.index(license) for license in a]))
+
+
+def words(text):
+    return " ".join(text.split())
+
+
+def recognize(text):
+    """The SPDX identifiers of the licenses whose texts a file holds, or an empty set for a file that holds none this function knows."""
+    t = words(text).lower()
+    found = set()
+    if "apache license" in t and "version 2.0, january 2004" in t:
+        found.add("Apache-2.0")
+    if "llvm exceptions to the apache 2.0 license" in t:
+        found.add("LLVM-exception")
+    if "boost software license" in t:
+        found.add("BSL-1.0")
+    if "permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files" in t:
+        found.add("NCSA" if "redistributions in binary form" in t else "MIT")
+    if re.search(r"permission to use, copy, modify, and(/or)? distribute this software for any purpose with or without fee", t):
+        found.add("ISC" if "above copyright notice" in t else "0BSD")
+    if "redistribution and use in source and binary forms" in t:
+        if "the origin of this software must not be misrepresented" in t:
+            found.add("bzip2-1.0.6")
+        else:
+            found.add("BSD-3-Clause" if "endorse or promote" in t else "BSD-2-Clause")
+    elif "altered source versions must be plainly marked" in t:
+        found.add("Zlib")
+    if "unicode license v3" in t:
+        found.add("Unicode-3.0")
+    if "free and unencumbered software released into the public domain" in t:
+        found.add("Unlicense")
+    return found
+
+
+# ---- a crate's own files ----
+
+
+def pattern(glob):
+    """A pattern of Cargo.toml's `exclude` or `include`, which are gitignore's, as a regular expression over a path from the crate's root and each folder above it."""
+    if glob.startswith("!"):
+        raise NoticesError(f"cannot follow the pattern {glob!r}")
+    anchored = "/" in glob.rstrip("/")
+    out = ""
+    for part in re.findall(r"\*\*/|/\*\*$|\*|\?|\[[^]]*\]|.", glob.strip("/")):
+        out += {"**/": "(?:.*/)?", "/**": "/.*", "*": "[^/]*", "?": "[^/]"}.get(part, part if part[0] == "[" and len(part) > 1 else re.escape(part))
+    return re.compile(out if anchored else f"(?:.*/)?{out}")
+
+
+def files_of(package):
+    """The files of a crate that its vendored copy holds too, as paths from its root, sorted, without those that no program links."""
+    root = Path(package["manifest_path"]).parent
+    excluded = included = None
+    if package["source"].startswith("git+"):
+        manifest = tomllib.loads(Path(package["manifest_path"]).read_text(encoding="utf-8")).get("package", {})
+        included = [pattern(g) for g in manifest.get("include", [])]
+        excluded = [pattern(g) for g in manifest.get("exclude", [])] if not included else []
+
+    def matches(patterns, path):
+        parts = path.split("/")
+        return any(p.fullmatch("/".join(parts[:n])) for p in patterns for n in range(1, len(parts) + 1))
+
+    out = []
+
+    def walk(folder, prefix):
+        for entry in folder.iterdir():
+            path = prefix + entry.name
+            if entry.is_dir():
+                # A folder with a Cargo.toml is another package, which cargo leaves out of this one.
+                if entry.name != ".git" and path not in NOT_LINKED and not (entry / "Cargo.toml").exists():
+                    walk(entry, path + "/")
+            elif path != package.get("license_file") and (matches(excluded or [], path) or (included and not matches(included, path))):
+                continue
+            else:
+                out.append(path)
+
+    walk(root, "")
+    return root, sorted(out)
+
+
+def read(path):
+    data = path.read_bytes()
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("latin-1")
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip("\n")
+
+
+def is_notice_file(path):
+    folders, name = path.split("/")[:-1], path.split("/")[-1]
+    if Path(name).suffix.lower() in CODE:
+        return False
+    return bool(NOTICE_FILE.search(name)) or any(re.fullmatch(r"licen[cs]es?", f, re.I) for f in folders)
+
+
+def comments(text):
+    """The comments of a source file, each a list of its lines without the comment marks."""
+    block, inside = [], False
+    for line in text.split("\n"):
+        starts = line.lstrip().startswith(("//", "/*", "#", ";", "%", "<!--"))
+        if inside or starts:
+            opened = inside or line.lstrip().startswith("/*")
+            inside = opened and "*/" not in line
+            line = re.sub(r"\*+/\s*$", "", line)
+            block.append((line[COMMENT.match(line).end():] if COMMENT.match(line) else line).rstrip())
+        elif block:
+            yield block
+            block = []
+    if block:
+        yield block
+
+
+def is_copyright(line):
+    return bool(COPYRIGHT.match(line)) and not NOT_COPYRIGHT.search(line)
+
+
+def bare(line):
+    """What a copyright line says, for comparing two of them: without its marks, its punctuation and a pointer to a file that follows it."""
+    line = re.sub(r"\bsee the\b.*|\blicensed under\b.*|all rights reserved", "", line, flags=re.I)
+    return words(re.sub(r"\(c\)|©|copyright|[^\w\s@-]", " ", line, flags=re.I)).lower()
+
+
+def copyright_lines(lines):
+    out = []
+    for line in lines:
+        line = line.strip()
+        while COMMENT.match(line):
+            line = line[COMMENT.match(line).end():]
+        if is_copyright(line):
+            out.append(line)
+    return out
+
+
+class Entry:
+    """One crate of the file."""
+
+    def __init__(self, package, holders, allowed, texts, table):
+        self.package, self.holders = package, holders
+        self.name, self.version = package["name"], package["version"]
+        expression = package.get("license")
+        self.macro = any("proc-macro" in t["kind"] for t in package["targets"])
+        root, paths = files_of(package)
+        found = {p: read(root / p) for p in paths if is_notice_file(p) or p == package.get("license_file")}
+        found = {p: t for p, t in found.items() if t}
+        held = {p: recognize(t) for p, t in found.items()}
+        shipped = set().union(*held.values())
+        if not expression:
+            raise NoticesError(f"{self.name} {self.version} declares no SPDX license expression in its Cargo.toml")
+        self.taken = choose(expression, allowed, shipped)
+        if self.taken is None:
+            raise NoticesError(f"deny.toml allows no license of {self.name} {self.version}, which is under {expression}")
+        offered = {part for a in alternatives(expression) for license in a for part in license.split(" WITH ")} | {"LLVM-exception"}
+        taken = {part for license in self.taken for part in license.split(" WITH ")}
+        left_out = [p for p in found if "/" not in p and held[p] and held[p] <= offered and not held[p] & taken]
+        # Each part is a heading, the lines printed under it, and the text that follows them, or None. Files that say the same are one part.
+        same = {}
+        for path in found:
+            if path not in left_out:
+                head, text = split(found[path])
+                same.setdefault((tuple(head), words(text)), ([], head, text))[0].append(path)
+        self.parts = [(f"{', '.join(names)}:", head, text) for names, head, text in same.values()]
+        self.missing = [license for license in self.taken if not {license.split(" WITH ")[0]} & shipped]
+        if self.missing:
+            authors = ", ".join(package.get("authors") or []) or "none"
+            self.parts.append((f"The crate ships no text of its license. Its Cargo.toml names these authors: {authors}", [], None))
+        for license in self.missing:
+            row = table.get(("text", self.name))
+            if license in texts:
+                self.parts.append((f"The standard text of {license}:", *split(texts[license])))
+            elif row and license in row:
+                self.parts.append((f"{license}: {row[license]}", [], None))
+            else:
+                raise NoticesError(f"{self.name} {self.version} ships no text of {license}, and {DATA}/{license}.txt does not exist. Add the license's standard text there, or a `text` row to crates.tsv")
+        self.add_source(root, [p for p in paths if p not in found], [found[p] for p in left_out])
+
+    def add_source(self, root, paths, left_out):
+        """Adds the notices inside the crate's source, and the copyright lines of the files that are not printed."""
+        printed = {bare(line) for _, head, text in self.parts for line in copyright_lines([*head, *(text or "").split("\n")])}
+        lines = [line for text in left_out for line in copyright_lines(text.split("\n"))]
+        seen, whole = set(), {words(text) for _, _, text in self.parts if text}
+        for path in paths:
+            data = (root / path).read_bytes()
+            if not re.search(rb"copyright|\(c\)|\xc2\xa9", data, re.I) or b"\0" in data:
+                continue
+            text = read(root / path)
+            if re.match(r"readme", path.split("/")[-1], re.I):
+                lines += copyright_lines(text.split("\n"))
+                continue
+            for block in comments(text):
+                own = copyright_lines(block)
+                notice = "\n".join(block).strip("\n")
+                if own and GRANT.search(notice):
+                    head, text = split(notice)
+                    # The crate's own license once more, as the header of a source file, adds nothing.
+                    if words(notice) not in seen and not (words(text) in whole and {bare(line) for line in own} <= printed):
+                        seen.add(words(notice))
+                        self.parts.append((f"In {path}:", head, text))
+                        printed |= {bare(line) for line in own}
+                else:
+                    lines += own
+        more = {}
+        for line in lines:
+            if bare(line) not in printed:
+                more.setdefault(bare(line), line)
+        if more:
+            self.parts.append(("Other copyright lines in its files:", [more[k] for k in sorted(more)], None))
+
+
+def split(text):
+    """The lines above a license text, and the text from its first words on. A file without a permission notice is a text alone."""
+    found = GRANT.search(text)
+    if not found:
+        return [], text
+    start = text.rfind("\n", 0, found.start()) + 1
+    return [line.strip() for line in text[:start].split("\n") if line.strip()], text[start:]
+
+
+# ---- the file ----
+
+
+INTRODUCTION = (
+    "This file holds the copyright and license notices of the crates, the Rust libraries by other authors, that are linked into the programs below, built for {target}.",
+    "Each entry names a crate, its version, its repository and its license, and then gives the notices that its source carries. Where a crate offers a choice of licenses, the entry names the one that is taken here. A text that several entries share is printed once, in the second part, and each entry gives the lines that stand above the text in the crate's own file.",
+    "The Rust standard library, which each program links too, is not a crate of this list.",
+)
+
+
+def indent(text, by="    "):
+    return "".join((by + line).rstrip() + "\n" for line in text.split("\n"))
+
+
+def render(entries, target, about):
+    entries = sorted(entries, key=lambda e: (e.name, e.version, e.package["source"]))
+    uses, wording = {}, {}
+    for entry in entries:
+        for _, _, text in entry.parts:
+            if text:
+                uses[words(text)] = uses.get(words(text), 0) + 1
+                wording[words(text)] = min(wording.get(words(text), text), text)
+    # The shared texts, numbered in the order the entries first name them.
+    shared = {}
+    for entry in entries:
+        for _, _, text in entry.parts:
+            if text and uses[words(text)] > 1:
+                shared.setdefault(words(text), len(shared) + 1)
+    rule, line = "=" * 72, "-" * 72
+    out = ["Notices of the linked crates\n", rule + "\n\n"]
+    first, *rest = (textwrap.fill(p.format(target=target), 72, break_long_words=False, break_on_hyphens=False) for p in INTRODUCTION)
+    programs = [textwrap.fill(a, 72, initial_indent="- ", subsequent_indent="  ", break_on_hyphens=False) for a in about]
+    out.append("\n\n".join([first, "\n".join(programs), *rest]) + "\n")
+    out.append(f"\n{rule}\nThe crates\n{rule}\n")
+    for entry in entries:
+        p = entry.package
+        license, taken = p["license"], " AND ".join(entry.taken)
+        out.append(f"\n{line}\n{entry.name} {entry.version}\n")
+        out.append(f"Repository: {p.get('repository') or 'none named'}\n")
+        out.append(f"License: {license}" + (f", taken under {taken}\n" if len(alternatives(license)) > 1 else "\n"))
+        out.append(("Writes code that is compiled into: " if entry.macro else "Linked into: ") + ", ".join(sorted(entry.holders)) + "\n")
+        for heading, head, text in entry.parts:
+            out.append(f"\n{heading}\n")
+            if head:
+                out.append(indent("\n".join(head)))
+            if text and words(text) in shared:
+                out.append(f"    [text {shared[words(text)]}]\n")
+            elif text:
+                out.append(("\n" if head else "") + indent(text))
+    out.append(f"\n{rule}\nThe texts that several entries share\n{rule}\n")
+    for key, number in shared.items():
+        out.append(f"\n{line}\n[text {number}]\n\n{indent(wording[key])}")
+    return "".join(out)
+
+
+def data_of(src):
+    """The standard license texts and the table's rows, from the folder beside this script and from SRC's own."""
+    texts, table = {}, {}
+    for folder in dict.fromkeys(((Path(__file__).resolve().parent / DATA), (src / "tools/vendor" / DATA).resolve())):
+        for path in sorted(folder.glob("*.txt")):
+            texts[path.stem] = read(path)
+        rows = folder / "crates.tsv"
+        for n, row in enumerate(rows.read_text(encoding="utf-8").splitlines()[1:] if rows.exists() else [], 2):
+            fields = row.split("\t")
+            if len(fields) != 4 or not all(fields) or fields[0] not in ("build", "text") or (fields[0] == "build" and fields[2] not in ("absent", "output")):
+                raise NoticesError(f"cannot read line {n} of {rows}")
+            table.setdefault((fields[0], fields[1]), {})[fields[2]] = fields[3]
+    return texts, table
+
+
+def host(src):
+    found = re.search(r"^host: (\S+)$", cargo(src, "-vV"), re.M)
+    if not found:
+        raise NoticesError("cargo -vV names no host")
+    return found[1]
+
+
+def notices_of(src, target, programs):
+    """The file for the programs of the source tree at src, as text."""
+    allowed = tomllib.loads((src / "deny.toml").read_text(encoding="utf-8"))["licenses"]["allow"]
+    texts, table = data_of(src)
+    metadata, compiled, holders, about = linked(src, target, programs)
+    add_generators(metadata, compiled, holders, table)
+    packages = {p["id"]: p for p in metadata["packages"]}
+    return render([Entry(packages[i], names, allowed, texts, table) for i, names in holders.items()], target, about)
+
+
+def main(argv):
+    target = None
+    if "--target" in argv[:-1]:
+        at = argv.index("--target")
+        target = argv[at + 1]
+        argv = argv[:at] + argv[at + 2:]
+    if len(argv) < 4 or argv[0] != "write" or any(a.startswith("-") for a in argv):
+        print("usage: notices write SRC OUT [--target TRIPLE] PROGRAM...", file=sys.stderr)
+        return 2
+    src, out = Path(argv[1]), Path(argv[2])
+    try:
+        text = notices_of(src, target or host(src), [parse_program(p) for p in argv[3:]])
+    except NoticesError as e:
+        print(f"notices: {e}", file=sys.stderr)
+        return 1
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(text, encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
