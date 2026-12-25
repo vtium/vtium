@@ -536,3 +536,112 @@ fn a_glyph_explanation_must_name_a_requested_character() {
     ));
     dir.reaped();
 }
+
+#[test]
+fn local_refusals_send_nothing_and_the_next_question_reaches_the_same_helper() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    use vtium_settings::batch::{Batch, Entry};
+    let dir = Files::new();
+    let path = Path::new("/etc/hostname");
+    let expected = wire::DescribeAsk { path: path.into() }.encode();
+    // Record exactly one request before sending the answer. Even a stray
+    // active batch before the valid question will change the first bytes.
+    let after = format!(
+        r#"dd bs=1 count={} of="$0.sent" 2>/dev/null || exit 1
+printf '\023\000\000\000\001\000\000\000x'
+while read -r unused; do :; done"#,
+        expected.len()
+    );
+    let helper = dir.start(&hello(PAIR, b"v"), &after);
+    let mut client = ready(helper.start(None));
+    let invalid = Path::new(OsStr::from_bytes(b"/tmp/f\xff.ttf"));
+    assert_eq!(
+        client.describe(invalid),
+        Err(Failure::NotSent(Invalid::PathUtf8))
+    );
+    assert_eq!(
+        client.describe(Path::new("relative")),
+        Err(Failure::NotSent(Invalid::RelativePath))
+    );
+    assert_eq!(
+        client.describe(Path::new("/a\0b")),
+        Err(Failure::NotSent(Invalid::PathNul))
+    );
+    let mut long = frit();
+    long.name = "a".repeat(wire::NAME_BYTES_MAX + 1);
+    assert_eq!(
+        client.cell(&long, 8),
+        Err(Failure::NotSent(Invalid::FritNameBytes(
+            wire::NAME_BYTES_MAX
+        )))
+    );
+    let mut large = frit();
+    large.text = "a".repeat(vtium_font_helper::frit::FRIT_BYTES_MAX + 1);
+    let empty = Batch::new(vec![]);
+    assert_eq!(
+        client.sources(&large, Some((0, &empty))),
+        Err(Failure::NotSent(Invalid::FritTextBytes(
+            vtium_font_helper::frit::FRIT_BYTES_MAX
+        )))
+    );
+    let unreadable = Batch::new(vec![Entry::Path(invalid.into())]);
+    assert_eq!(
+        client.sources(&frit(), Some((0, &unreadable))),
+        Err(Failure::NotSent(Invalid::PathUtf8))
+    );
+    let owner = rustix::process::geteuid().as_raw().saturating_add(1);
+    assert_eq!(
+        client.sources(&frit(), Some((owner, &empty))),
+        Err(Failure::NotSent(Invalid::BatchOwner))
+    );
+    let image = vec![0; vtium_render::POINTER_SVG_BYTES_MAX + 1];
+    assert_eq!(
+        client.pointer(PointerShape::Text, Pointer::Svg(&image), 16),
+        Err(Failure::NotSent(Invalid::SvgBytes(
+            vtium_render::POINTER_SVG_BYTES_MAX
+        )))
+    );
+    let glyphs = Glyphs::new(
+        Cell {
+            width: 8,
+            height: 8,
+        },
+        vec![65; wire::FIRST_MAX + 1],
+    );
+    assert_eq!(
+        client.glyphs(&frit(), glyphs).err(),
+        Some(Failure::NotSent(Invalid::Codepoints(wire::FIRST_MAX)))
+    );
+    assert_eq!(client.describe(path), Ok(Described::NotAFont("x".into())));
+    assert_eq!(std::fs::read(dir.0.join("helper.sent")).unwrap(), expected);
+}
+
+#[test]
+fn a_sandbox_report_cannot_repeat_or_follow_an_answer() {
+    let dir = Files::new();
+    let report = frame(wire::FRAME_SANDBOX, &[0, 1, 1, 0]);
+    let answer = frame(wire::FRAME_SOURCES, &[]);
+    for first in [&report, &answer] {
+        let bytes = [
+            hello(PAIR, b"v"),
+            first.clone(),
+            report.clone(),
+            answer.clone(),
+        ]
+        .concat();
+        let mut client = ready(
+            dir.start(&bytes, "while read -r unused; do :; done")
+                .start(None),
+        );
+        if first == &answer {
+            assert!(client.sources(&frit(), None).is_ok());
+        }
+        assert_eq!(client.sources(&frit(), None), Err(Failure::Malformed));
+        dir.reaped();
+        assert_eq!(
+            client.describe(Path::new("relative")),
+            Err(Failure::Finished)
+        );
+    }
+}

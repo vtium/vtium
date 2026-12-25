@@ -31,7 +31,7 @@ pub(super) fn deadline(
     wait: Duration,
     until: Option<Instant>,
 ) -> Result<Instant, Failure> {
-    let end = start.checked_add(wait).ok_or(Failure::Limit)?;
+    let end = start.checked_add(wait).ok_or(Failure::InvalidTimeout)?;
     let end = until.map_or(end, |limit| limit.min(end));
     remaining(end)?;
     Ok(end)
@@ -71,7 +71,9 @@ fn transfer(
             Err(Errno::AGAIN) => {}
             Err(e) => return Err(e.into()),
         }
-        let wait = remaining(end)?.try_into().map_err(|_| Failure::Limit)?;
+        let wait = remaining(end)?
+            .try_into()
+            .map_err(|_| Failure::InvalidTimeout)?;
         match poll(&mut [PollFd::new(&fd, events)], Some(&wait)) {
             Ok(0) => return Err(Failure::Deadline),
             Ok(_) | Err(Errno::INTR) => {}
@@ -168,9 +170,10 @@ impl<'a> Exchange<'a> {
     pub(super) fn new(
         process: &'a mut Process,
         limits: Limits,
+        started: Instant,
         until: Option<Instant>,
     ) -> Result<Self, Failure> {
-        let end = deadline(now(), limits.answer, until)?;
+        let end = deadline(started, limits.answer, until)?;
         Ok(Self {
             process,
             end,
@@ -190,7 +193,9 @@ impl<'a> Exchange<'a> {
             let n = transfer(fd, PollFlags::OUT, self.end, || {
                 rustix::io::write(fd, bytes)
             })?;
-            bytes = bytes.get(n..).ok_or(Failure::Malformed)?;
+            bytes = bytes
+                .get(n..)
+                .ok_or(Failure::Io(io::ErrorKind::InvalidData))?;
         }
         Ok(())
     }

@@ -6,8 +6,8 @@
 //! No request goes to a child until its own greeting has passed both checks.
 //!
 //! A refused file, a missing pointer and a font set with no text font are
-//! answers. A [`Failure`] means the answer is unknown. It ends the client
-//! immediately so a late reply cannot answer the next question.
+//! answers. [`Failure::NotSent`] leaves the client ready for another question.
+//! Every other failure ends it so a late reply cannot answer the next one.
 //!
 //! References:
 //! - ADR-1210 D2 and D3: the greeting and the client's responsibilities.
@@ -23,7 +23,9 @@ use crate::serve::{FRAME_FAILED, FRAME_GREETING, PROTOCOL, REASON_BYTES_MAX};
 
 mod answers;
 mod transport;
-pub use answers::{CellAnswer, Described, GlyphAnswer, Glyphs, Pointer, PointerAnswer, Sources};
+pub use answers::{
+    CellAnswer, Described, GlyphAnswer, Glyphs, Invalid, Pointer, PointerAnswer, Sources,
+};
 use transport::{Exchange, Process, deadline, now};
 
 /// The program and the options that locate its fonts. The client supplies
@@ -98,9 +100,16 @@ pub enum Start {
 /// on screen. The helper's own reason is bounded and safe for a terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
+    /// The client rejected the question before writing anything. Only
+    /// this failure lets the caller ask another question on this client.
+    NotSent(Invalid),
+    /// A configured wait cannot be represented by the clock.
+    InvalidTimeout,
     Deadline,
     Ended,
+    /// The helper sent bytes outside the expected form.
     Malformed,
+    /// The helper's greeting or answer exceeded a bound.
     Limit,
     Helper(String),
     Account,
@@ -122,6 +131,7 @@ impl From<io::Error> for Failure {
 #[derive(Debug)]
 pub struct Client {
     process: Option<Process>,
+    uid: u32,
     pair: Pair,
     limits: Limits,
     until: Option<Instant>,
@@ -149,9 +159,12 @@ impl Helper {
         let until = self
             .limits
             .total
-            .map(|d| started.checked_add(d).ok_or(Failure::Limit))
+            .map(|d| started.checked_add(d).ok_or(Failure::InvalidTimeout))
             .transpose()?;
         let end = deadline(started, self.limits.start, until)?;
+        let uid = self
+            .account
+            .map_or_else(|| rustix::process::geteuid().as_raw(), |(uid, _)| uid);
         let process = Process::spawn(self)?;
         let (kind, len) = process.header(end)?;
         match kind {
@@ -189,6 +202,7 @@ impl Helper {
         }
         Ok(Start::Ready(Client {
             process: Some(process),
+            uid,
             pair,
             limits: self.limits,
             until,
@@ -202,16 +216,22 @@ impl Client {
         self.pair
     }
 
-    fn ask<T>(
+    // Preparation has no access to the pipes. Only a question that
+    // passed every check can reach the exchange, even in two parts.
+    fn ask<Q, T>(
         &mut self,
-        question: impl FnOnce(&mut Exchange<'_>) -> Result<T, Failure>,
+        prepare: impl FnOnce() -> Result<Q, Invalid>,
+        question: impl FnOnce(&mut Exchange<'_>, Q) -> Result<T, Failure>,
     ) -> Result<T, Failure> {
         let process = self.process.as_mut().ok_or(Failure::Finished)?;
-        let result = Exchange::new(process, self.limits, self.until).and_then(|mut exchange| {
-            let answer = question(&mut exchange)?;
-            exchange.check()?;
-            Ok(answer)
-        });
+        let started = now();
+        let request = prepare().map_err(Failure::NotSent)?;
+        let result =
+            Exchange::new(process, self.limits, started, self.until).and_then(|mut exchange| {
+                let answer = question(&mut exchange, request)?;
+                exchange.check()?;
+                Ok(answer)
+            });
         if result.is_err() {
             self.process.take();
         }
