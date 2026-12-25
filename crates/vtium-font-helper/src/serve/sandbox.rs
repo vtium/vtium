@@ -87,7 +87,7 @@ fn limits() -> Result<(), String> {
 /// `Uid:`'s real, effective, saved and filesystem uids, or `Groups:`'s
 /// supplementary groups; `None` when the line is missing or a field is not
 /// a number.
-pub(super) fn status_ids(status: &str, key: &str) -> Option<Vec<u32>> {
+pub(crate) fn status_ids(status: &str, key: &str) -> Option<Vec<u32>> {
     let line = status.lines().find_map(|l| l.strip_prefix(key))?;
     line.split_whitespace().map(|id| id.parse().ok()).collect()
 }

@@ -285,6 +285,7 @@ pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
+pub(crate) use sandbox::status_ids;
 pub use sandbox::{NoDomain, SHED_VAR, command};
 pub use wire::{
     ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_MADE, ASK_PARTS, ActiveAsk, BATCH,
@@ -307,7 +308,8 @@ pub use wire::{leave_out_request, reading_request};
 
 /// The layout and meaning of requests and replies. Raise this number
 /// and change [`REQUEST_MAGIC`] together, so that clients which start the
-/// helper without a greeting also refuse a different layout.
+/// helper without a greeting also refuse a different layout. The console
+/// keeps copies in `vtium/src/helper/wire.rs` and `vtium/src/pointer_file.rs`.
 pub const PROTOCOL: u32 = 1;
 
 /// Which files the helper recognizes, how it describes fonts and why it

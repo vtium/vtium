@@ -37,6 +37,7 @@ macro_rules! static_message {
 
 pub mod bdf;
 pub mod child;
+pub mod client;
 pub mod cover;
 pub mod decode;
 pub mod describe;
