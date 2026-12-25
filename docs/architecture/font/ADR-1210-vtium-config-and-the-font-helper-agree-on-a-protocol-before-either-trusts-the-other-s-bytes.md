@@ -11,12 +11,19 @@ basis:
   - evidence: "Read 2026-12-24 at 65f2e0522: vtium-font-helper's serve/wire.rs opens each request with VTVSREQA and refuses another layout. A reply starts with a kind and a length, and nothing in it names a version."
   - evidence: "Read 2026-12-24 at 65f2e0522: vtium-config-core's found/cache.rs keeps the helper's font descriptions, and accepts the file when its layout and vtium-config's own version match. The helper's version is no part of it."
   - evidence: "Read 2026-12-24 at 65f2e0522: vtium-font-helper's serve/args.rs refuses an option it does not know, says why in a failed frame on standard output, and exits with status 2 before it reads a request."
+  - evidence: "Read 2026-12-24 at d14978adf: vtium-config-core's discover.rs starts another helper after every 256 font files, and vtium-config's helper/steps.rs shows and saves answers while a scan still runs."
+  - evidence: "Read 2026-12-24 at d14978adf: batch/needed.rs and flowcli/mod.rs in vtium-config-core drop the fonts whose answer is unknown, and commands/mod.rs gives no warnings where the helper fails."
 agent:
   name: Claude
   model: claude-opus-5-6
+considered:
+  - operator: advisor
+    said: "I'd keep one protocol until beta, with these changes. D5 is the largest gap. One scan can run many helpers. … Observable 19 promises a rescan on every upgrade. I'd narrow it to every change of description revision. … D2 needs a permanently stable, small, bounded hello format independent of N. … D4 also needs a caller audit."
+    via: Leander, a Codex session, over attend, 2026-12-24, after reading this record at c255dea9b against the code; D2, D4 and D5 were changed to match
 observable:
   - "With a font helper of another protocol installed, vtium-config opens, edits and saves settings, and says once which package to upgrade."
-  - "After an upgrade of the font helper alone, vtium-config asks it about each font again and shows no description from before."
+  - "After an upgrade of the font helper that changes its descriptions, vtium-config asks it about each font again and shows no description from before."
+  - "When the helper is replaced in the middle of a scan, no list and no cache holds answers of both."
   - "The console starts the font helper with the same words as before."
 status: proposed
 date: 2026-12-24
@@ -57,13 +64,24 @@ A test keeps the encoded bytes of each request and reply beside the number, and 
 
 ### D2: the program names its number, and the helper answers first
 
-A client starts the helper with `--protocol N`. The helper's first frame is then its own number, the revision of its font descriptions, and its release version for messages. The client reads that frame before it sends a request, within the deadline it has for the start.
+A client starts the helper with `--protocol N` as its first option. The helper's first frame is then a greeting: its own number, the revision of its font descriptions, and its release version for messages.
 
-- A helper that speaks another number still sends that frame, and then ends.
-- A helper from before this decision refuses the option. The client takes the refusal as another protocol, not as a failure of the fonts.
-- No answer in time, or bytes that are not that frame, count as no helper. The client never tries to read anything after them.
+- **The greeting's form never changes,** whatever the number is, and it has a small fixed bound. It is the one thing that two versions can always read of each other.
+- **The helper sends it once, before it waits for a request.** It sends it after its own setup, because it may start itself again on the way there. Today's report on the sandbox waits for the first request, so the greeting cannot travel with that.
+- **The client sends nothing until it has read the greeting.** The wait counts against the deadline for the start.
 
-The check happens on the process that the client goes on to use, so the program cannot be replaced between the two. Without the option the helper behaves as before, so the console's start does not change.
+A client tells four outcomes apart, and never by reading the words of a message:
+
+| What comes | What it means |
+|---|---|
+| A greeting with the client's number | They fit |
+| A greeting with another number | They do not fit. The helper then ends |
+| A failure frame before any greeting | The helper is older than this decision, or could not start. The client says both, with the helper's reason, cut short and without control characters |
+| Nothing in time, or any other bytes | No helper. The client reads nothing after them |
+
+In each case but the first, the client ends the process and waits for it, and the failure ends the whole piece of work. It does not try again for each font.
+
+The check happens on the process that the client goes on to use. Without the option the helper behaves as before, so the console's start does not change. A `vtium-config` from before this decision sends no number, so a change that raises the number also changes the marker that opens a request. The helper then refuses the old client, as it refuses another layout today.
 
 ### D3: vtium owns the client
 
@@ -72,17 +90,23 @@ A library in vtium offers what a program needs of the helper: a cell's size, a s
 ### D4: when they do not match
 
 - `vtium-config` opens, edits, checks and saves as usual. Where a preview or a font list would stand, it says that the font helper speaks another protocol and names the package to upgrade. It says so once in a session.
-- An answer that did not come is unknown. It is never shown as a missing font, an empty list or a passed check.
+- An answer that did not come is unknown. It is never shown as a missing font, an empty list or a passed check. Some callers drop such answers today, so the work goes through each of them.
 - A step that needs a certain answer, such as the check that an install draws its text, stops and says why, as it does today when the helper fails.
 - The packages state the number too. The console's package provides it and `vtium-config`'s package requires it, so a package manager upgrades both or neither. The check at the start is for everything a package manager does not see, such as a build of one's own.
 
-### D5: the cache names the helper's descriptions
+### D5: a scan and its cache belong to one revision
 
-The cache of font descriptions also holds the revision that the helper gave at its start, and a cache with another revision is not used. `vtium-config` asks for the revision once for each scan, before it trusts a cached answer. It does not start a process for each font.
+The revision of the font descriptions goes up when a description's bytes change, and also when the helper recognizes other files as fonts or gives other reasons for refusing one. The cache keeps both kinds of answer.
+
+- **The cache holds the number and the revision** that its answers came from. Another pair makes it unused.
+- **A scan asks for the pair before it uses the cache,** also when the cache answers for every font. It asks once, and does not start a process for each font.
+- **Each helper the scan starts later must give the same pair,** before the client sends it a path. A long scan starts several, and an upgrade can fall between two of them.
+- **Where the pair changes, the scan's answers are thrown away,** those already on screen included, and the scan starts again once. If it changes again, the rest is unknown. No list and no cache ever holds answers of two revisions.
+- **Without a valid greeting,** the cache is neither used nor rewritten.
 
 ### D6: the order
 
-The helper learns the option first. Then the client arrives with its tests, and `vtium-config`'s callers move to it in groups: glyphs, pointers, sources, descriptions. The cache follows the descriptions. All of it is in place before `vtium-config` has a package of its own.
+The helper learns the option first. Then the client arrives with its tests, and `vtium-config`'s callers move to it in groups: glyphs, pointers, sources, descriptions. The cache follows the descriptions. The tests replace the helper alone at each of these points: before a scan whose fonts are all in the cache, after the first 256 of 257 new fonts, and in the command line's scan as well as the screen's. All of it is in place before `vtium-config` has a package of its own.
 
 ## Consequences
 
