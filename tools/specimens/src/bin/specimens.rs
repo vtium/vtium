@@ -21,15 +21,13 @@
 //! what is committed; it exits 0 when no accepted profile moved, 1 when
 //! one did, and 2 when it cannot run. Both generate the glyphs of the
 //! built-in look `default`, the desktop frit and the tiny5 frit through
-//! vtium-config's engine from the fonts `fetch-fonts` keeps in the cache,
-//! and skip the profiles drawn from them, saying why, without them.
+//! vtium-font-helper's engine from the fonts `fetch-fonts` keeps in the
+//! cache, and skip the profiles drawn from them, saying why, without them.
 //! `fetch-fonts` copies Cullet Mono's faces from the folder `--cullet-mono
-//! DIR` names, which `make cullet-mono` writes, and Terminus's files from
-//! the folder `--font-files DIR` names, which `make font-files` stages.
-//! Both still take `--helper PATH`, which the Makefile passes, and ignore
-//! it. `card`
-//! writes a page of the card's bytes to standard output, for `cat` on a VT
-//! of that size.
+//! DIR` names, which `make cullet-mono` writes, and Terminus's files from the
+//! folder `--font-files DIR` names, which `make font-files` stages.
+//! `card` writes a page of the card's bytes to standard output, for `cat` on
+//! a VT of that size.
 //!
 //! The VT review's walk (`tools/vt/accept.sh`) asks its questions on the
 //! card's screens through the last six. `questions` prints one line for
@@ -106,28 +104,6 @@ fn specimens_dir() -> PathBuf {
     Path::new(HERE).join("../../docs/specimens")
 }
 
-/// The options after a command: `--review DIR`, and `--helper PATH`,
-/// taken once and ignored.
-#[derive(Default)]
-struct Options {
-    helper: bool,
-    review: Option<PathBuf>,
-}
-
-fn options(args: &[String]) -> Option<Options> {
-    let mut o = Options::default();
-    let mut it = args.iter();
-    while let Some(flag) = it.next() {
-        let value = PathBuf::from(it.next()?);
-        match flag.as_str() {
-            "--helper" if !o.helper => o.helper = true,
-            "--review" if o.review.is_none() => o.review = Some(value),
-            _ => return None,
-        }
-    }
-    Some(o)
-}
-
 fn sources() -> Sources {
     // each cell once, though several profiles draw in it
     let cells = |pick: fn(Glyphs) -> bool| -> Vec<Cell> {
@@ -187,14 +163,9 @@ fn main() -> ExitCode {
         return usage();
     };
     match (command.as_str(), rest) {
-        ("draw", rest) => match options(rest) {
-            Some(o) => draw_all(&o),
-            None => usage(),
-        },
-        ("check", rest) => match options(rest) {
-            Some(o) if o.review.is_none() => check_all(),
-            _ => usage(),
-        },
+        ("draw", []) => draw_all(None),
+        ("draw", [flag, dir]) if flag == "--review" => draw_all(Some(Path::new(dir))),
+        ("check", []) => check_all(),
         ("fetch-fonts", [cullet, built, files, staged])
             if cullet == "--cullet-mono" && files == "--font-files" =>
         {
@@ -263,7 +234,7 @@ fn check_all() -> ExitCode {
     }
 }
 
-fn draw_all(o: &Options) -> ExitCode {
+fn draw_all(review: Option<&Path>) -> ExitCode {
     let sources = sources();
     let drawn = match check::write(&specimens_dir(), &sources) {
         Ok(d) => d,
@@ -276,7 +247,7 @@ fn draw_all(o: &Options) -> ExitCode {
     for (p, why) in &drawn.skipped {
         println!("specimens: skipped {}: {why}", p.name);
     }
-    let Some(review) = &o.review else {
+    let Some(review) = review else {
         return ExitCode::SUCCESS;
     };
     if let Err(e) = std::fs::create_dir_all(review) {

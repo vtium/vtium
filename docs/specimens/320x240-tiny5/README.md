@@ -24,4 +24,4 @@ font-name=tiny5
 font-size=0
 ```
 
-The screens here draw the glyphs that the font helper, vtium-config, generates from the shipped font set and Tiny5 Mono's BDF file. `make specimens-fonts` fetches that file, pinned by commit and SHA-256, and the font set's `source=` line points at the fetched copy. `tools/specimens/README.md` describes how. Where that file is missing, the check skips this profile while it is unapproved, and fails it once it is accepted.
+The screens here draw the glyphs that the font helper, vtium-font-helper, generates from the shipped font set and Tiny5 Mono's BDF file. `make specimens-fonts` fetches that file, pinned by commit and SHA-256, and the font set's `source=` line points at the fetched copy. `tools/specimens/README.md` describes how. Where that file is missing, the check skips this profile while it is unapproved, and fails it once it is accepted.

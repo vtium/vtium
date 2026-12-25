@@ -492,7 +492,7 @@ bin_src=$fetched
 # from the copy this run makes.
 if [ -n "$helper" ]; then
 	helper=$(readlink -m -- "$helper")
-	[ -f "$helper" ] && [ -x "$helper" ] || die "no glyph helper at $helper: build it first (make config-release)"
+	[ -f "$helper" ] && [ -x "$helper" ] || die "no glyph helper at $helper: build it first (make font-helper-release)"
 	fetch "$helper" || die "$user cannot read the glyph helper $helper"
 	[ "$fkind" = file ] || die "$helper is a symlink; the run copies only the file it checked"
 	check_file "$helper" "vtium, as root, would start it"

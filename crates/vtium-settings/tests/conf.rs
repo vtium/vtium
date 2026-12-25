@@ -2,14 +2,7 @@
 //! ADR-1403 D8): only the lines a change needs move, every other byte
 //! stays, and no reader or edit reaches past the first section heading.
 
-use std::path::Path;
-
-use vtium_settings::{ConfEdit, Edit, edit_conf, key_line, setting, switch};
-
-fn example() -> String {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium/install/vtium.conf.example");
-    std::fs::read_to_string(path).expect("the shipped example")
-}
+use vtium_settings::{ConfEdit, EXAMPLE, Edit, edit_conf, key_line, setting, switch};
 
 /// The lines of `a` and `b` that differ, by number.
 fn changed(a: &str, b: &str) -> Vec<(usize, String, String)> {
@@ -31,14 +24,13 @@ fn changed(a: &str, b: &str) -> Vec<(usize, String, String)> {
 
 #[test]
 fn the_shipped_example_with_no_change_is_byte_identical() {
-    let text = example();
-    assert_eq!(edit_conf(&text, &[]).expect("no edit"), text);
+    assert_eq!(edit_conf(EXAMPLE, &[]).expect("no edit"), EXAMPLE);
 }
 
 #[test]
 fn a_new_font_size_in_the_shipped_example_adds_one_line_below_its_comment() {
-    let text = example();
-    let out = edit_conf(&text, &[Edit::Set("font-size", "12")]).expect("the edit");
+    let text = EXAMPLE;
+    let out = edit_conf(text, &[Edit::Set("font-size", "12")]).expect("the edit");
     let at = text
         .lines()
         .position(|l| l == "#font-size=0")
@@ -126,8 +118,8 @@ fn unset_comments_out_every_line_that_sets_the_key() {
 
 #[test]
 fn a_switch_is_written_as_vtium_writes_switches() {
-    let text = example();
-    let out = edit_conf(&text, &[Edit::Switch("allow-font-ops", false)]).expect("the edit");
+    let text = EXAMPLE;
+    let out = edit_conf(text, &[Edit::Switch("allow-font-ops", false)]).expect("the edit");
     let at = text
         .lines()
         .position(|l| l == "#allow-font-ops")
@@ -160,7 +152,7 @@ fn setting_reads_the_value_vtium_takes() {
     let text = "font-size=10\n#font-size=3\nfont-size = 11 # x\nbell\nno-bell\n";
     assert_eq!(setting(text, "font-size"), Some("11".to_owned()));
     assert_eq!(setting(text, "font-name"), None);
-    assert_eq!(setting(&example(), "font-size"), None);
+    assert_eq!(setting(EXAMPLE, "font-size"), None);
 }
 
 // ADR-1005 D10: an empty value is a key binding's way to take no key, so
@@ -244,7 +236,7 @@ fn switch_reads_the_last_line_that_sets_it() {
     assert_eq!(switch("bell\nno-bell # quiet\n", "bell"), Some(false));
     assert_eq!(switch("no-bell\n  bell\n", "bell"), Some(true));
     assert_eq!(switch("#no-bell\n", "bell"), None);
-    assert_eq!(switch(&example(), "allow-font-ops"), None);
+    assert_eq!(switch(EXAMPLE, "allow-font-ops"), None);
 }
 
 /// A line reads as the console reads it: the key and the value with their

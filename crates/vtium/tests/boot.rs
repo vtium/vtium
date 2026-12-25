@@ -6065,12 +6065,12 @@ fn a_bitmap_frits_own_cell_that_comes_late_is_taken_from_the_next_frame() {
     );
 }
 
-/// The outline font fixture vtium-config's tests measure: a subset of
+/// The outline font fixture of vtium-font-helper's tests: a subset of
 /// DejaVu Sans Mono whose W rule gives 9 columns at 16 pixels and 12 at
 /// 22.
 fn dejavu() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../vtium-config/tests/fixtures/DejaVuSansMono-W-M-0.ttf")
+        .join("../vtium-font-helper/tests/fixtures/DejaVuSansMono-W-M-0.ttf")
 }
 
 /// The fonts of an outline frit `t` drawing [`dejavu`], served by

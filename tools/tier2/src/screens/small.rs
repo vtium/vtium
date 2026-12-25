@@ -229,7 +229,7 @@ pub(super) const SMALL_CASES: &[Case] = &[
             },
             ..Screen::new(
                 "vitrified-320x240",
-                "The small-320x240 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x8 PSF2 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, vtium/vtium#126, vtium/vtium#145): the layer unifont's 8x16 glyphs do not fit the 8x8 cell, so the built-in font's 8x8 strike, a builtin:unscii-8 source, fills the characters the font lacks. Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as the built-in font's hollow box.",
+                "The small-320x240 screen drawn from the glyphs vtium-font-helper's engine generates from a frit naming the 8x8 PSF2 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, vtium/vtium#126, vtium/vtium#145): the layer unifont's 8x16 glyphs do not fit the 8x8 cell, so the built-in font's 8x8 strike, a builtin:unscii-8 source, fills the characters the font lacks. Correct: as small-320x240 in the same 40 by 30 cells of 8x8, the box, shades, Braille and sextants still sprites, since the sprites win over a fill font's glyphs; but `中` and the snowman, which neither font holds, drawn as the built-in font's hollow box.",
                 SMALL_40,
                 40,
                 30,
@@ -245,7 +245,7 @@ pub(super) const SMALL_CASES: &[Case] = &[
             },
             ..Screen::new(
                 "vitrified-640x480",
-                "The small-640x480 screen drawn from the glyphs vtium-config's engine generates from a frit naming the 8x16 PSF1 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, D5, vtium/vtium#126, vtium/vtium#145): GNU Unifont, the layer unifont every build installs, then the built-in font's 8x16 strike, a builtin:unifont source. Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; the characters the test font lacks, `中文`, the snowman and the note among them, in Unifont's glyphs, `中文` two cells wide.",
+                "The small-640x480 screen drawn from the glyphs vtium-font-helper's engine generates from a frit naming the 8x16 PSF1 test font, filled as a default install fills a font set (ADR-1301 D2, ADR-1204 D1, D2, D5, vtium/vtium#126, vtium/vtium#145): GNU Unifont, the layer unifont every build installs, then the built-in font's 8x16 strike, a builtin:unifont source. Correct: as small-640x480 in the same 80 by 30 cells of 8x16, the boxes, shades and Braille still sprites, since the sprites win over a fill font's glyphs; the characters the test font lacks, `中文`, the snowman and the note among them, in Unifont's glyphs, `中文` two cells wide.",
                 SMALL_80,
                 80,
                 30,
