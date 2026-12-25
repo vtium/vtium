@@ -779,7 +779,7 @@ fn the_tables_start_as_the_record_says() {
         .expect("crates.tsv")
         .crates;
     assert!(
-        crates.contains(&"vtium-config-tab-settings".to_owned()),
+        crates.contains(&"vtium-settings".to_owned()),
         "{crates:?}"
     );
     let text = fs::read_to_string(dir.join("forbidden.tsv")).expect("forbidden.tsv");
