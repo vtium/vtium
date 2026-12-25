@@ -120,20 +120,27 @@ fn places(root: &Path) -> Places {
 }
 
 /// The running system's mount table, with the mount that holds `file`
-/// named an NFS mount, which does not stay mounted.
+/// named an NFS mount, which does not stay mounted. The table puts it on
+/// the file's own folder, since the filesystem on `/` passes whatever its
+/// type and may hold the file.
 fn nfs_for(file: &Path) -> Mounts {
     let real = Mounts::system().expect("the running system's mount table");
     let handle = fs::File::open(file).expect("the file");
     let place = Place::of(&handle, file).expect("where it sits");
     let mount = real.find(&place).expect("its mount").clone();
     let table = fs::read_to_string("/proc/self/mountinfo").expect("the mount table");
+    let folder = file.parent().and_then(Path::to_str).expect("a UTF-8 path");
+    let point = folder.replace(' ', "\\040");
     let nfs: String = table
         .lines()
-        .map(|l| match l.split_once(" - ") {
-            Some((head, _)) if l.split(' ').next() == Some(&mount.id.to_string()) => {
-                format!("{head} - nfs4 server:/export rw\n")
+        .map(|l| {
+            if l.split(' ').next() == Some(&mount.id.to_string()) {
+                let mut fields: Vec<&str> = l.split(' ').take(6).collect();
+                fields[4] = &point;
+                format!("{} - nfs4 server:/export rw\n", fields.join(" "))
+            } else {
+                format!("{l}\n")
             }
-            _ => format!("{l}\n"),
         })
         .collect();
     Mounts::parse(&nfs, Path::new("/sys"))
