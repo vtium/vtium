@@ -11,15 +11,19 @@
 //!
 //! Little-endian throughout.
 
+#[cfg(any(test, feature = "test-hooks"))]
 use crate::words;
+#[cfg(any(test, feature = "test-hooks"))]
 use vtium_font::{PSF_ENTRIES_MAX, PSF_GLYPHS_MAX, PSF_HEIGHT_MAX, PSF_WIDTH_MAX};
 
 const MAGIC: &[u8; 8] = b"VTVGLYF1";
 /// The most bytes the format's name takes.
+#[cfg(any(test, feature = "test-hooks"))]
 const FORMAT_MAX: usize = 64;
 
 /// The most bytes a glyph form takes: the largest PSF's glyphs and a map
 /// of every codepoint.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const GLYPHS_BYTES_MAX: usize = 28
     + FORMAT_MAX
     + (PSF_GLYPHS_MAX as usize) * (PSF_HEIGHT_MAX as usize) * (PSF_WIDTH_MAX as usize / 8)
@@ -53,7 +57,7 @@ impl Glyphs {
         self.bits.get(start..start.checked_add(size)?)
     }
 
-    pub fn encode(&self) -> Vec<u8> {
+    pub(crate) fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(
             28 + self.format.len() + self.bits.len() + self.map.len().saturating_mul(8),
         );
@@ -81,6 +85,7 @@ impl Glyphs {
     /// the glyphs exactly as long as the counts say, every codepoint a
     /// scalar value in order, every glyph one the form holds, and nothing
     /// after the map.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn decode(bytes: &[u8]) -> Result<Glyphs, &'static str> {
         if bytes.len() > GLYPHS_BYTES_MAX {
             return Err(static_message!(
@@ -140,8 +145,10 @@ impl Glyphs {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 struct Reader<'a>(&'a [u8]);
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], &'static str> {
         if n > self.0.len() {

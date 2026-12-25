@@ -108,9 +108,9 @@ pub fn parse(args: &[OsString]) -> Result<Asked, String> {
 
 /// The font helper's program: marks every descriptor it inherited
 /// close-on-exec, reads `args`, then runs the helper under its sandbox
-/// ([`super::command`]) until it is idle, and returns its exit status. A
+/// (`sandbox::start`) until it is idle, and returns its exit status. A
 /// descriptor inherited without close-on-exec would reach the helper's own
-/// start again, which sheds what it inherited ([`super::SHED_VAR`]), so
+/// start again, which sheds what it inherited (`sandbox::SHED_VAR`), so
 /// each is marked before anything else runs. A failure there ends the
 /// helper with status 1, and a command line it refuses with status 2, each
 /// before it reads any request: why goes to standard error, and as a
@@ -132,10 +132,7 @@ pub fn run(args: &[OsString]) -> u8 {
         return refused(&words::cannot_mark_inherited(&e), 1);
     }
     match parse(args) {
-        Ok(asked) => match asked.protocol {
-            Some(n) => super::sandbox::start(&asked.paths, asked.sandboxed, Some(n)),
-            None => super::command(&asked.paths, asked.sandboxed),
-        },
+        Ok(asked) => super::sandbox::start(&asked.paths, asked.sandboxed, asked.protocol),
         Err(why) => refused(&why, 2),
     }
 }

@@ -1,9 +1,9 @@
 //! How the glyph helper made a superscript or subscript glyph (ADR-1202
 //! D14): which of ADR-1202's ways the engine took for the source that
 //! draws the character. The engine records it as it draws
-//! ([`crate::serve::Engine::draw_made`]), the helper sends it in a frame of
-//! its own ([`crate::serve::FRAME_MADE`]), and the font preview names it in
-//! its caption (vtium-config's `tui::words::script_caption`).
+//! ([`crate::serve::Engine::draw_made`]), the client returns it in
+//! [`crate::client::GlyphAnswer::made`] and the font preview names it
+//! in its caption.
 
 /// How the engine made one superscript or subscript glyph.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -36,12 +36,17 @@ pub enum Made {
 
 /// The most bytes of a `script-source=` spelling a frame carries, which
 /// is the most a frit's line holds.
-pub const SPELLING_BYTES_MAX: usize = 4096;
+const SPELLING_BYTES_MAX: usize = 4096;
 
 /// The most codepoints a frame names.
-pub const MADE_MAX: usize = 65_536;
+const MADE_MAX: usize = 65_536;
 
 impl Made {
+    #[cfg(any(test, feature = "test-hooks"))]
+    pub fn encode_all<'a>(made: impl IntoIterator<Item = (&'a u32, &'a Made)>) -> Vec<u8> {
+        Self::encode_frame(made)
+    }
+
     /// The payload of a [`crate::serve::FRAME_MADE`]: for each codepoint
     /// in `made`, in order, the codepoint u32, the tag u32 (1 outline, 2
     /// color, 3 a smaller multiple, 4 a CPI height, 5 a `script-source=`
@@ -49,7 +54,7 @@ impl Made {
     /// multiple for 3, the height and the multiple for 4 and 5, else 0),
     /// and the spelling's length u32 and its UTF-8 bytes (none but for 5).
     /// Little-endian throughout.
-    pub fn encode_all<'a>(made: impl IntoIterator<Item = (&'a u32, &'a Made)>) -> Vec<u8> {
+    pub(crate) fn encode_frame<'a>(made: impl IntoIterator<Item = (&'a u32, &'a Made)>) -> Vec<u8> {
         let mut out = Vec::new();
         for (&c, how) in made.into_iter().take(MADE_MAX) {
             let (tag, a, b, spelling) = match how {
@@ -78,10 +83,10 @@ impl Made {
     }
 
     /// The codepoints and ways a [`crate::serve::FRAME_MADE`]'s payload
-    /// names, as [`Made::encode_all`] writes them; `None` for a payload cut
+    /// names, as [`Made::encode_frame`] writes them; `None` for a payload cut
     /// short, past its bounds, or naming a tag, a codepoint or a spelling
     /// that is not one.
-    pub fn decode_all(mut payload: &[u8]) -> Option<Vec<(u32, Made)>> {
+    pub(crate) fn decode_all(mut payload: &[u8]) -> Option<Vec<(u32, Made)>> {
         let mut out = Vec::new();
         let u32_at = |p: &mut &[u8]| -> Option<u32> {
             let (head, rest) = p.split_at_checked(4)?;

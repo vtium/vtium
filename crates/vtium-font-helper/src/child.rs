@@ -26,7 +26,7 @@ pub const PARSE_ARG: &str = "--parse";
 /// largest outline font, read twice, and its largest answer.
 pub const PARSER_MEMORY: u64 = 512 << 20;
 /// The parser's CPU time, in seconds: the kernel ends it past this.
-pub const PARSER_SECONDS: u64 = 30;
+const PARSER_SECONDS: u64 = 30;
 /// How long the parser may take by the wall clock: past it, the parent the
 /// tests run kills the parser and its source fails, so `create` never
 /// hangs holding the store's lock. Twice its CPU time, for a loaded
@@ -58,6 +58,7 @@ pub struct Request {
 
 impl Request {
     /// The request as the parser reads it.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = REQUEST_MAGIC.to_vec();
         for part in [
@@ -148,9 +149,9 @@ fn parser_main() -> Result<(), String> {
         .map_err(|e| words::parser_cannot_read_request_e(&e))?;
     let answer = if input.starts_with(crate::outline::REQUEST_MAGIC) {
         let request =
-            OutlineRequest::decode(&input).map_err(words::malformed_outline_request_why)?;
+            OutlineRequest::from_request(&input).map_err(words::malformed_outline_request_why)?;
         drop(input);
-        crate::outline::rasterise(&request)?.encode()
+        crate::outline::rasterise(&request)?.answer()
     } else {
         let request = Request::decode(&input).map_err(words::malformed_parse_request_why)?;
         decode::font(

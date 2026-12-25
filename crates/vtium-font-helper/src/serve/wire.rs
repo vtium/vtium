@@ -29,8 +29,6 @@ use vtium_font::{CELL_SIDE_MAX, CLUSTER_SCALARS_MAX, Cell, Doubled, Script, Styl
 use vtium_platform::vt::font::{ConsoleFont, FONT_GLYPHS_MAX, FONT_PITCH_TALL, UniPair};
 
 use crate::frit::{Cover, FRIT_BYTES_MAX, FRIT_SOURCES_MAX, valid_name};
-#[cfg(doc)]
-use crate::made::Made;
 use crate::seccomp::Missing;
 use crate::serve::words;
 use crate::sources::Gate;
@@ -39,8 +37,6 @@ use vtium_settings::batch::{Batch, Entry};
 use vtium_settings::cullet::{self, Rule};
 use vtium_term::{ClusterWidth, PointerShape};
 
-#[cfg(doc)]
-use super::engine::DrawsNothing;
 use super::sandbox::NoDomain;
 
 pub const REQUEST_MAGIC: &[u8; 8] = b"VTVSREQA";
@@ -76,7 +72,7 @@ pub const FRAME_OUTLINE_CELL: u32 = 10;
 /// A sources query's answer: each source left out, one a line, and each
 /// font that differs from what its source needs. For a frit that reads and
 /// has no source left, a first line of the kind `nothing` says why
-/// ([`DrawsNothing::line_text`]).
+/// (`DrawsNothing::line_text`).
 pub const FRAME_SOURCES: u32 = 11;
 /// The answer to a sources query for a frit that does not read, and to a
 /// coverage query for a frit the helper draws nothing from: the reason, as
@@ -84,15 +80,15 @@ pub const FRAME_SOURCES: u32 = 11;
 /// which the helper also sends when it fails as it starts, is never taken
 /// as a frit's answer.
 pub const FRAME_DRAWS_NOTHING: u32 = 12;
-/// How an [`ASK_MADE`] made the superscript and subscript glyphs it drew
-/// ([`Made::encode_all`]), sent once before its [`FRAME_DONE`].
+/// How an `ASK_MADE` made the superscript and subscript glyphs it drew
+/// (`Made::encode_frame`), sent once before its [`FRAME_DONE`].
 pub const FRAME_MADE: u32 = 13;
 /// The helper's report of its sandbox, sent once before its first answer,
 /// which the console logs once a boot when a part is not in force: a u32
 /// of [`SANDBOX_DOMAIN`], [`SANDBOX_FALLBACK`] and [`SANDBOX_SOCKETS`], with
 /// why the seccomp filters are not in force in the byte at
 /// [`SANDBOX_SECCOMP_SHIFT`] and why the landlock domain is not in the
-/// byte at [`SANDBOX_DOMAIN_SHIFT`] ([`Sandboxed::word`]). A console of
+/// byte at [`SANDBOX_DOMAIN_SHIFT`] (`Sandboxed::word`). A console of
 /// another build never meets it, since its request's magic is refused
 /// first.
 ///
@@ -110,7 +106,7 @@ pub const FRAME_COVERAGE: u32 = 15;
 pub const FRAME_POINTER: u32 = 16;
 /// A pointer shape the helper draws nothing for, an answer to a
 /// [`POINTER`] ask: the shape u32, [`NO_POINTER_MISSING`] or
-/// [`NO_POINTER_REFUSED`] u32, and the reason in UTF-8.
+/// `NO_POINTER_REFUSED` u32, and the reason in UTF-8.
 pub const FRAME_NO_POINTER: u32 = 17;
 /// [`FRAME_NO_POINTER`]'s why: the file has no picture of the shape.
 pub const NO_POINTER_MISSING: u32 = 0;
@@ -275,7 +271,7 @@ pub struct FritText {
 /// What the console sends.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServeRequest {
-    /// [`ASK`], [`ASK_PARTS`], [`ASK_MADE`], [`FILL`], [`STOP`],
+    /// [`ASK`], [`ASK_PARTS`], `ASK_MADE`, [`FILL`], [`STOP`],
     /// [`OWN_CELL`] or [`SOURCES`].
     pub kind: u32,
     pub frit: FritText,
@@ -430,6 +426,7 @@ impl ServeRequest {
     /// [`CLUSTER_SCALARS_MAX`] scalar values, each held range in order and inside Unicode, the
     /// kernel's font inside the kernel's own bounds with its data exactly
     /// as long as its shape.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn read(r: &mut impl Read) -> Result<Option<ServeRequest>, String> {
         if !read_magic(r)? {
             return Ok(None);
@@ -835,9 +832,8 @@ impl ActiveAsk {
     }
 }
 
-/// Reads one request of any kind from `r`, as [`ServeRequest::read`] and
-/// [`PointerAsk::read`] check them: `None` at the end of the input between
-/// requests.
+/// Reads one request of any kind from `r`. Returns `None` when the
+/// input ends between requests.
 pub fn read_request(r: &mut impl Read) -> Result<Option<Request>, String> {
     if !read_magic(r)? {
         return Ok(None);
@@ -933,7 +929,8 @@ impl PointerAsk {
 
     /// Reads one pointer ask from `r`, as [`read_request`] does, refusing
     /// any other request.
-    pub fn read(r: &mut impl Read) -> Result<Option<PointerAsk>, String> {
+    #[cfg(test)]
+    pub(super) fn read(r: &mut impl Read) -> Result<Option<PointerAsk>, String> {
         match read_request(r)? {
             None => Ok(None),
             Some(Request::Pointer(a)) => Ok(Some(a)),
@@ -1016,7 +1013,12 @@ pub struct PointerPicture {
 
 impl PointerPicture {
     /// The picture as [`FRAME_POINTER`]'s payload, for `shape`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn payload(&self, shape: PointerShape) -> Vec<u8> {
+        self.frame_payload(shape)
+    }
+
+    pub(super) fn frame_payload(&self, shape: PointerShape) -> Vec<u8> {
         let mut out = Vec::with_capacity(self.rgba.len().saturating_add(24));
         for v in [
             shape_code(shape),

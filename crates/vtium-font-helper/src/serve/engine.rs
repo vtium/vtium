@@ -192,8 +192,13 @@ pub struct LeftOut {
 }
 
 impl LeftOut {
-    /// The line a sources query answers for it.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn line_text(&self) -> String {
+        self.source_line()
+    }
+
+    /// The line a sources query answers for it.
+    pub(crate) fn source_line(&self) -> String {
         let kind = if self.missing { "missing" } else { "refused" };
         let clean = |t: &str| t.replace(['\t', '\n'], " ");
         format!(
@@ -206,7 +211,7 @@ impl LeftOut {
 
     /// The source a sources query's line `text` names, `None` for a line
     /// that is not one.
-    pub fn parse(text: &str) -> Option<LeftOut> {
+    pub(crate) fn parse(text: &str) -> Option<LeftOut> {
         let mut f = text.splitn(4, '\t');
         let missing = match f.next()? {
             "missing" => true,
@@ -251,13 +256,13 @@ impl DrawsNothing {
     /// has no source left: the kind `nothing`, line 0, no spelling, and
     /// why. A reader that knows only the `missing` and `refused` lines
     /// skips it, as it skips any kind it does not know.
-    pub fn line_text(&self) -> String {
+    pub(crate) fn line_text(&self) -> String {
         format!("nothing\t0\t\t{}", self.why.replace(['\t', '\n'], " "))
     }
 
     /// Why the frit draws nothing, from a sources query's answer `text`:
     /// its `nothing` line's why, `None` when the answer has no such line.
-    pub fn parse(text: &str) -> Option<String> {
+    pub(crate) fn parse(text: &str) -> Option<String> {
         text.lines()
             .find_map(|l| l.strip_prefix("nothing\t0\t\t"))
             .map(str::to_owned)

@@ -264,6 +264,7 @@ pub fn sources_left_out_past_max(max: impl fmt::Display) -> String {
 
 /// Why the console, the font helper or its parsing child refuses a message
 /// on the socket between them. The log line of the refusal shows it.
+#[cfg(test)]
 pub const GLYPH_REQUEST_WHERE_POINTER_ASK_EXPECTED: &str =
     "a glyph request where a pointer ask was expected";
 
