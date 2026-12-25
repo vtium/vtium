@@ -136,10 +136,10 @@ crates/vtium-term/gen-color-names/src/rgb-license.txt in vtium's source. An
 installed vtium console carries the same text as rgb-license.txt beside this
 file. names.rs carries the notice.
 
-The Unicode data tables, built into vtium and vtium-config: tables made from
-the Unicode Character Database 18.0.0 and Unicode's emoji data files of the
-same version, Copyright © 1991-2026 Unicode, Inc., under the Unicode License
-v3, whose text is at the end of this file and in
+The Unicode data tables, built into vtium, vtium-font-helper and vtium-config:
+tables made from the Unicode Character Database 18.0.0 and Unicode's emoji
+data files of the same version, Copyright © 1991-2026 Unicode, Inc., under
+the Unicode License v3, whose text is at the end of this file and in
 crates/vtium-term/gen-unicode/src/unicode-license.txt. Each table carries the
 notice. There are six tables, each listed with the generator that writes it:
 	crates/vtium-term/src/unicode/data.rs, by vtium-term's gen-unicode: each
@@ -185,8 +185,8 @@ https://github.com/servo/unicode-bidi/issues/145, the unicode-bidi crate's
 report of a panic on a level overflow, copied byte for byte. It carries no
 notice of its own. A test reads it; vtium installs none of it.
 
-vtium-config's named cover= sets (crates/vtium-font-helper/src/cover.rs),
-built into vtium-config: for each of GB2312, GBK, Big5, JIS X 0208 and KS X 1001,
+The font helper's named cover= sets (crates/vtium-font-helper/src/cover.rs),
+built into vtium-font-helper and vtium-config: for each of GB2312, GBK, Big5, JIS X 0208 and KS X 1001,
 the codepoints that Unicode's mapping file for that character set maps to.
 tools/cover-tables writes the table, and its provenance.tsv names each
 mapping file's address, version and SHA-256. The table keeps which codepoints
