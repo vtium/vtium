@@ -30,9 +30,8 @@ crates/vtium-config-terminal/src/query.rs	TEXT_AREA	vtium-config reads the termi
 crates/vtium-config-terminal/src/query.rs	graphics	vtium-config reads the terminal's answers with it, from its own repository
 crates/vtium-font-helper/src/child.rs	PARSE_ARG	vtium-config starts the font parser's child process with it, from its own repository
 crates/vtium-font-helper/src/child.rs	run_parser	vtium-config starts the font parser's child process with it, from its own repository
+crates/vtium-font-helper/src/client.rs	*	vtium-config starts and checks the font helper with this interface from its own repository
 crates/vtium-font-helper/src/frit/parse.rs	Frit::parse_layer	vtium-config uses it, from its own repository
-crates/vtium-font-helper/src/made.rs	Made::decode_all	vtium-config uses it, from its own repository
-crates/vtium-font-helper/src/serve/wire.rs	ActiveAsk::of_batch	vtium-config uses it, from its own repository
 crates/vtium-font/src/set/face.rs	SetFace::has_style	vtium-config uses it, from its own repository
 crates/vtium-platform/src/pty.rs	inherit_signal_mask	vtium-config uses it, from its own repository
 crates/vtium-render/src/filter/mod.rs	Map::defaults	vtium-config uses it, from its own repository

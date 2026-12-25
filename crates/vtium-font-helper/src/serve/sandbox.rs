@@ -87,7 +87,7 @@ fn limits() -> Result<(), String> {
 /// `Uid:`'s real, effective, saved and filesystem uids, or `Groups:`'s
 /// supplementary groups; `None` when the line is missing or a field is not
 /// a number.
-pub(super) fn status_ids(status: &str, key: &str) -> Option<Vec<u32>> {
+pub(crate) fn status_ids(status: &str, key: &str) -> Option<Vec<u32>> {
     let line = status.lines().find_map(|l| l.strip_prefix(key))?;
     line.split_whitespace().map(|id| id.parse().ok()).collect()
 }
@@ -294,6 +294,10 @@ pub(super) fn sandbox(on: bool) -> Result<Sandboxed, String> {
 /// domain. A failure to sandbox is written as a failed
 /// frame, so the console logs it.
 pub fn command(paths: &Paths, sandboxed: bool) -> u8 {
+    start(paths, sandboxed, None)
+}
+
+pub(super) fn start(paths: &Paths, sandboxed: bool, protocol: Option<u32>) -> u8 {
     let mut out = io::stdout().lock();
     if let Some(why) = shed_inherited() {
         let _ = failed(&mut out, &why);
@@ -312,10 +316,30 @@ pub fn command(paths: &Paths, sandboxed: bool) -> u8 {
             return 1;
         }
     };
-    let requests = read_requests(io::stdin());
+    // The process limit prevents starting a thread later. For a greeting
+    // start it now, but hand it stdin only after both sides agree.
+    let (requests, client) = match protocol {
+        Some(number) => {
+            let (send, receive) = std::sync::mpsc::channel();
+            let requests = super::start_reader(move || receive.recv().ok());
+            (requests, Some((number, send)))
+        }
+        None => (read_requests(io::stdin()), None),
+    };
     if let Err(why) = limits() {
         let _ = failed(&mut out, &why);
         return 1;
+    }
+    if let Some((number, send)) = client {
+        if super::wire::greet(&mut out, super::PROTOCOL, super::DESCRIPTION_REVISION).is_err() {
+            return 1;
+        }
+        if number != super::PROTOCOL {
+            return 0;
+        }
+        if send.send(io::stdin()).is_err() {
+            return 1;
+        }
     }
     answer_requests(
         &requests,

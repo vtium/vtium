@@ -2,6 +2,24 @@
 //! helper reads, with their magic, their kinds and their bounds, the codes
 //! their fields carry, and the frames the helper writes back, its sandbox
 //! report among them.
+//!
+//! With `--protocol N` first, the helper writes one greeting after setup.
+//! This envelope stays fixed across all protocol numbers. Its four
+//! little-endian u32 words are the kind 23, the payload length in bytes
+//! (9 through 72), the helper's protocol and its description revision.
+//! Both numbers start at 1. The remaining 1 through 64 bytes are the
+//! Cargo release version, printable ASCII (0x21 through 0x7e) without a
+//! terminator. The entire frame takes 17 through 80 bytes. A client treats
+//! any other version byte as no helper and never displays it.
+//!
+//! A refusal or a setup failure sends a permanent failure frame instead.
+//! Its header is two little-endian u32 words, kind 3 and the byte count
+//! of the UTF-8 reason that follows. The client reads at most 4096 bytes
+//! of reason. Neither frame requires a request. Without the option the
+//! helper sends no greeting.
+//!
+//! References:
+//! - ADR-1210 D1 and D2: the number and the first frame.
 
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -147,6 +165,21 @@ pub const FRAME_READ: u32 = 21;
 /// in UTF-8. A set that can draw text but cannot give a cell answers with
 /// [`FRAME_NO_OWN_CELL`] instead.
 pub const FRAME_NO_TEXT_FONT: u32 = 22;
+/// The permanent greeting, sent only when the client names a protocol.
+pub const FRAME_GREETING: u32 = 23;
+
+/// A release version must fit the greeting without shortening it.
+const RELEASE: &str = env!("CARGO_PKG_VERSION");
+const _: () = assert!(!RELEASE.is_empty() && RELEASE.len() <= 64);
+
+pub(super) fn greet(out: &mut dyn Write, protocol: u32, revision: u32) -> io::Result<()> {
+    let mut payload = Vec::with_capacity(8 + RELEASE.len());
+    put32(&mut payload, protocol);
+    put32(&mut payload, revision);
+    payload.extend_from_slice(RELEASE.as_bytes());
+    write_frame(out, FRAME_GREETING, &payload)
+}
+
 /// The most bytes the paths of an [`ActiveAsk`] hold together. The console
 /// sends every path of the merged batch, batch.conf's and the packages'
 /// lists', so the bound is the merged batch's: a smaller one would refuse
