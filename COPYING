@@ -263,11 +263,11 @@ crates/vtium-platform/tests/keymaps/xkeyboard-config-COPYING, unchanged, and
 the fixtures' README says how the files are made. vtium's tests read them; no
 vtium binary includes them, and no vtium package installs them.
 
-resvg's rasterizer, built into vtium-config, the font helper that draws the
-pictures of a pointer file: tiny-skia 0.12.0 and tiny-skia-path 0.12.0,
+resvg's rasterizer, built into vtium-font-helper, which draws the pictures of
+a pointer file: tiny-skia 0.12.0 and tiny-skia-path 0.12.0,
 Copyright (c) 2011 Google Inc. and Copyright (c) 2020 Yevhenii Reizner, under
 the BSD-3-Clause license. The license's text is
-crates/vtium-config/licenses/tiny-skia-LICENSE in the source tree, and a
+crates/vtium-font-helper/licenses/tiny-skia-LICENSE in the source tree, and a
 package installs it as tiny-skia-LICENSE beside this file. tiny-skia uses
 arrayref 0.3.9, Copyright (c) 2015 David Roundy, under the BSD-2-Clause
 license, whose text is at the end of this file.

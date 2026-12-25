@@ -365,7 +365,7 @@ make vt-check GUIDE=token FEATURES=gpu DEMO_ARGS='--hwaccel'
 | `/etc/vtium/vtium.conf.example` | install | the example configuration. It stays in `/etc` whatever `PREFIX` is, because vtium reads its configuration from `/etc/vtium` alone. |
 | `PREFIX/share/doc/vtium/examples/` | install | the example udev rules and hwdb fragment, which are documentation and never active (ADR-1401 D4) |
 | `PREFIX/share/licenses/PKGNAME/LICENSE`, `COPYING` | both | the license and `COPYING`, under the package's name: `vtium` by default for `install`, and `vtium-terminfo` for `install-terminfo`. `COPYING` names vtium's authors, and holds the notices for the third-party code and data that vtium builds in. |
-| `PREFIX/share/licenses/PKGNAME/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | install | the license texts that `COPYING` points to: the SIL Open Font License of the Unifont font, the license of X.Org's color names, and the license of tiny-skia, which vtium-config draws SVG pointer files with |
+| `PREFIX/share/licenses/PKGNAME/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | install | the license texts that `COPYING` points to: the SIL Open Font License of the Unifont font, the license of X.Org's color names, and the license of tiny-skia, which the font helper draws SVG pointer files with |
 | `PREFIX/share/licenses/PKGNAME/cullet-mono/`, `palettes/` | install | Cullet Mono's notices, and the licenses of the shipped color schemes |
 | `PREFIX/share/terminfo/x/xterm-vtium` | install-terminfo | vtium's terminfo entry, compiled with `tic -x` from `crates/vtium/install/xterm-vtium.ti`. The target stops when that file is missing. |
 

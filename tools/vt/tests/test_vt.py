@@ -4681,7 +4681,7 @@ class Package(Case):
         "usr/share/licenses/vtium/LICENSE": "LICENSE",
         "usr/share/licenses/vtium/OFL-1.1.txt": "crates/vtium-font/data/OFL-1.1.txt",
         "usr/share/licenses/vtium/rgb-license.txt": "crates/vtium-term/gen-color-names/src/rgb-license.txt",
-        "usr/share/licenses/vtium/tiny-skia-LICENSE": "crates/vtium-config/licenses/tiny-skia-LICENSE",
+        "usr/share/licenses/vtium/tiny-skia-LICENSE": "crates/vtium-font-helper/licenses/tiny-skia-LICENSE",
         "usr/share/vtium/pointers.svg": "crates/vtium/install/pointers.svg",
         "usr/share/man/man1/vtium-clipboard.1": "man/vtium-clipboard.1",
         "usr/share/man/man1/vtium-config.1": "man/vtium-config.1",

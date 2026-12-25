@@ -739,7 +739,7 @@ PKGNAME := vtium
 # LICENSE and COPYING alone, because the terminfo entry holds neither the
 # font nor the color names. tiny-skia's BSD-3-Clause notice goes with the
 # font helper, which draws SVG pointer files with it (ADR-1309).
-LICENSE_FILES := LICENSE COPYING crates/vtium-font/data/OFL-1.1.txt crates/vtium-term/gen-color-names/src/rgb-license.txt crates/vtium-config/licenses/tiny-skia-LICENSE
+LICENSE_FILES := LICENSE COPYING crates/vtium-font/data/OFL-1.1.txt crates/vtium-term/gen-color-names/src/rgb-license.txt crates/vtium-font-helper/licenses/tiny-skia-LICENSE
 INSTALL_TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)/install
 CARGO_BUILD_FLAGS :=
 # make install stages the package's font files, color schemes, preset
