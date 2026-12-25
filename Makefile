@@ -1115,6 +1115,7 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/stage/test_check.py
 	python3 -I -B tools/ci/test_pages.py
 	python3 -I -B tools/ci/test_nightly.py
+	python3 -I -B tools/ci/test_no_config.py
 	python3 -I -B tools/vendor/test_manifest.py
 	python3 -I -B tools/vendor/test_archive.py
 	python3 -I -B tools/release/test_check.py

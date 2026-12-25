@@ -55,7 +55,7 @@ The tree shows the workspace as it is built today. vtium-term takes vtium-image 
 
 `vtium config` replaces the console process with the separate `vtium-config` executable (ADR-1201 D12), which has [a repository of its own](https://github.com/vtium/vtium-config) (ADR-1531). It takes the crates it shares with the console from this repository. The console starts `vtium-font-helper` to read the fonts in a font set and return rendered glyphs (ADR-1200). The editor uses the same helper for previews. The console binary contains neither the font decoders nor the outline rasterizer.
 
-The console's tests take vtium-font-helper as a dev-dependency and run the font helper in a process of their own. No crate here depends on vtium-config. vtium-config's own tests hold the checks that vtium-config agrees with the console, on font files and on the problems that `vtium check-config` reports.
+The console's tests take vtium-font-helper as a dev-dependency and run the font helper in a process of their own. No crate here depends on vtium-config, and `tools/ci/test_no_config.py` holds the tree to that. vtium-config's own tests hold the checks that vtium-config agrees with the console, on font files and on the problems that `vtium check-config` reports.
 
 Two crates use `unsafe`:
 
