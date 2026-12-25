@@ -62,12 +62,12 @@
 # /run/vtium-vt/, a directory only root can write, and runs vtium with
 # --font-helper naming the copy, so a review run starts the helper built with
 # it and never the packaged one or the development install's (ADR-1500 D4).
-# --config-tool names vtium-config, the configuration tool built with the
-# binary, held to the same rules and copied beside the helper as
+# --config-tool names vtium-config, the configuration tool, held to the same
+# rules and copied beside the helper as
 # /run/vtium-vt/vtium-config. vtium never starts it: the acceptance pass's
 # pages that walk vtium-config's TUI run that copy, as the user, with the
 # staged vtium and frits (tools/vt/sections/common.inc's looks_tui).
-# --config-tool=none says that the build has no vtium-config, so those pages
+# --config-tool=none says that nobody named a vtium-config, so those pages
 # are a skip. A run given no --config-tool at all lost it on the way, and the
 # pages are then a regression.
 # --image names the image helper vtium-image built with a binary that has
@@ -511,7 +511,7 @@ fi
 # the copy in root's directory.
 if [ -n "$config_tool" ]; then
 	config_tool=$(readlink -m -- "$config_tool")
-	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
+	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first, in its own repository"
 	fetch "$config_tool" || die "$user cannot read vtium-config $config_tool"
 	[ "$fkind" = file ] || die "$config_tool is a symlink; the run copies only the file it checked"
 	check_file "$config_tool" "the acceptance pass would run it"

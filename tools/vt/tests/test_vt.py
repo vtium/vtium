@@ -48,10 +48,6 @@ WAIT_BOUND = 120
 BUILD_BOUND = 1800
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
-# Whether this checkout holds vtium-config, whose make rules live beside its
-# source, and what make install's build of the helpers names for it.
-HOLDS_CONFIG = os.path.isfile(os.path.join(ROOT, "crates", "vtium-config", "vtium-config.mk"))
-CONFIG_PACKAGE = "-p vtium-config " if HOLDS_CONFIG else ""
 # The cargo target directory the Makefile builds in, as it names it: the
 # caller's CARGO_TARGET_DIR, or target. make gates gives each gate its own.
 TARGET = os.environ.get("CARGO_TARGET_DIR") or "target"
@@ -2629,11 +2625,6 @@ class Make(Case):
         if not any(a.startswith(("VTIUM_HELPER_BIN=", "FONT_HELPER_RELEASE=")) for a in args) and "VTIUM_HELPER_BIN" not in env:
             args = (*args, f"VTIUM_HELPER_BIN={self.s.helper}")
         # and the image helper, which vt-accept gives vtium with pictures
-        # and vtium-config, which the review runs stage for the pages that
-        # walk its TUI, unless the test runs make as a checkout without it
-        if not any(a.startswith(("VTIUM_CONFIG_BIN=", "CONFIG_RELEASE=", "VTIUM_CONFIG_MK=")) for a in args) and \
-                "VTIUM_CONFIG_BIN" not in env:
-            args = (*args, f"VTIUM_CONFIG_BIN={self.s.config}")
         if not any(a.startswith(("VTIUM_IMAGE_BIN=", "IMAGE_RELEASE=")) for a in args) and "VTIUM_IMAGE_BIN" not in env:
             args = (*args, f"VTIUM_IMAGE_BIN={self.s.image}")
         # and the specimens binary, which make vt-accept stages for its walk
@@ -2677,7 +2668,7 @@ class Make(Case):
     def test_the_default_helper_is_the_release_build(self):
         # FONT_HELPER_RELEASE points the default helper at the stand-in, which
         # the stand-in cargo "builds"; run-vt.sh runs vtium with the copy it
-        # makes. With vtium-config named, the build holds the helper alone.
+        # makes.
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
@@ -2687,43 +2678,15 @@ class Make(Case):
         self.assertNotEqual(p.returncode, 0)
         self.assertIn("VTIUM_HELPER_BIN is set in the environment", p.stderr)
 
-    @unittest.skipUnless(HOLDS_CONFIG, "this checkout does not hold vtium-config")
-    def test_every_review_run_stages_vtium_config(self):
-        # make vt-accept builds vtium-config with the font helper
-        # (config-release) and the run stages it as
-        # /run/vtium-vt/vtium-config, where the pages that walk its TUI look
-        # for it; the other review runs stage it too.
-        stage = f"{self.s.standins}/run-vtium-vt"
+    def test_a_review_run_stages_vtium_config_only_when_one_is_named(self):
+        # vtium-config has a repository of its own. Each review run builds
+        # the font helper alone, stages no vtium-config, and tells the
+        # pages that walk its TUI, so that they are a skip and not a
+        # regression. One named on make's command line is staged.
         for target, extra in (("vt-accept", ()), ("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=pointer-file",))):
             with self.subTest(target=target):
                 open(self.s.calls, "w").close()
-                p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_HELPER_BIN={self.s.helper}",
-                              f"CONFIG_RELEASE={self.s.config}")
-                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertEqual(self.s.calls_of("cargo"),
-                                 ["build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
-                self.assertIn(f"--config-tool={self.s.config} ", p.stdout)
-                self.assertIn(f"+ install -m 0755 -- {self.s.config} {stage}/vtium-config\n", p.stdout)
-        # Both programs come from one build, which runs once.
-        open(self.s.calls, "w").close()
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}",
-                      f"CONFIG_RELEASE={self.s.config}")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(len(self.s.calls_of("cargo")), 1)
-        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.config)
-        self.assertNotEqual(p.returncode, 0)
-        self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
-
-    def test_a_review_run_without_vtium_configs_source_builds_the_helper_alone(self):
-        # VTIUM_CONFIG_MK= runs make as a checkout without vtium-config's
-        # folder does. Each review run builds the font helper alone, stages
-        # no vtium-config, and tells the pages that walk its TUI, so that
-        # they are a skip and not a regression. One named is staged.
-        for target, extra in (("vt-accept", ()), ("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=pointer-file",))):
-            with self.subTest(target=target):
-                open(self.s.calls, "w").close()
-                run = (target, *extra, "VTIUM_CONFIG_MK=", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}",
-                       f"FONT_HELPER_RELEASE={self.s.helper}")
+                run = (target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}")
                 p = self.make(*run)
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 self.assertEqual(self.s.calls_of("cargo"),
@@ -2736,24 +2699,9 @@ class Make(Case):
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
                 self.assertIn(f"+ install -m 0755 -- {self.s.config} {self.s.standins}/run-vtium-vt/vtium-config\n", p.stdout)
                 self.assertNotIn("ACCEPT_NO_CONFIG_TOOL", p.stdout)
-
-    @unittest.skipUnless(HOLDS_CONFIG, "this checkout does not hold vtium-config")
-    def test_vtium_configs_targets_leave_with_its_rules(self):
-        def targets(*args):
-            p = self.make("help", *args)
-            self.assertEqual(p.returncode, 0, p.stderr)
-            return {l.split()[0] for l in p.stdout.splitlines() if l and not l.startswith(" ")}
-        self.assertEqual(targets() - targets("VTIUM_CONFIG_MK="),
-                         {"config-release", "tui-test", "tui-shots", "tui-demo", "tui-macro"})
-        self.assertNotIn("vtium-config", self.make("menu", "VTIUM_CONFIG_MK=").stdout)
-        for target in ("man", "man-check", "test-tools", "test-build-settings"):
-            with self.subTest(target=target):
-                self.assertIn("cargo run -q -p vtium-config-man" if target.startswith("man") else "-p vtium-config",
-                              self.make("-n", target).stdout)
-                p = self.make("-n", target, "VTIUM_CONFIG_MK=")
-                self.assertEqual(p.returncode, 0, p.stderr)
-                self.assertNotIn("-p vtium-config", p.stdout)
-                self.assertNotIn("crates/vtium-config/", p.stdout)
+        p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_CONFIG_BIN=self.s.config)
+        self.assertNotEqual(p.returncode, 0)
+        self.assertIn("VTIUM_CONFIG_BIN is set in the environment", p.stderr)
 
     def test_vt_accept_stages_the_specimens_binary(self):
         # The walk draws the test card's screens and its title cards with
@@ -4659,20 +4607,8 @@ class Package(Case):
     maxDiff = None
 
     # Every file make install stages, by its path under DESTDIR with
-    # PREFIX=/usr, with no FEATURES and the default FRITS: CONFIG_STAGED is
-    # vtium-config's part.
-    CONFIG_STAGED = [
-        "usr/bin/vtcfg",
-        "usr/bin/vtium-config",
-        "usr/share/man/man1/vtcfg.1",
-        "usr/share/man/man1/vtium-config.1",
-        "usr/share/bash-completion/completions/vtcfg",
-        "usr/share/bash-completion/completions/vtium-config",
-        "usr/share/fish/vendor_completions.d/vtcfg.fish",
-        "usr/share/fish/vendor_completions.d/vtium-config.fish",
-        "usr/share/zsh/site-functions/_vtium-config",
-    ]
-    STAGED = sorted((CONFIG_STAGED if HOLDS_CONFIG else []) + [
+    # PREFIX=/usr, with no FEATURES and the default FRITS.
+    STAGED = sorted([
         "etc/vtium/fonts/code/jetbrains-mono.vtfrit",
         "etc/vtium/fonts/console/cullet-mono.vtfrit",
         "etc/vtium/fonts/console/terminus.vtfrit",
@@ -4737,13 +4673,7 @@ class Package(Case):
         "usr/share/man/man1/vtium-gallery.1": "man/vtium-gallery.1",
         "usr/share/man/man5/vtium.conf.5": "man/vtium.conf.5",
         "usr/share/man/man8/vtium.8": "man/vtium.8",
-    } | ({
-        "usr/share/man/man1/vtium-config.1": "crates/vtium-config/man/vtium-config.1",
-        "usr/share/zsh/site-functions/_vtium-config": "crates/vtium-config/completions/_vtium-config",
-        "usr/share/bash-completion/completions/vtium-config": "crates/vtium-config/completions/vtium-config.bash",
-        "usr/share/fish/vendor_completions.d/vtium-config.fish": "crates/vtium-config/completions/vtium-config.fish",
-    } if HOLDS_CONFIG else {}) \
-      | {f"usr/share/vtium/palettes/{n}.palette": f"crates/vtium/install/palettes/{n}.palette" for n in PALETTES} \
+    } | {f"usr/share/vtium/palettes/{n}.palette": f"crates/vtium/install/palettes/{n}.palette" for n in PALETTES} \
       | {f"usr/share/licenses/vtium/palettes/{n}": f"crates/vtium/install/palettes/licenses/{n}" for n in PALETTE_LICENSES} \
       | {f"usr/share/vtium/looks/{n}.vtlook": f"crates/vtium/install/looks/{n}.vtlook" for n in LOOKS}
 
@@ -4782,12 +4712,11 @@ class Package(Case):
 
     def built(self, helper, image=None):
         """The stand-in builds in INSTALL_TARGET_DIR: a console that starts
-        its font helper at helper and runs vtium-config beside it, the helper,
-        the tool, and vtium-clipboard; with image, a console that also starts
+        its font helper at helper and runs vtium-config beside it, the helper
+        and vtium-clipboard; with image, a console that also starts
         its image helper there, and the image helper."""
         tool = os.path.join(os.path.dirname(helper), "vtium-config")
         files = [("minspec/vtium", f"#!/bin/sh\n# starts {helper}\n# runs {tool}\n" + (f"# and {image}\n" if image else "")),
-                 ("release/vtium-config", "#!/bin/sh\n# the configuration tool\n"),
                  ("release/vtium-font-helper", "#!/bin/sh\n# the font helper\n"),
                  ("release/vtium-clipboard", "#!/bin/sh\n# the clipboard tool\n")]
         if image:
@@ -4818,19 +4747,7 @@ class Package(Case):
         # PREFIX is.
         for f in self.staged():
             self.assertFalse(f.startswith(("etc/kmscon/", "usr/share/terminfo/")) or "kmsconvt" in f, f)
-        for f in ("usr/bin/vtium", *(["usr/bin/vtium-config"] if HOLDS_CONFIG else [])):
-            self.assertTrue(os.access(os.path.join(self.dest, f), os.X_OK), f)
-        # vtcfg, vtium-config's second name, is a link to it, and so are its
-        # man page and the completion files bash and fish load by its name
-        # (ADR-1407 D8, D9)
-        links = {f: os.readlink(os.path.join(self.dest, f)) for f in self.staged()
-                 if os.path.islink(os.path.join(self.dest, f)) and "vtcfg" in f}
-        self.assertEqual(links, {
-            "usr/bin/vtcfg": "vtium-config",
-            "usr/share/man/man1/vtcfg.1": "vtium-config.1",
-            "usr/share/bash-completion/completions/vtcfg": "vtium-config",
-            "usr/share/fish/vendor_completions.d/vtcfg.fish": "vtium-config.fish",
-        } if HOLDS_CONFIG else {})
+        self.assertTrue(os.access(os.path.join(self.dest, "usr/bin/vtium"), os.X_OK))
         unit = read(os.path.join(self.dest, "usr/lib/systemd/system/vtium@.service")).splitlines()
         self.assertTrue(unit[0].startswith("# Generated by make install from crates/vtium/install/vtium@.service"))
         for line in ("ExecStart=/usr/bin/vtium --vt=%I --no-switchvt", "OnFailure=vtium-getty@%i.service",
@@ -4853,22 +4770,12 @@ class Package(Case):
         self.assertEqual(builds, [
             f"VTIUM_FONT_HELPER=/usr/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/usr/bin/vtium-config VTIUM_IMAGE=unset rustc --profile minspec -p vtium --bin vtium "
             f"--target-dir {self.build} -- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --release {CONFIG_PACKAGE}-p vtium-font-helper -p vtium-clipboard --target-dir {self.build}"])
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --release -p vtium-font-helper -p vtium-clipboard --target-dir {self.build}"])
 
-    def test_install_without_vtium_configs_source_stages_the_consoles_files_alone(self):
-        # VTIUM_CONFIG_MK= runs make as a checkout without vtium-config's
-        # folder does. The console still runs vtium-config for vtium config,
-        # from the path where a package of its own puts it.
-        self.built("/usr/bin/vtium-font-helper")
-        p = self.make("install", "VTIUM_CONFIG_MK=", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}")
-        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.staged(), [f for f in self.STAGED if f not in self.CONFIG_STAGED])
-        console, helpers = self.s.calls_of("cargo")
-        self.assertIn(" VTIUM_CONFIG_TOOL=/usr/bin/vtium-config ", console)
-        self.assertTrue(helpers.endswith(f" build --release -p vtium-font-helper -p vtium-clipboard --target-dir {self.build}"), helpers)
-        # make install-tree stages the same programs, and it builds the font
-        # helper with the target that builds it alone.
-        p = self.make("-n", "install-tree", "VTIUM_CONFIG_MK=", "DESTDIR=/D")
+    def test_install_tree_stages_the_consoles_programs_and_no_vtium_config(self):
+        # make install-tree builds the font helper with the target that
+        # builds it alone, and leaves vtium-config to its own package.
+        p = self.make("-n", "install-tree", "DESTDIR=/D")
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertIn("cargo build --release -p vtium-font-helper --target x86_64-unknown-linux-gnu\n", p.stdout)
         self.assertIn("/vtium-font-helper /D/usr/bin/vtium-font-helper\n", p.stdout)
@@ -4895,7 +4802,7 @@ class Package(Case):
             f"VTIUM_FONT_HELPER=/opt/vt/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/opt/vt/bin/vtium-config VTIUM_IMAGE=/opt/vt/bin/vtium-image rustc --frozen "
             f"--profile minspec -p vtium --bin vtium --target-dir {self.build} --features images "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release {CONFIG_PACKAGE}-p vtium-font-helper -p vtium-clipboard -p vtium-image-helper "
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-font-helper -p vtium-clipboard -p vtium-image-helper "
             f"--target-dir {self.build}"])
 
     def test_install_finds_images_in_features_separated_by_commas(self):
@@ -5004,7 +4911,7 @@ class Package(Case):
             f"--target-dir {self.build} --features images logind gpu "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
             "VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 build --release "
-            f"{CONFIG_PACKAGE}-p vtium-font-helper -p vtium-clipboard -p vtium-image-helper --target-dir {self.build}"])
+            f"-p vtium-font-helper -p vtium-clipboard -p vtium-image-helper --target-dir {self.build}"])
 
     def test_a_minspec_install_stages_the_frits_it_names_and_no_gallery(self):
         # ADR-1204 D9: a minspec package ships terminus and the small panels'
@@ -5035,8 +4942,8 @@ class Package(Case):
         # build the install tree among them. make -n only prints the
         # recipes, so a target that failed to check would build and run
         # nothing here either.
-        for target in ("install-tree", "minspec", "vt-dev-console", *(["config-release"] if HOLDS_CONFIG else []),
-                       "font-helper-release", "image-release", "tier3", "tier3-minimal", "tier3-images", "tier3-nosystemd"):
+        for target in ("install-tree", "minspec", "vt-dev-console", "font-helper-release",
+                       "image-release", "tier3", "tier3-minimal", "tier3-images", "tier3-nosystemd"):
             for arg, why in (("HWACCEL=yes", "HWACCEL is on or off"),
                              ("DISPLAY_BUFFERS=0", "DISPLAY_BUFFERS is 1, 2 or 3")):
                 p = self.make("-n", target, arg)
