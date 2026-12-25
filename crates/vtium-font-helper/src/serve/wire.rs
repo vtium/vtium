@@ -426,6 +426,7 @@ impl ServeRequest {
     /// [`CLUSTER_SCALARS_MAX`] scalar values, each held range in order and inside Unicode, the
     /// kernel's font inside the kernel's own bounds with its data exactly
     /// as long as its shape.
+    /// For tests that inspect a request written by the console.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn read(r: &mut impl Read) -> Result<Option<ServeRequest>, String> {
         if !read_magic(r)? {
@@ -1013,6 +1014,7 @@ pub struct PointerPicture {
 
 impl PointerPicture {
     /// The picture as [`FRAME_POINTER`]'s payload, for `shape`.
+    /// For tests that supply a pointer reply.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn payload(&self, shape: PointerShape) -> Vec<u8> {
         self.frame_payload(shape)

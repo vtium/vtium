@@ -268,7 +268,9 @@ use vtium_platform::vt::font::ConsoleFont;
 use vtium_render::POINTER_SIDE_MAX;
 
 pub use crate::made::Made;
+/// For tests that check why the helper could not apply a filter.
 #[cfg(any(test, feature = "test-hooks"))]
+#[doc(inline)]
 pub use crate::seccomp::Missing;
 use crate::sources::Gate;
 
@@ -281,6 +283,7 @@ mod wire;
 mod words;
 
 pub use args::run;
+/// For tests that check the command line without starting the helper.
 #[cfg(any(test, feature = "test-hooks"))]
 pub use args::{Asked, parse};
 use engine::REGULAR;
@@ -288,6 +291,7 @@ pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
+/// For tests that compare the sandbox report with the kernel's answer.
 #[cfg(any(test, feature = "test-hooks"))]
 pub use sandbox::NoDomain;
 pub(crate) use sandbox::status_ids;
@@ -295,6 +299,7 @@ pub(crate) use sandbox::status_ids;
 // The client reads the same frames the helper writes. Only tests and
 // fuzz targets outside this crate need to speak the protocol themselves.
 pub(crate) use wire::*;
+/// For tests and fuzz targets that exchange frames directly with the helper.
 #[cfg(any(test, feature = "test-hooks"))]
 pub use wire::{
     ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_PARTS, ActiveAsk, COVERAGE, DescribeAsk,
@@ -521,6 +526,7 @@ fn start_reader<R: Read>(open: impl FnOnce() -> Option<R> + Send + 'static) -> R
 /// or until `idle` passes with no request and no fill, writing the
 /// answers to `out`. Returns the exit status: 0 at the input's end or the
 /// idle exit, 1 on a malformed request or a write that fails.
+/// For tests that run the helper on their own streams.
 #[cfg(any(test, feature = "test-hooks"))]
 pub fn serve(
     input: impl Read + Send + 'static,

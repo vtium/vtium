@@ -23,6 +23,7 @@ const FORMAT_MAX: usize = 64;
 
 /// The most bytes a glyph form takes: the largest PSF's glyphs and a map
 /// of every codepoint.
+/// For tests that bound the parser's reply before reading it.
 #[cfg(any(test, feature = "test-hooks"))]
 pub const GLYPHS_BYTES_MAX: usize = 28
     + FORMAT_MAX
@@ -85,6 +86,7 @@ impl Glyphs {
     /// the glyphs exactly as long as the counts say, every codepoint a
     /// scalar value in order, every glyph one the form holds, and nothing
     /// after the map.
+    /// For tests that read a bitmap font back from the parser.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn decode(bytes: &[u8]) -> Result<Glyphs, &'static str> {
         if bytes.len() > GLYPHS_BYTES_MAX {

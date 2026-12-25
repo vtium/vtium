@@ -192,6 +192,7 @@ pub struct LeftOut {
 }
 
 impl LeftOut {
+    /// For tests that compare a missing source with the helper's reply.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn line_text(&self) -> String {
         self.source_line()

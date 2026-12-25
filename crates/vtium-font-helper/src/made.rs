@@ -42,6 +42,7 @@ const SPELLING_BYTES_MAX: usize = 4096;
 const MADE_MAX: usize = 65_536;
 
 impl Made {
+    /// For tests that supply a reply about how each glyph was drawn.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode_all<'a>(made: impl IntoIterator<Item = (&'a u32, &'a Made)>) -> Vec<u8> {
         Self::encode_frame(made)

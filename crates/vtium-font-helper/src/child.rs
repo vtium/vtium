@@ -58,6 +58,7 @@ pub struct Request {
 
 impl Request {
     /// The request as the parser reads it.
+    /// For tests that start the parser themselves.
     #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode(&self) -> Vec<u8> {
         let mut out = REQUEST_MAGIC.to_vec();
