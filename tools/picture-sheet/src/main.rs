@@ -183,8 +183,16 @@ fn main() -> ExitCode {
 }
 
 /// Checks the text baselines under `root` against the layout rules, and
-/// prints each failure.
+/// prints each failure. A tree with no such baseline fails, because then the
+/// check read nothing.
 fn layout(root: &std::path::Path) -> ExitCode {
+    if rules::baselines(root).is_ok_and(|found| found.is_empty()) {
+        eprintln!(
+            "picture-sheet: {} declares no text baseline of a screen",
+            root.display()
+        );
+        return ExitCode::from(2);
+    }
     match rules::check(root) {
         Ok(failures) if failures.is_empty() => {
             println!("picture-sheet: every screen keeps the layout rules");
