@@ -35,8 +35,9 @@
 # it, and .cargo/config.toml, which points Cargo at vendor/. Cargo.lock lists
 # the crates of every target, and `cargo vendor` copies all of them, so the
 # archive serves the ARM builds too. The generators under crates/*/gen-* and
-# the fuzz targets under crates/*/fuzz have lock files of their own and are
-# not part of any package's build, so the archive leaves their crates out.
+# tools/gen-* and the fuzz targets under crates/*/fuzz have lock files of
+# their own and are not part of any package's build, so the archive leaves
+# their crates out.
 #
 # The manifest lists each crate in the archive with its version, its source,
 # its SPDX license expression and its checksum, one tab-separated row per
@@ -169,7 +170,7 @@ Cargo then reads every crate from \`vendor/\` and checks each against the checks
 
 The two folders sit under \`\$CARGO_TARGET_DIR\` instead of \`target/\` when that is set. \`tools/fonts/pins.tsv\` and \`tools/cullet-mono/pins.tsv\` in vtium's source tree pin the size and SHA-256 of each source archive and each file, and \`make install\` stops when a file is missing or differs from its pin. A recipe that builds with no network downloads the three source archives as pinned sources and links them into those cache folders. \`tools/fonts/README.md\` and \`tools/cullet-mono/README.md\` describe the files and their builds.
 
-The generators under \`crates/*/gen-*\` and the fuzz targets under \`crates/*/fuzz\` have lock files of their own and are not part of a package's build, so the archive leaves their crates out.
+The generators under \`crates/*/gen-*\` and \`tools/gen-*\` and the fuzz targets under \`crates/*/fuzz\` have lock files of their own and are not part of a package's build, so the archive leaves their crates out.
 
 \`$manifest\`, which \`make vendor-archive\` writes beside this archive, lists each crate in it with its version, its source, its SPDX license expression and its checksum, one tab-separated row per crate.
 EOF

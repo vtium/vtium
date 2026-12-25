@@ -152,21 +152,21 @@ notice. There are six tables, each listed with the generator that writes it:
 	crates/vtium/src/deferred/data.rs, by vtium's gen-lookup: the combining
 	marks, canonical combining classes, compositions and decompositions that
 	the console reads when it looks up a cluster's glyph.
-	crates/vtium-font-helper/src/shaping/data.rs, by vtium-config's
-	gen-shaping: the emoji sequences, the letters that join to their
+	crates/vtium-font-helper/src/shaping/data.rs, by
+	tools/gen-shaping: the emoji sequences, the letters that join to their
 	neighbors and the script ranges that the font helper's shaping reads.
 	crates/vtium-font/src/marks/data.rs, by vtium's gen-lookup: the
 	combining marks of every script, which the console and the font helper
 	both read, so the two agree on which characters are marks.
-	crates/vtium-font/src/syllable/data.rs, by vtium-config's gen-shaping:
+	crates/vtium-font/src/syllable/data.rs, by tools/gen-shaping:
 	the characters that link the clusters of a syllable and the characters
 	that follow a link, with the scripts each belongs to.
 
 The locale data table, built into vtium: crates/vtium-font/src/letters/data.rs,
-which vtium-config's gen-shaping makes from the main exemplar characters of
+which tools/gen-shaping makes from the main exemplar characters of
 the Unicode Common Locale Data Repository (CLDR) 49, Copyright © 2001-2026
 Unicode, Inc., under the Unicode License v3, whose text is at the end of this
-file and in crates/vtium-config/gen-shaping/src/cldr-license.txt. It lists the
+file and in tools/gen-shaping/src/cldr-license.txt. It lists the
 everyday letters of each language that vtium check-config checks a font set
 for. The table carries the notice.
 

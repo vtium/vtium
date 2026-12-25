@@ -955,7 +955,7 @@ MSRV_DIR = $(or $(CARGO_TARGET_DIR),target)/msrv
 # the same way on every machine.
 DENY_VERSION   = 0.20.2
 DENY_INSTALL   = cargo install --locked cargo-deny --version $(DENY_VERSION)
-DENY_MANIFESTS = Cargo.toml tools/shader-timing/Cargo.toml tools/scroll-timing/Cargo.toml $(sort $(wildcard crates/*/fuzz/Cargo.toml crates/*/gen-*/Cargo.toml))
+DENY_MANIFESTS = Cargo.toml tools/shader-timing/Cargo.toml tools/scroll-timing/Cargo.toml $(sort $(wildcard crates/*/fuzz/Cargo.toml crates/*/gen-*/Cargo.toml tools/gen-*/Cargo.toml))
 define deny-version
 @v=$$(cargo deny --version 2>/dev/null) || v=; [ "$$v" = "cargo-deny $(DENY_VERSION)" ] || { echo "$@ needs cargo-deny $(DENY_VERSION), and this machine has $${v:-no cargo-deny}. Install it with: $(DENY_INSTALL)" >&2; exit 1; }
 endef
