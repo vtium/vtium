@@ -139,7 +139,7 @@ fn rewording(repo: &Repo) -> (String, String, PathBuf) {
             pick("P6\n1 1\n255\n\0\0\0", "P6\n1 1\n255\n\x01\0\0"),
         );
         repo.put(
-            "docs/design-notes/app/01-first-run.md",
+            "design/app/01-first-run.md",
             &format!(
                 "# First run\n\n```text\n{}```\n",
                 screen([pick("No font set is active.", "No font set is in use."), ""])
@@ -230,10 +230,7 @@ fn each_moved_baseline_gets_its_class() {
         Class::NotWordsOnly
     );
     assert_eq!(class("tools/tier2/baselines/notice.ppm"), Class::NeedsEyes);
-    assert_eq!(
-        class("docs/design-notes/app/01-first-run.md"),
-        Class::WordsOnly
-    );
+    assert_eq!(class("design/app/01-first-run.md"), Class::WordsOnly);
     let wraps = r
         .entries
         .iter()

@@ -17,7 +17,7 @@ pub const APP: &str = "crates/app/baseline-stores.conf";
 
 /// app's screens, the walk of its keys, and a tab's snapshots.
 pub const APP_STORES: &str = "\
-book = docs/design-notes/app/
+book = design/app/
 
 [screens]
 source = screens

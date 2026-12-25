@@ -4,7 +4,7 @@ use super::*;
 /// the screens of its test cases.
 const APP: &str = "\
 # the stores of app
-book = docs/app/
+book = design/app/
 
 [tab]
 source = snapshots
@@ -67,7 +67,7 @@ fn without(gone: &str) -> Vec<&'static str> {
 #[test]
 fn a_declaration_gives_each_store_its_fields() {
     let app = app();
-    assert_eq!(app.books, ["docs/app/"]);
+    assert_eq!(app.books, ["design/app/"]);
     let names: Vec<&str> = app.stores.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["tab", "cases"]);
     let cases = app.named("cases").expect("the store cases");
@@ -244,9 +244,9 @@ fn a_star_stays_inside_one_name_and_two_stars_cross_folders() {
         ("crates/*/tests/*.txt", "crates/a/tests/b.txt", true),
         ("crates/*/tests/*.txt", "crates/a/b/tests/c.txt", false),
         ("crates/*/tests/*.txt", "crates/a/tests/b.tsv", false),
-        ("docs/**/*.png", "docs/640x480/screen-1.png", true),
-        ("docs/**/*.png", "docs/simulated/320x240/a.png", true),
-        ("docs/**/*.png", "docs/a.png", true),
+        ("shots/**/*.png", "shots/640x480/screen-1.png", true),
+        ("shots/**/*.png", "shots/simulated/320x240/a.png", true),
+        ("shots/**/*.png", "shots/a.png", true),
         (
             "corpus/baselines*/*.txt",
             "corpus/baselines-frame/x.txt",
