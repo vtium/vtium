@@ -402,10 +402,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           path: vtium
-      # libudev and libxkbcommon, which vtium-platform links through
-      # vtium-config, the tool that draws the test fonts' glyphs; and Mesa's
-      # EGL and llvmpipe, which the GPU path's screens draw on (vtium-platform
-      # loads libEGL and libgbm at run time and links neither)
+      # libudev and libxkbcommon, which vtium-platform links, a crate of the
+      # console's that tier 2 draws through; and Mesa's EGL and llvmpipe,
+      # which the GPU path's screens draw on (vtium-platform loads libEGL and
+      # libgbm at run time and links neither)
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev libegl1 libegl-mesa0 libgl1-mesa-dri libgbm1
       # The toolchain rust-toolchain.toml pins.
       - id: toolchain
@@ -456,9 +456,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # libudev and libxkbcommon, which vtium-platform links through
-      # vtium-config, the crate whose engine generates the fetched fonts'
-      # glyphs
+      # libudev and libxkbcommon, which vtium-platform links, a crate of the
+      # console's that the specimens draw through
       - run: sudo apt-get update && sudo apt-get install -y libudev-dev libxkbcommon-dev
       # The toolchain rust-toolchain.toml pins.
       - id: toolchain

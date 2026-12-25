@@ -1372,9 +1372,10 @@ tier2-fonts: ## Fetch tier 2's pinned outline fonts and its pinned Adwaita curso
 
 # The demonstration set (vtium/vtium#142): the test card drawn for each
 # display profile into docs/specimens/, and judged against what is committed.
-# The profiles drawn from font sets draw the glyphs vtium-config's engine
-# generates from the pinned fonts specimens-fonts keeps in
-# $XDG_CACHE_HOME/vtium/specimens/fonts. The profiles a default install
+# The profiles drawn from font sets draw the glyphs vtium-font-helper's
+# engine generates from the pinned fonts specimens-fonts keeps in
+# $XDG_CACHE_HOME/vtium/specimens/fonts. The specimens binary links that
+# engine, so it starts no helper program. The profiles a default install
 # draws take Cullet Mono's faces, which specimens-fonts copies there from
 # what make cullet-mono builds, and builds when neither has them.
 # specimens-check runs specimens-fonts first, so the gate make specimens-check
@@ -1386,13 +1387,13 @@ specimens-cullet:
 
 specimens specimens-fonts: specimens-build
 specimens-build:
-	cargo build --release -p vtium-specimens $(if $(filter specimens specimens-check,$(MAKECMDGOALS)),-p vtium-config) --bins
+	cargo build --release -p vtium-specimens --bins
 
 specimens: ## Draw the test card for each display profile into docs/specimens (REVIEW=DIR copies each collage there)
-	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config $(if $(REVIEW),--review $(REVIEW))
+	$(or $(CARGO_TARGET_DIR),target)/release/specimens draw $(if $(REVIEW),--review $(REVIEW))
 
 specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
-	$(or $(CARGO_TARGET_DIR),target)/release/specimens check --helper $(or $(CARGO_TARGET_DIR),target)/release/vtium-config
+	$(or $(CARGO_TARGET_DIR),target)/release/specimens check
 	cargo test --locked --release -p vtium-specimens --example spectrum -- --include-ignored
 
 specimens-fonts: specimens-cullet ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them, and Terminus's files from make font-files, which runs when neither has them
