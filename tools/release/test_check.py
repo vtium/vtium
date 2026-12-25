@@ -261,6 +261,19 @@ class ReleaseCheck(unittest.TestCase):
         self.attest_all()
         self.assert_fails(self.run_check("files"), "lists vtium-0.1.0-alpha.11.tar.gz, which does not carry the release's version 0.1.0-alpha.12")
 
+    def test_the_files_of_another_repository_carry_its_name(self):
+        repo = "vtium/vtium-config"
+        self.env["GITHUB_REPOSITORY"] = self.state["repo"] = repo
+        attest = lambda: self.attest_all(repo=repo, workflow=f"{repo}/.github/workflows/release-vendor.yml")
+        attest()
+        self.assert_fails(self.run_check("files"), *(f"lists {name}, which does not carry" for name in FILES))
+        for name in FILES:
+            os.rename(self.assets / name, self.assets / name.replace("vtium-", "vtium-config-"))
+        self.write_sums()
+        attest()
+        done = self.run_check("files")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     # Each attestation flag rules out one kind of attestation.
 
     def test_an_attestation_from_a_dry_run_on_a_branch_does_not_count(self):

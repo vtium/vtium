@@ -7,7 +7,7 @@ Usage:
     tools/vendor/manifest write SRC OUT
     tools/vendor/manifest check SRC FILE
 
-SRC is a source tree of vtium whose crates cargo can read with no network. `write` writes OUT, the manifest of the crates that SRC's Cargo.lock names. `check` fails unless FILE is that manifest, byte for byte, and prints the rows that differ. tools/vendor/archive runs `write` on its clean copy of the commit after `cargo vendor` has fetched every crate, and `check` on a clean copy with the archive unpacked over it, where cargo reads every crate from the archive's vendor/ directory. So the check proves that the manifest describes the crates in the archive.
+SRC is a source tree, vtium's or another program's, whose crates cargo can read with no network. `write` writes OUT, the manifest of the crates that SRC's Cargo.lock names. `check` fails unless FILE is that manifest, byte for byte, and prints the rows that differ. tools/vendor/archive runs `write` on its clean copy of the commit after `cargo vendor` has fetched every crate, and `check` on a clean copy with the archive unpacked over it, where cargo reads every crate from the archive's vendor/ directory. So the check proves that the manifest describes the crates in the archive.
 
 The manifest is tab-separated UTF-8 text. Its first line names the columns, and each further line describes one crate, in Cargo.lock's order, which sorts the crates by name and then by version. The workspace's own crates are not listed, because the archive does not hold them. The columns are:
 

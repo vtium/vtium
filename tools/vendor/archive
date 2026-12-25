@@ -1,43 +1,58 @@
 #!/bin/sh
-# The files each GitHub release carries: the source of vtium, the vendor
-# archive, which holds the source of every outside crate vtium builds with so
+# The files each GitHub release carries: the source, the vendor archive,
+# which holds the source of every outside crate the program builds with so
 # that a package manager that builds with no network has it (ADR-1500 D9),
 # the manifest of those crates, and SHA256SUMS over them all. The repository
 # keeps no copy of the crates; Cargo.lock pins each one and its checksum.
 #
 #   archive pack OUT    write into OUT the source archives
-#                       vtium-VERSION.tar.gz and vtium-VERSION.zip, the
-#                       vendor archive vtium-VERSION-vendor.tar.zst and its
-#                       .sha256, the manifest vtium-VERSION-dependencies.tsv,
+#                       NAME-VERSION.tar.gz and NAME-VERSION.zip, the
+#                       vendor archive NAME-VERSION-vendor.tar.zst and its
+#                       .sha256, the manifest NAME-VERSION-dependencies.tsv,
 #                       and SHA256SUMS, which lists the SHA-256 of each
 #   archive verify OUT  check OUT's files against SHA256SUMS and the source
 #                       archives against the commit
-#   archive check OUT   verify OUT, then build the
-#                       workspace from a clean copy of the commit with OUT's
-#                       vendor archive unpacked over it, offline and
-#                       --locked, and fail if it does not build or if the
-#                       manifest does not list the archive's crates
+#   archive check OUT   verify OUT, then build from a clean copy of the
+#                       commit with OUT's vendor archive unpacked over it,
+#                       offline and --locked, and fail if it does not build
+#                       or if the manifest does not list the archive's
+#                       crates
+#
+# The script packs the repository it is started in, so vtium-config, which
+# has a repository of its own, runs it from its pinned vtium. NAME is
+# VTIUM_VENDOR_NAME, or vtium when that is unset. What differs between the
+# two programs is in the packed commit's own tools/vendor/recipe, a shell
+# file that this script reads and that defines two functions:
+#
+#   add_files DIR       write README.md, which tells a packager how to use
+#                       the archive, into DIR, the archive's vendor/, with
+#                       any other file that belongs there
+#   try_build COMMAND   build and try the program in the current folder, the
+#                       clean copy with the archive unpacked over it. The
+#                       arguments are a command that runs another one
+#                       offline, as in "$@" make install
+#
+# They may use the variables version, commit, crates (how many the archive
+# holds), name (the vendor archive), manifest, repo and work (the scratch
+# folder), and the function die.
 #
 # The source archives are `git archive` of the commit, with every file under
-# a folder vtium-VERSION/. Git writes the tar file with the commit's time and
+# a folder NAME-VERSION/. Git writes the tar file with the commit's time and
 # compresses it with its own gzip, so the same commit gives the same bytes
 # from the same git. The release workflow attests each file.
 #
-# Both work on the commit HEAD names, never on the working tree: each takes a
-# clean copy of the commit with `git archive`, the same files GitHub's source
-# tarball of a tag holds. VERSION is VTIUM_VENDOR_VERSION when it is set, or
-# else HEAD's tag, or else `git describe --tags --always`, each without a
-# leading v. The release workflow, .github/workflows/release-vendor.yml, sets
-# it from the release's tag.
+# pack and check work on the commit HEAD names, never on the working tree:
+# each takes a clean copy of the commit with `git archive`, the same files
+# GitHub's source tarball of a tag holds. VERSION is VTIUM_VENDOR_VERSION
+# when it is set, or else HEAD's tag, or else `git describe --tags
+# --always`, each without a leading v. The release workflow,
+# .github/workflows/release-vendor.yml, sets it from the release's tag.
 #
 # The archive holds vendor/, as `cargo vendor --locked` writes it from the
-# workspace's Cargo.lock, vendor/README.md, which tells a packager how to use
-# it, and .cargo/config.toml, which points Cargo at vendor/. Cargo.lock lists
-# the crates of every target, and `cargo vendor` copies all of them, so the
-# archive serves the ARM builds too. The generators under crates/*/gen-* and
-# tools/gen-* and the fuzz targets under crates/*/fuzz have lock files of
-# their own and are not part of any package's build, so the archive leaves
-# their crates out.
+# workspace's Cargo.lock, the recipe's files in it, and .cargo/config.toml,
+# which points Cargo at vendor/. Cargo.lock lists the crates of every
+# target, and `cargo vendor` copies all of them, so the archive serves the
+# ARM builds too.
 #
 # The manifest lists each crate in the archive with its version, its source,
 # its SPDX license expression and its checksum, one tab-separated row per
@@ -59,33 +74,15 @@
 # network namespace of its own when unprivileged user namespaces allow one
 # (unshare -rn), so a crate missing from the archive fails the build instead
 # of being downloaded. It first resolves the crates for both ARM targets,
-# then builds the whole workspace with every feature and every target, tests
-# included, and last runs `make install` with the features the AUR's vtium
-# package builds, as a package build calls it. Its scratch, the clean copy
-# and the builds, is a directory under OUT that it removes when it ends.
-#
-# make install also installs font files that are not crates, so the archive
-# does not carry them, and a package build supplies them beside the archive:
-# Terminus 4.49.1's eighteen gzipped BDF files and Unifont's all-planes .hex
-# file in $CARGO_TARGET_DIR/font-files, and Cullet Mono's two faces in
-# $CARGO_TARGET_DIR/cullet-mono. tools/fonts/pins.tsv and
-# tools/cullet-mono/pins.tsv pin each one, and make install stops when one
-# is missing or differs from its pin. So before its offline build, while the
-# network is still allowed, check stages them in its own target directory
-# the way a package build does. It runs the commit's `tools/fonts/files
-# fetch`, which takes Terminus's pinned archive from the caller's cache or
-# downloads it, and copies Cullet Mono's faces from VTIUM_VENDOR_CULLET_MONO
-# when that folder holds them. Otherwise it builds the faces with the
-# commit's Cullet Mono tool, which needs FontForge 20251009 and the network
-# once. It then checks every staged file against its pin. make
-# vendor-archive-check sets VTIUM_VENDOR_CULLET_MONO to the folder that make
-# cullet-mono writes.
+# then runs the recipe's try_build. Its scratch, the clean copy and the
+# builds, is a directory under OUT that it removes when it ends.
 set -eu
 
 die() { echo "archive: $*" >&2; exit 1; }
 
 [ $# -eq 2 ] || die "usage: archive pack|verify|check OUT"
 mode=$1
+here=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
 repo=$(git rev-parse --show-toplevel) || die "not inside a git checkout"
@@ -102,10 +99,11 @@ version=${version#v}
 case $version in
     '' | */* | *[[:space:]]*) die "unusable version '$version'" ;;
 esac
-name=vtium-$version-vendor.tar.zst
-manifest=vtium-$version-dependencies.tsv
-src_tgz=vtium-$version.tar.gz
-src_zip=vtium-$version.zip
+release=${VTIUM_VENDOR_NAME:-vtium}-$version
+name=$release-vendor.tar.zst
+manifest=$release-dependencies.tsv
+src_tgz=$release.tar.gz
+src_zip=$release.zip
 sums=SHA256SUMS
 # The files SHA256SUMS lists, in the order it lists them.
 released="$src_tgz $src_zip $name $name.sha256 $manifest"
@@ -115,11 +113,13 @@ work=$(mktemp -d "$out/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 trap 'exit 1' INT TERM
 
-# A clean copy of the commit, in $work/src.
+# A clean copy of the commit, in $work/src, and its recipe.
 export_commit() {
     mkdir "$work/src"
     git archive --output="$work/src.tar" "$commit" || die "git archive $commit failed"
     tar -x -f "$work/src.tar" -C "$work/src" || die "cannot unpack git archive's copy of $commit"
+    # shellcheck source=tools/vendor/recipe
+    . "$work/src/tools/vendor/recipe"
 }
 
 # The members of the archive at $1 that are files, without a leading ./,
@@ -134,7 +134,7 @@ list_members() {
 
 pack() {
     export_commit
-    # The archive's .cargo/config.toml would replace one of vtium's own.
+    # The archive's .cargo/config.toml would replace one of the program's own.
     for f in .cargo/config.toml .cargo/config; do
         [ ! -e "$work/src/$f" ] || die "the commit has $f, which the archive's .cargo/config.toml would replace"
     done
@@ -152,31 +152,10 @@ pack() {
         die "cargo vendor printed no directory source"
     find "$stage/vendor" -mindepth 1 -maxdepth 1 -type d > "$work/crates"
     crates=$(wc -l < "$work/crates")
-    cat > "$stage/vendor/README.md" <<EOF
-# The crates vtium $version builds with
-
-This archive holds the source of the $crates outside crates that vtium's \`Cargo.lock\` names at commit $commit, copied by \`cargo vendor --locked\`, and the \`.cargo/config.toml\` that tells Cargo to read them from \`vendor/\`. It lets a package manager build vtium with no network. \`Cargo.lock\` lists the crates of every target, so the archive serves every architecture vtium builds for.
-
-Unpack the archive at the top of vtium's source tree of the same version, beside \`Cargo.toml\`. Unpacking adds \`vendor/\` and \`.cargo/config.toml\` and replaces none of vtium's files:
-
-    tar -xf $name -C vtium-$version
-
-Cargo then reads every crate from \`vendor/\` and checks each against the checksum that \`Cargo.lock\` pins. \`cargo build --offline --locked\` and \`make install\` build with no network, and the workflow that packs this archive checks both before it attaches the archive to the release. With \`CARGO_NET_OFFLINE=true\` set, Cargo stops with an error instead of reaching for the network.
-
-\`make install\` also installs vtium's font files, which are not crates, so the archive does not carry them. A package build supplies them beside the archive, before it runs \`make install\`:
-
-- Terminus 4.49.1's eighteen BDF files, gzipped, \`ter-u12n.bdf.gz\` to \`ter-u32b.bdf.gz\`, and Unifont's \`unifont_all-17.0.03.hex\`, in \`target/font-files/\`. \`make font-files\` stages them from \`terminus-font-4.49.1.tar.gz\`, which it takes from \`\$XDG_CACHE_HOME/vtium/fonts/\` or downloads there.
-- Cullet Mono's two faces, \`CulletMono-Regular.ttf\` and \`CulletMono-Bold.ttf\`, in \`target/cullet-mono/\`. \`make cullet-mono\` builds them with FontForge 20251009 from \`terminus-ttf-4.49.3.zip\` and Nerd Fonts' \`FontPatcher.zip\`, which it takes from \`\$XDG_CACHE_HOME/vtium/cullet-mono/\` or downloads there.
-
-The two folders sit under \`\$CARGO_TARGET_DIR\` instead of \`target/\` when that is set. \`tools/fonts/pins.tsv\` and \`tools/cullet-mono/pins.tsv\` in vtium's source tree pin the size and SHA-256 of each source archive and each file, and \`make install\` stops when a file is missing or differs from its pin. A recipe that builds with no network downloads the three source archives as pinned sources and links them into those cache folders. \`tools/fonts/README.md\` and \`tools/cullet-mono/README.md\` describe the files and their builds.
-
-The generators under \`crates/*/gen-*\` and \`tools/gen-*\` and the fuzz targets under \`crates/*/fuzz\` have lock files of their own and are not part of a package's build, so the archive leaves their crates out.
-
-\`$manifest\`, which \`make vendor-archive\` writes beside this archive, lists each crate in it with its version, its source, its SPDX license expression and its checksum, one tab-separated row per crate.
-EOF
+    add_files "$stage/vendor"
     # The manifest, from the clean copy, whose crates cargo vendor has just
     # fetched; it must list every vendored crate.
-    python3 -I -B "$repo/tools/vendor/manifest" write "$work/src" "$work/$manifest" ||
+    python3 -I -B "$here/manifest" write "$work/src" "$work/$manifest" ||
         die "cannot write the manifest"
     listed=$(($(wc -l < "$work/$manifest") - 1))
     [ "$listed" -eq "$crates" ] || die "the manifest lists $listed crates of the $crates vendored"
@@ -200,9 +179,9 @@ EOF
     (cd "$work" && sha256sum "$name" > "$name.sha256")
     # Git's own gzip, named here so that a tar.tar.gz.command in the
     # caller's git configuration cannot change the bytes.
-    git -c tar.tar.gz.command='git archive gzip' archive --format=tar.gz --prefix="vtium-$version/" \
+    git -c tar.tar.gz.command='git archive gzip' archive --format=tar.gz --prefix="$release/" \
         --output="$work/$src_tgz" "$commit" || die "git archive cannot write $src_tgz"
-    git archive --format=zip --prefix="vtium-$version/" --output="$work/$src_zip" "$commit" ||
+    git archive --format=zip --prefix="$release/" --output="$work/$src_zip" "$commit" ||
         die "git archive cannot write $src_zip"
     # shellcheck disable=SC2086 # $released is a list of file names without spaces
     (cd "$work" && sha256sum $released > "$sums") || die "cannot write $sums"
@@ -223,14 +202,14 @@ EOF
 # with the same contents and modes.
 check_release() {
     for f in $released $sums; do
-        [ -f "$out/$f" ] || die "no $out/$f; make vendor-archive writes it"
+        [ -f "$out/$f" ] || die "no $out/$f; make vendor-archive writes it in vtium"
     done
     cut -c67- "$out/$sums" > "$work/sums.names" || die "cannot read $sums"
     printf '%s\n' $released > "$work/sums.expected"
     cmp -s "$work/sums.names" "$work/sums.expected" ||
         die "$sums does not list exactly $released"
     (cd "$out" && sha256sum --check --quiet "$sums") || die "a file does not match $sums"
-    git archive --format=tar --prefix="vtium-$version/" --output="$work/commit.tar" "$commit" ||
+    git archive --format=tar --prefix="$release/" --output="$work/commit.tar" "$commit" ||
         die "git archive $commit failed"
     gzip -d -c "$out/$src_tgz" > "$work/released.tar" || die "cannot decompress $src_tgz"
     cmp -s "$work/commit.tar" "$work/released.tar" || die "$src_tgz does not hold commit $commit"
@@ -265,39 +244,6 @@ PY
     echo "archive: every file matches $sums, and $src_tgz and $src_zip hold commit $commit"
 }
 
-# Stages the font files make install installs in $work/target, the target
-# directory of the offline build, as a package build supplies them, and
-# checks each one against its pin. It runs before the offline build, so it
-# may use the network. The header says where each file comes from.
-stage_fonts() {
-    fonts=$work/target/font-files
-    cullet=$work/target/cullet-mono
-    "$work/src/tools/fonts/files" fetch "$fonts" ||
-        die "cannot stage the Terminus and Unifont files that make install installs"
-    faces=$(awk -F'\t' '$1 == "face" { print $2 }' "$work/src/tools/cullet-mono/pins.tsv")
-    [ -n "$faces" ] || die "tools/cullet-mono/pins.tsv pins no face"
-    from=${VTIUM_VENDOR_CULLET_MONO:-$repo/target/cullet-mono}
-    have=yes
-    for f in $faces; do
-        [ -f "$from/$f" ] || have=no
-    done
-    if [ "$have" = yes ]; then
-        echo "archive: copying Cullet Mono's faces from $from"
-        mkdir -p "$cullet"
-        for f in $faces; do
-            cp "$from/$f" "$cullet/$f" || die "cannot copy $from/$f"
-        done
-    else
-        echo "archive: $from does not hold Cullet Mono's faces, so the check builds them, which needs FontForge 20251009"
-        CARGO_BUILD_BUILD_DIR="$work/cullet-mono-tool" \
-            cargo run --release --locked --manifest-path "$work/src/tools/cullet-mono/Cargo.toml" \
-            --target-dir "$work/cullet-mono-tool" -- build --out "$cullet" ||
-            die "cannot build Cullet Mono's faces, which make install installs"
-    fi
-    "$work/src/tools/fonts/files" check "$fonts" "$cullet" ||
-        die "the font files staged for make install do not match their pins"
-}
-
 check() {
     check_release
     (cd "$out" && sha256sum --check --quiet "$name.sha256") || die "$name does not match $name.sha256"
@@ -311,7 +257,6 @@ check() {
     [ -z "$clash" ] || die "the archive replaces the commit's files: $clash"
     zstd -q -d -c "$out/$name" > "$work/archive.tar" || die "cannot decompress $name"
     tar -x -f "$work/archive.tar" -C "$work/src" || die "cannot unpack $name"
-    stage_fonts
     mkdir "$work/cargo-home"
     if unshare -rn true 2>/dev/null; then
         set -- unshare -rn
@@ -324,25 +269,24 @@ check() {
     # compiler wrapper or make's variables, and builds in its own directory,
     # which is both cargo's target directory and its build directory, so a
     # build.build-dir in the caller's cargo configuration does not reach it.
+    # RUSTC_WRAPPER is empty and not unset, because vtium's Makefile sets an
+    # unset one to sccache, whose server the build cannot reach.
     # GIT_CEILING_DIRECTORIES keeps git, which make install asks for the
     # revision, from finding a checkout that holds OUT.
     cd "$work/src"
-    set -- "$@" env -u RUSTC_WRAPPER -u MAKEFLAGS -u MFLAGS -u MAKELEVEL \
-        CARGO_HOME="$work/cargo-home" CARGO_NET_OFFLINE=true \
+    set -- "$@" env -u MAKEFLAGS -u MFLAGS -u MAKELEVEL \
+        RUSTC_WRAPPER= CARGO_HOME="$work/cargo-home" CARGO_NET_OFFLINE=true \
         CARGO_TARGET_DIR="$work/target" CARGO_BUILD_BUILD_DIR="$work/target" GIT_CEILING_DIRECTORIES="$work"
     # The manifest must list the crates that cargo reads from the archive.
-    "$@" python3 -I -B "$repo/tools/vendor/manifest" check "$work/src" "$out/$manifest" ||
+    "$@" python3 -I -B "$here/manifest" check "$work/src" "$out/$manifest" ||
         die "$manifest does not list the crates of $name"
     echo "archive: $manifest lists the crates of $name"
     for t in $arm_targets; do
         "$@" cargo fetch --offline --locked --target "$t" ||
             die "cargo cannot resolve the crates for $t from the archive"
     done
-    "$@" cargo build --workspace --all-features --all-targets --offline --locked ||
-        die "the workspace does not build offline from the archive"
-    "$@" make install DESTDIR="$work/staged" PREFIX=/usr FEATURES='gpu images logind' HWACCEL=on DISPLAY_BUFFERS=3 ||
-        die "make install does not build offline from the archive"
-    echo "archive: the workspace and make install build offline from $name"
+    try_build "$@"
+    echo "archive: $release builds offline from $name"
 }
 
 case $mode in

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Self-test for `tools/vendor/archive verify`, the check of a release's files.
+"""Self-test for tools/vendor/archive, which packs and checks a release's files.
 
     python3 -I -B tools/vendor/test_archive.py
 
-Each test makes a small git repository with a regular file, an executable, a file in a folder and a symlink, and commits it twice. It then writes the five release files and SHA256SUMS the way `archive pack` does: the source archives are real `git archive` output of the second commit, and the vendor archive, its .sha256 and the manifest are stand-ins, since verify reads them only through SHA256SUMS. The tests run verify on that folder, then on copies with one defect each, and read the exit status and the message.
+Each test makes a small git repository with a regular file, an executable, a file in a folder and a symlink, and commits it twice. It then writes the five release files and SHA256SUMS the way `archive pack` does: the source archives are real `git archive` output of the second commit, and the vendor archive, its .sha256 and the manifest are stand-ins, since verify reads them only through SHA256SUMS. The tests run verify on that folder, then on copies with one defect each, and read the exit status and the message. The last test packs, checks and builds a small program of another name with `archive pack` and `archive check`.
 """
 
 import hashlib
@@ -111,7 +111,10 @@ class Verify(unittest.TestCase):
         self.sums(out)
 
     def verify(self, out):
-        return subprocess.run(["sh", str(SCRIPT), "verify", str(out)], cwd=self.repo, env=self.env,
+        return self.archive("verify", out)
+
+    def archive(self, mode, out):
+        return subprocess.run(["sh", str(SCRIPT), mode, str(out)], cwd=self.repo, env=self.env,
                               capture_output=True, text=True, timeout=120)
 
     def refused(self, out, message):
@@ -219,6 +222,55 @@ class Verify(unittest.TestCase):
         self.sums(bad)
         done = self.verify(bad)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_another_program_packs_and_builds_by_its_own_recipe(self):
+        # A program of one crate, which depends on a crate in a git
+        # repository on this disk, so the test needs no network.
+        dep = self.tmp / "dep"
+        (dep / "src").mkdir(parents=True)
+        (dep / "src" / "lib.rs").write_text("pub const WORD: &str = \"built\";\n")
+        (dep / "Cargo.toml").write_text('[package]\nname = "dep"\nversion = "1.0.0"\nedition = "2024"\nlicense = "MIT"\n')
+        self.git("init", "-q", "-b", "main", str(dep))
+        self.git("-C", str(dep), "add", "-A")
+        self.git("-C", str(dep), "commit", "-q", "-m", "dep")
+        (self.repo / "Cargo.toml").write_text(
+            '[package]\nname = "other"\nversion = "1.0.0"\nedition = "2024"\n'
+            f'[dependencies]\ndep = {{ git = "file://{dep}" }}\n')
+        (self.repo / "src").mkdir()
+        (self.repo / "src" / "main.rs").write_text("fn main() { println!(\"{}\", dep::WORD) }\n")
+        recipe = self.repo / "tools" / "vendor" / "recipe"
+        recipe.parent.mkdir(parents=True)
+        recipe.write_text(
+            'add_files() { echo "$crates crate in $name" > "$1/README.md"; }\n'
+            'try_build() { [ "$("$@" cargo run -q --offline --locked)" = "$(cat word)" ] || die "it says another word"; }\n')
+        (self.repo / "word").write_text("built\n")
+        self.env.update(VTIUM_VENDOR_NAME="other", CARGO_HOME=str(self.tmp / "cargo-home"))
+        subprocess.run(["cargo", "generate-lockfile"], cwd=self.repo, env=self.env, check=True, capture_output=True)
+        self.git("add", "-A")
+        self.git("commit", "-q", "-m", "other")
+        # The archive reads the commit's recipe, not the working tree's.
+        recipe.write_text("die 'the recipe of the working tree'\n")
+
+        out = self.tmp / "other"
+        done = self.archive("pack", out)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(sorted(os.listdir(out)), sorted([f.replace("vtium-", "other-") for f in RELEASED] + ["SHA256SUMS"]))
+        done = self.archive("check", out)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(f"other-{VERSION} builds offline from", done.stdout)
+        vendor = f"other-{VERSION}-vendor.tar.zst"
+        readme = subprocess.run(["tar", "-xOf", str(out / vendor), "vendor/README.md"], capture_output=True, text=True, check=True)
+        self.assertEqual(readme.stdout, f"1 crate in {vendor}\n")
+
+        # A program that the recipe finds wrong fails the check.
+        (self.repo / "word").write_text("other\n")
+        self.git("add", "word")
+        self.git("commit", "-q", "-m", "another word")
+        self.assertEqual(self.archive("pack", out).returncode, 0)
+        done = self.archive("check", out)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("it says another word", done.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
