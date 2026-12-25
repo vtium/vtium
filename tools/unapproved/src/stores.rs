@@ -50,7 +50,7 @@
 //! - ADR-1503 D11: baselines and unapproved baselines, in standard testing
 //!   terms; each store's list is a file named `unapproved.tsv`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::process::Command;
 
@@ -349,16 +349,22 @@ impl Stores {
                 s.declared, s.name
             ));
         }
+        // how many baselines with no store each folder holds
+        let mut loose: BTreeMap<&str, usize> = BTreeMap::new();
         for file in &self.files {
             if file_name(file) == FILE && !self.stores.iter().any(|s| s.list == *file) {
                 faults.push(format!(
                     "{file} is the list of no declared store. Declare its store in a file named {DECLARATION}, or put back the declaration that held it."
                 ));
             } else if in_baselines(file) && !self.stores.iter().any(|s| s.has(file)) {
-                faults.push(format!(
-                    "{file} is a baseline of no declared store. Declare its store in a file named {DECLARATION}."
-                ));
+                let folder = file.rsplit_once('/').map_or("", |(folder, _)| folder);
+                *loose.entry(folder).or_default() += 1;
             }
+        }
+        for (folder, held) in loose {
+            faults.push(format!(
+                "{folder} holds baselines of no declared store, {held} in all. Declare their store in a file named {DECLARATION}."
+            ));
         }
         if faults.is_empty() {
             Ok(self)

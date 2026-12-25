@@ -14,6 +14,10 @@ use vtium_picture_sheet::rules;
 #[test]
 fn every_screen_keeps_the_layout_rules() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    assert!(
+        !rules::baselines(&root).unwrap().is_empty(),
+        "no screen was read"
+    );
     let failures = rules::check(&root).unwrap();
     assert!(
         failures.is_empty(),

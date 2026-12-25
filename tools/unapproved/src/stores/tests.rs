@@ -176,7 +176,7 @@ fn a_store_whose_section_vanishes_while_it_stays_is_a_fault() {
     for part in [
         "crates/app-tab/tests/snapshots/unapproved.tsv is the list of no declared store.",
         "crates/app/tests/cases/unapproved.tsv is the list of no declared store.",
-        "crates/app-tab/tests/snapshots/one.txt is a baseline of no declared store.",
+        "crates/app-tab/tests/snapshots holds baselines of no declared store, 1 in all.",
     ] {
         assert!(said.contains(part), "{said}");
     }
