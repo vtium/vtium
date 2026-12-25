@@ -122,7 +122,7 @@ fn the_list_of_a_fresh_install_draws_the_default_set() {
     // its hashes and versions, which the test's fonts do not match, and
     // without its fallback layer, which the console splices in
     let shipped = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-config/frits/console/terminus.vtfrit"),
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/font-sets/console/terminus.vtfrit"),
     )
     .expect("the default set");
     let text: String = shipped

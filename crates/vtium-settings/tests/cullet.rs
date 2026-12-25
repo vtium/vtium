@@ -286,7 +286,9 @@ fn the_file_read_is_the_file_checked_whatever_the_path_names_later() {
 }
 
 // The mount check runs on the descriptor that was opened: a mount table
-// that says the opened file's own mount is NFS refuses it.
+// that says the opened file's own mount is NFS refuses it. The table puts
+// that mount on the test's own folder, since the filesystem on `/` passes
+// whatever its type and may hold the folder.
 #[test]
 fn the_mount_check_reads_the_opened_files_own_mount() {
     let dir = fixture("mount-of-file");
@@ -297,12 +299,14 @@ fn the_mount_check_reads_the_opened_files_own_mount() {
     let place = Place::of(&handle, &file).expect("where it sits");
     let mount = real.find(&place).expect("its mount").clone();
     let table = fs::read_to_string("/proc/self/mountinfo").expect("the mount table");
+    let point = dir.to_str().expect("a UTF-8 path").replace(' ', "\\040");
     let nfs: String = table
         .lines()
         .map(|l| {
             if l.split(' ').next() == Some(&mount.id.to_string()) {
-                let (head, _) = l.split_once(" - ").expect("a mount line");
-                format!("{head} - nfs4 server:/export rw\n")
+                let mut fields: Vec<&str> = l.split(' ').take(6).collect();
+                fields[4] = &point;
+                format!("{} - nfs4 server:/export rw\n", fields.join(" "))
             } else {
                 format!("{l}\n")
             }
@@ -594,6 +598,38 @@ fn the_root_filesystem_on_a_removable_disk_passes() {
             disk: "/dev/sdc".into()
         })
     );
+}
+
+// The system runs from the filesystem on `/`, so its type does not matter:
+// a machine that boots from a server, or a virtual machine whose host
+// shares the root folder, draws with the fonts its packages install.
+// Another mount of the same kind still fails.
+#[test]
+fn the_root_filesystem_passes_whatever_its_type() {
+    let dir = fixture("mounts-network-root");
+    let sys = sysfs(&dir);
+    for fstype in ["nfs", "nfs4", "9p", "virtiofs", "fuse.example", "fuseblk"] {
+        let table = format!(
+            "\
+22 1 0:20 / / rw - {fstype} root rw
+23 22 0:21 / /srv/fonts rw - nfs4 server:/fonts rw
+"
+        );
+        let mounts = Mounts::parse(&table, &sys);
+        assert_eq!(
+            mounts.judge(&place((0, 20), "/usr/share/fonts/a.bdf")),
+            Ok(()),
+            "a root on {fstype}"
+        );
+        assert_eq!(
+            mounts.judge(&place((0, 21), "/srv/fonts/a.bdf")),
+            Err(Unsteady::Network {
+                point: "/srv/fonts".into(),
+                fstype: "nfs4".into()
+            }),
+            "another mount beside a root on {fstype}"
+        );
+    }
 }
 
 // btrfs reports a subvolume's own device number, which the mount table

@@ -36,6 +36,18 @@ basis:
   - precedent: ADR-1200
   - precedent: ADR-1301
   - precedent: ADR-1400
+  - operator: aaronsb
+    level: guided
+    said: "'where things are stored' is the root owned /etc/vtium.conf which is system imposing"
+    via: "Review of the draft of ADR-1527 D4, 2026-12-23"
+  - operator: aaronsb
+    level: guided
+    said: "vtium-config which is user scope, has it's own config file per-user … the ultimate source of configuration truth is vtium.conf though"
+    via: "Review of the draft of image-paths, 2026-12-23"
+  - operator: aaronsb
+    level: guided
+    said: "we should consider the implications of a system with no systemd, no selinux, and wants to use vtium"
+    via: "Review of the draft of image-paths, 2026-12-23"
 agent:
   name: Claude
   model: claude-opus-5-5
@@ -87,6 +99,9 @@ considered:
   - operator: aaronsb
     said: "it gives us a chance to add some configurables to vtium, basically disabling safety. I believe when sandboxing (safety, seccomp) is deactivated we don't need to print anything to screen but it should be clear that if the kernel is new enough to support it, but it's off, it's logged clearly. something like kernel is new enough to support seccomp but it is either not compiled with it/vtium cannot use it/vtium has it disabled...that sort of thing"
     via: the maintainer, choosing unkernel for the browser demo after the study of v86 against unkernel, in the steering session on 2026-11-22, as the steering session's notes of that day record it; the setting and the reasons are decided in ADR-1200 D15 for both helpers, and D9 says what they change in the image helper
+  - operator: aaronsb
+    said: "ok, let's accept this and move forward [D5, image-paths in vtium.conf]"
+    via: Review of the draft of image-paths, 2026-12-23
 status: accepted
 date: 2026-11-01
 deciders:
@@ -196,6 +211,8 @@ The helper runs in its own process group, which vtium kills whole (D8), and vtiu
 These are the C reference's rules, which follow the kitty spec, except where this section says otherwise.
 
 - **Where a file may be.** The path is resolved first, following symlinks and failing on a loop, as the spec asks. A resolved path in `/proc`, `/sys`, or `/dev` other than `/dev/shm`, is refused before anything is opened, since merely opening a file can have side effects.
+- **The system sets the folders** (added 2026-12-23). `image-paths` in `vtium.conf` lists the folders that the helper may read image files from, separated by `:`, as `font-paths` does for fonts. A folder covers everything beneath it, and a leading `~` stands for the logged-in user's home directory. The helper compares the resolved path, so a symlink cannot lead out of the list. When the setting is absent, every place outside the refused ones above is allowed, as before. vtium reads `vtium.conf` only when root owns it and no other account can write it, so the list holds for every user and no program can change it. vtium-config keeps each person's drafts and preferences in that person's own configuration folder. A draft may propose another list, which takes effect once root installs the draft as `vtium.conf` (ADR-1403). A packager sets another default with a build setting, `IMAGE_PATHS`, because the packages install only an example of `vtium.conf`. Temporary files and shared-memory objects keep the locations that their own rules below give them. A refused file gets the same answer as an unreadable one.
+- **The list needs neither systemd nor SELinux** (added 2026-12-23). vtium finds the logged-in user by D2's rules, which without logind take the owner of the session's pty, and looks up that user's home directory in the system's account database. Where SELinux is absent, three things limit what the helper reads: `image-paths`, the user's own file permissions, and the helper's sandbox (D9). A guest without systemd and SELinux checks this. It sends an image as a file, a temporary file and a shared-memory object, from a login whose account comes from the pty's owner. It also sends a file outside `image-paths`, which vtium must refuse.
 - **Only a regular file is opened.** The worker opens the resolved path as a path-only descriptor through `openat2` with symlinks refused, which opens nothing; `fstat` on it must show a regular file, and `fstatfs` must show no kernel pseudo-filesystem wherever it is mounted: procfs, sysfs, debugfs, tracefs, securityfs, cgroup, devpts, configfs, bpf, pstore, efivarfs, the security modules' filesystems, binfmt_misc, nsfs, anonymous inodes, usbfs and rpc_pipefs. Only then does it open the file itself, read-only, without making it a controlling terminal and without blocking, through `/proc/self/fd`, and the device and inode must match the path-only descriptor's. A FIFO or a device is therefore never opened. The path of the opened descriptor must pass the location check again, which catches a symlink swapped in after the first check.
 - **How much is read.** The request's offset and most bytes (kitty's `O` and `S`) bound the read: from the offset to the lesser of the offset plus the most and the file's end, or to the end when the most is 0. An offset at or past the end, or a read shorter than the picture needs, is a failure to read. Bytes past what the picture needs are not read.
 - **One answer for every failure to read.** A missing file, an unreadable one, one that is not regular, one in a refused place and one too short all answer `UNREADABLE`, which the kitty handler answers `EBADF:Failed to read image file`, as the spec requires, so a program learns nothing about files it cannot read itself. The reason goes to vtium's log at debug level.

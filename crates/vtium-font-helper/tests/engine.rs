@@ -629,10 +629,10 @@ fn color_glyphs_fill_a_bitmap_fonts_cell() {
     assert!(!face.has_glyph('\u{4e00}'), "outside cover=");
 }
 
-/// The frits' directory vtium-config ships: a folder for each category of
+/// The frits' directory vtium ships: a folder for each category of
 /// the catalog, and the layers in `layers/`.
 fn catalog() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../vtium-config/frits")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/font-sets")
 }
 
 /// The file of the shipped frit `frit`, in whichever category folder holds

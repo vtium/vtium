@@ -53,7 +53,7 @@ Once `batch.conf` exists, vtium uses the paths it lists, and the lists in the tw
 
 ## After an upgrade
 
-An upgrade can install new resources, such as a shader and the preset vtlooks that use it. While `batch.conf` does not exist, vtium uses them at once, because the list of a fresh install reads the package's folders. Once `batch.conf` exists, it lists only what was active when it was written. So after each upgrade the package runs `vtium-config activate-shipped` as root, which adds to `batch.conf` each file the new version ships and the one before did not.
+An upgrade can install new resources, such as a shader and the preset vtlooks that use it. While `batch.conf` does not exist, vtium uses them at once, because the list of a fresh install reads the package's folders. Once `batch.conf` exists, it lists only what was active when it was written. So after each upgrade the package runs `vtium activate-shipped` as root, which adds to `batch.conf` each file the new version ships and the one before did not.
 
 A resource you deactivated stays inactive: it was shipped before, so the upgrade does not count it as new. A path that `batch.conf` turns off with a `-` line stays off too. The new lines go at the end of the file, under a comment that names the version. The earlier file is kept as `/etc/vtium/batch.conf.bak`, so you can undo the change:
 

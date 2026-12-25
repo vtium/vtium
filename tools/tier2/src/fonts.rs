@@ -228,7 +228,7 @@ pub const SCRIPTS_HEIGHT: u32 = 40;
 
 /// A font set vtium ships for a script that needs room above and below its
 /// letters (vtium/vtium#204): its name and its text, as
-/// `crates/vtium-config/frits/scripts/` holds it. It names its fonts by family, and the
+/// `data/font-sets/scripts/` holds it. It names its fonts by family, and the
 /// engine finds each family in the cache, its only font directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShippedFrit {
@@ -237,13 +237,13 @@ pub struct ShippedFrit {
 }
 
 /// The catalog's script set `name`, read from the `scripts/` category
-/// folder as vtium-config ships it.
+/// folder as vtium ships it.
 macro_rules! shipped {
     ($name:literal) => {
         ShippedFrit {
             name: $name,
             text: include_str!(concat!(
-                "../../../crates/vtium-config/frits/scripts/",
+                "../../../data/font-sets/scripts/",
                 $name,
                 ".vtfrit"
             )),
@@ -251,7 +251,7 @@ macro_rules! shipped {
     };
 }
 
-/// The text of the catalog's script layer `name`, as vtium-config ships
+/// The text of the catalog's script layer `name`, as vtium ships
 /// it. The layers every set shares after its script, Nerd Fonts' icons,
 /// color emoji and GNU Unifont, are left out: tier 2 pins none of their
 /// fonts, and the `frit-` screens judge the script sets' own fonts.
@@ -259,7 +259,7 @@ fn script_layer(name: &str) -> Option<&'static str> {
     macro_rules! layer {
         ($name:literal) => {
             include_str!(concat!(
-                "../../../crates/vtium-config/frits/layers/",
+                "../../../data/font-sets/layers/",
                 $name,
                 ".vtlayer"
             ))
@@ -884,14 +884,12 @@ pub fn outline_layers_frit_text(dir: &Path) -> String {
     );
     vtium_font::set::layer::expand(&text, &mut |name| {
         Ok(match name {
-            "nerd-symbols" => Some(
-                include_str!("../../../crates/vtium-config/frits/layers/nerd-symbols.vtlayer")
-                    .to_owned(),
-            ),
-            "noto-emoji" => Some(
-                include_str!("../../../crates/vtium-config/frits/layers/noto-emoji.vtlayer")
-                    .to_owned(),
-            ),
+            "nerd-symbols" => {
+                Some(include_str!("../../../data/font-sets/layers/nerd-symbols.vtlayer").to_owned())
+            }
+            "noto-emoji" => {
+                Some(include_str!("../../../data/font-sets/layers/noto-emoji.vtlayer").to_owned())
+            }
             "unifont" => Some(unifont_layer()),
             _ => None,
         })
@@ -1019,7 +1017,7 @@ const UNIFONT_HEX: &str = concat!(
     "/../../crates/vtium-font/data/unifont.hex"
 );
 
-/// The layer `unifont` as vtium-config ships it, the fallback that ends
+/// The layer `unifont` as vtium ships it, the fallback that ends
 /// every catalog set, its one source pointed at the tree's copy of the
 /// file every build installs: the lines a set gains where it names
 /// `layer=unifont`.
@@ -1028,7 +1026,7 @@ const UNIFONT_HEX: &str = concat!(
 /// - ADR-1204 D2: every build installs Unifont's file.
 /// - ADR-1204 D5: the fallback layer, its file and its two cover= lines.
 pub fn unifont_layer() -> String {
-    include_str!("../../../crates/vtium-config/frits/layers/unifont.vtlayer").replace(
+    include_str!("../../../data/font-sets/layers/unifont.vtlayer").replace(
         "/usr/share/vtium/fonts/unifont_all-17.0.03.hex",
         UNIFONT_HEX,
     )

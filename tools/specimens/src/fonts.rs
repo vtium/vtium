@@ -148,10 +148,9 @@ fn terminus() -> Vec<Pinned> {
         .collect()
 }
 
-/// The catalog set the outline profiles draw, as vtium-config ships it in
+/// The catalog set the outline profiles draw, as vtium ships it in
 /// its category folder.
-pub const FRIT: &str =
-    include_str!("../../../crates/vtium-config/frits/code/jetbrains-mono.vtfrit");
+pub const FRIT: &str = include_str!("../../../data/font-sets/code/jetbrains-mono.vtfrit");
 
 /// GNU Unifont 17.0.03's `.hex` file of every plane, the file the
 /// catalog's fallback layer `unifont` names. vtium's tree holds the same
@@ -183,7 +182,7 @@ const UNIFONT_CELL: Cell = Cell {
 };
 
 /// The text of the catalog's layer `name` that the specimens' sets add,
-/// as vtium-config ships it.
+/// as vtium ships it.
 ///
 /// References:
 /// - ADR-1204 D11: the specimens draw the catalog sets from the catalog's
@@ -191,18 +190,18 @@ const UNIFONT_CELL: Cell = Cell {
 fn layer_text(name: &str) -> Option<&'static str> {
     Some(match name {
         "nerd-symbols" => {
-            include_str!("../../../crates/vtium-config/frits/layers/nerd-symbols.vtlayer")
+            include_str!("../../../data/font-sets/layers/nerd-symbols.vtlayer")
         }
         "noto-emoji" => {
-            include_str!("../../../crates/vtium-config/frits/layers/noto-emoji.vtlayer")
+            include_str!("../../../data/font-sets/layers/noto-emoji.vtlayer")
         }
         "nerd-symbols-small" => {
-            include_str!("../../../crates/vtium-config/frits/layers/nerd-symbols-small.vtlayer")
+            include_str!("../../../data/font-sets/layers/nerd-symbols-small.vtlayer")
         }
         "noto-emoji-small" => {
-            include_str!("../../../crates/vtium-config/frits/layers/noto-emoji-small.vtlayer")
+            include_str!("../../../data/font-sets/layers/noto-emoji-small.vtlayer")
         }
-        "unifont" => include_str!("../../../crates/vtium-config/frits/layers/unifont.vtlayer"),
+        "unifont" => include_str!("../../../data/font-sets/layers/unifont.vtlayer"),
         _ => return None,
     })
 }
@@ -254,8 +253,8 @@ pub const TINY5: Pinned = Pinned {
     sha256: "33a935687277817534ddcc1decf586d977cee211550f611ba4bb4365e99755d3",
 };
 
-/// The shipped frit `tiny5`, as vtium-config ships it.
-pub const TINY5_FRIT: &str = include_str!("../../../crates/vtium-config/frits/small/tiny5.vtfrit");
+/// The shipped frit `tiny5`, as vtium ships it.
+pub const TINY5_FRIT: &str = include_str!("../../../data/font-sets/small/tiny5.vtfrit");
 
 /// The path the shipped frit `tiny5` names its BDF file at.
 const TINY5_SOURCE: &str = "source=bdf:/usr/share/fonts/vtium/Tiny5Mono.bdf";

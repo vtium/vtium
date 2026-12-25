@@ -43,3 +43,17 @@ The capture shows the mouse pointer, because vtium draws it into the frame that 
 ### Its tests
 
 `tools/vt/tests/test_shot.py` tests the card choice, the downloads, the blank-frame check and the server with stand-ins for ffmpeg, sudo and `/dev/dri`. `make test-tools` runs them, and no DRM device or root is needed.
+
+## Working a console through a JetKVM
+
+`kvm.py` works a test machine that has a [JetKVM](https://jetkvm.com) on its display and USB. It types, presses keys and saves pictures of what the display really shows, so a check can log in on a VT and use it as a person does.
+
+```sh
+tools/vt/kvm.py laptop type me key enter wait 1 file ~/pw key enter wait 2 shot screen.png
+```
+
+The steps run in order, and the first that fails ends the run. `tools/vt/kvm.py` with no arguments lists the steps. `file` types what a file holds, which keeps a password off the command line. The JetKVM's web page still shows the text that a token types.
+
+Two files name the JetKVM. `~/.config/laptop/jetkvm.host` holds its address, and `~/.config/laptop/jetkvm.token` holds an API token with the Control role, made in the JetKVM's web page under Settings > Access > Agents and API. Close the token's file with `chmod 600`. The JetKVM takes the token over plain HTTP, so use it on a trusted network.
+
+The pictures come from the display cable, so they are right on the GPU path and the CPU path. The JetKVM sends JPEG, which blurs fine detail a little. Use `shot.sh` when a check needs the exact pixels.

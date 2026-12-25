@@ -145,7 +145,7 @@ A listed font file must also pass four checks:
 - Root owns the file and every folder above it.
 - Neither the group nor other users can write the file or any of those folders.
 - Neither the file nor any folder on its path is a symbolic link.
-- The filesystem that holds the file stays mounted while the system runs. A network filesystem, a FUSE filesystem, an automounted filesystem and a removable disk, such as a USB stick, fail this check.
+- The filesystem that holds the file stays mounted while the system runs. A network filesystem, a FUSE filesystem, an automounted filesystem and a removable disk, such as a USB stick, fail this check. The filesystem mounted on `/` always passes, also on a machine that boots from a server.
 
 vtium treats a font that is not listed, or that fails a check, as missing. vtium then renders the font's characters from the next font in the frit. It logs one line for the file, once a boot, which names the file and the check it failed.
 

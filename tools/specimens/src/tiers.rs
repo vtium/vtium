@@ -734,7 +734,7 @@ mod tests {
     /// `frits` with each path into the package's font folder moved to
     /// `fonts`, where the test laid the folder out.
     fn lay_out_catalog(frits: &Path, fonts: &Path) {
-        let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/vtium-config/frits");
+        let catalog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/font-sets");
         let from = format!("{}/", PACKAGE_FONTS.trim_end_matches('/'));
         let to = format!("{}/", fonts.display());
         for folder in std::fs::read_dir(&catalog).unwrap() {

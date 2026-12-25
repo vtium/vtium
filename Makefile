@@ -462,14 +462,14 @@ SEAT_UNITS := $(if $(PAM_SESSION), --seat$(if $(SPLIT), --split))
 # The font sets (frits) make install and make install-tree stage into
 # /etc/vtium/fonts, each in its category's folder, and the layers they add
 # in /etc/vtium/fonts/layers (ADR-1204 D9, ADR-1500 D8). Each set is
-# NAME.vtfrit in a category folder of crates/vtium-config/frits, and each
-# layer NAME.vtlayer in its layers folder. The default is the vtium
+# NAME.vtfrit in a category folder of data/font-sets, and each layer
+# NAME.vtlayer in its layers folder. The default is the vtium
 # package's: the two sets for text, terminus and cullet-mono, then
 # jetbrains-mono and the small panels' two sets, and
 # FRIT_LAYERS names the layers those sets add. Every console package, the
 # minspec ones included, ships these lists. FRITS='' stages no set, and
 # FRIT_LAYERS='' no layer. A set names its fonts.
-FRIT_ROOT := crates/vtium-config/frits
+FRIT_ROOT := data/font-sets
 FRIT_CATEGORIES := console classic code nerd scripts small
 FRIT_DIRS := $(addprefix $(FRIT_ROOT)/,$(FRIT_CATEGORIES))
 CONSOLE_FRITS := terminus cullet-mono jetbrains-mono unifont-icons unscii-icons
@@ -1136,6 +1136,7 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I tools/vt/tests/test_vt.py
 	python3 -I tools/vt/tests/test_accept.py
 	python3 -I -B tools/vt/tests/test_shot.py
+	python3 -I -B tools/vt/tests/test_kvm.py
 	python3 -I tools/vt/tests/test_typepad.py
 	python3 -I -B tools/vt/tests/test_vim_vt510.py
 	cargo build -q -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
@@ -1180,12 +1181,16 @@ test-build-settings: ## Check the package defaults in the console and vtium-conf
 	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
 		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium --features gpu --lib -- \
 		--include-ignored --exact \
-		config::tests::package_defaults_match_vtium_config \
+		config::tests::package_defaults_hold_until_vtium_conf_overrides_them \
 		check::tests::a_clean_configuration_exits_zero \
 		config::doc::tests::generated_files_match_the_table \
 		config::doc::tests::the_example_parses_to_the_defaults \
 		video::tests::the_count_the_build_names_comes_first \
 		app::tests::display_buffers_reaches_the_count_each_display_keeps
+	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
+		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-config-core --lib -- \
+		--include-ignored --exact \
+		commands::tests::package_defaults_hold_until_vtium_conf_overrides_them
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;

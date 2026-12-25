@@ -4361,18 +4361,16 @@ fn the_console_font_folders_are_the_font_helpers() {
 }
 
 // The catalog's font sets, which the warning on a font-name that names
-// no font names the package of, are the font sets in vtium-config's
-// frits folder, and the sets every console package ships are the
-// Makefile's CONSOLE_FRITS.
+// no font names the package of, are the font sets in data/font-sets,
+// and the sets every console package ships are the Makefile's
+// CONSOLE_FRITS.
 #[test]
 #[expect(clippy::unwrap_used, reason = "a test fails by panicking")]
 fn the_catalog_the_check_names_is_the_trees() {
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let mut tree = Vec::new();
     for category in font::CATEGORIES {
-        for entry in
-            std::fs::read_dir(root.join("crates/vtium-config/frits").join(category)).unwrap()
-        {
+        for entry in std::fs::read_dir(root.join("data/font-sets").join(category)).unwrap() {
             let name = entry.unwrap().file_name().into_string().unwrap();
             if let Some(set) = name.strip_suffix(".vtfrit") {
                 tree.push(set.to_owned());
