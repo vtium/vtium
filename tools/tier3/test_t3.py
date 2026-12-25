@@ -4459,7 +4459,7 @@ class DevicesTest(unittest.TestCase):
                       f"{frits}/layers/nerd-symbols-small.vtlayer {frits}/layers/noto-emoji.vtlayer "
                       f"{frits}/layers/noto-emoji-small.vtlayer {frits}/layers/unifont.vtlayer", lines)
         self.assertFalse([l for l in lines if "heads.conf" in l], lines)
-        self.assertIn("install -Dm644 crates/vtium/install/vtium.conf.example "
+        self.assertIn("install -Dm644 crates/vtium-settings/templates/vtium.conf.example "
                       "/D/etc/vtium/vtium.conf.example", lines)
         self.assertFalse([l for l in lines if "vtium-gallery" in l], lines)
         self.assertIn("install -Dm755 tools/gallery/gallery /D/usr/bin/vtium-gallery", make_n("FEATURES=images"))

@@ -5,7 +5,7 @@
 //! The console reads its configuration by this table, and vtium-config
 //! shows and edits vtium.conf by it (ADR-1201 D1), so the two read one
 //! table. `docs/config.md` and the installed example,
-//! `crates/vtium/install/vtium.conf.example`, are generated from [`KEYS`]
+//! `templates/vtium.conf.example`, are generated from [`KEYS`]
 //! and [`SECTIONS`], which sorts the keys into sections and groups;
 //! the vtium crate's test `generated_files_match_the_table` fails when
 //! either differs, and `VTIUM_BLESS=1` rewrites them. Each key's row also

@@ -1,5 +1,5 @@
-//! `docs/config.md` and `install/vtium.conf.example`, generated from the
-//! key table.
+//! `docs/config.md`, and `templates/vtium.conf.example` in
+//! `crates/vtium-settings`, generated from the key table.
 
 use std::fmt::Write as _;
 
@@ -225,7 +225,7 @@ pub(super) fn markdown() -> String {
          \n\
          vtium accepts these older names: {renamed}. It reports the lines to update. If both names appear in one source, the current name wins.\n\
          \n\
-         `install/vtium.conf.example` in `crates/vtium` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.\n"
+         `templates/vtium.conf.example` in `crates/vtium-settings` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.\n"
     );
     for section in &SECTIONS {
         let _ = write!(
@@ -241,7 +241,7 @@ pub(super) fn markdown() -> String {
     }
     out.push_str(
         "\n## Other color schemes for the notices and the on-screen display\n\n\
-         `install/vtium.conf.example` carries these schemes for the six color keys, commented out, for color blindness and personal preference. vtium draws whatever colors are set and checks no contrast between a text and its box.\n\n\
+         `templates/vtium.conf.example` carries these schemes for the six color keys, commented out, for color blindness and personal preference. vtium draws whatever colors are set and checks no contrast between a text and its box.\n\n\
          | Scheme | What it is |",
     );
     for key in OVERLAY_COLORS.iter().flatten() {
@@ -502,7 +502,7 @@ fn in_files(section: &Section) -> Vec<FileGroup> {
         .collect()
 }
 
-/// `install/vtium.conf.example`: a header, then each section under its
+/// `templates/vtium.conf.example`: a header, then each section under its
 /// heading, and in it each group under its heading, with its description
 /// and then its keys at their defaults. Keys only the command line takes
 /// are left out.
@@ -613,7 +613,10 @@ mod tests {
         let root = env!("CARGO_MANIFEST_DIR");
         let files = [
             (format!("{root}/../../docs/config.md"), markdown()),
-            (format!("{root}/install/vtium.conf.example"), example()),
+            (
+                format!("{root}/../vtium-settings/templates/vtium.conf.example"),
+                example(),
+            ),
         ];
         let mut stale = Vec::new();
         for (path, want) in files {
