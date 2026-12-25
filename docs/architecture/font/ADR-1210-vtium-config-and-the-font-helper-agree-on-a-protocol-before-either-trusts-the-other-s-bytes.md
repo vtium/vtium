@@ -20,12 +20,16 @@ considered:
   - operator: advisor
     said: "I'd keep one protocol until beta, with these changes. D5 is the largest gap. One scan can run many helpers. … Observable 19 promises a rescan on every upgrade. I'd narrow it to every change of description revision. … D2 needs a permanently stable, small, bounded hello format independent of N. … D4 also needs a caller audit."
     via: Leander, a Codex session, over attend, 2026-12-24, after reading this record at c255dea9b against the code; D2, D4 and D5 were changed to match
+  - operator: aaronsb
+    said: "3 yes 4 yes"
+    via: "session chat, 2026-12-25, answering the steering session's questions on the record's two probes: go on without previews and name the package to upgrade, and one protocol at a time until the first beta"
+    covers: [when they differ, one number at a time]
 observable:
   - "With a font helper of another protocol installed, vtium-config opens, edits and saves settings, and says once which package to upgrade."
   - "After an upgrade of the font helper that changes its descriptions, vtium-config asks it about each font again and shows no description from before."
   - "When the helper is replaced in the middle of a scan, no list and no cache holds answers of both."
   - "The console starts the font helper with the same words as before."
-status: proposed
+status: accepted
 date: 2026-12-24
 deciders:
   - aaronsb
