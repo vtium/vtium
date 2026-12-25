@@ -42,7 +42,7 @@ The console has no system clipboard. Instead, vtium holds one selection: the tex
 
 A program in the session can set the selection with the standard clipboard control sequence, OSC 52. That sequence passes through ssh, so a program on a remote machine can copy text to the console.
 
-`vtium-clipboard`, also installed as `vticlip`, lets a script make the same copy from the command line, as `pbcopy` does on macOS. It writes its input to the selection by sending OSC 52 to its own terminal. vtium-clipboard cannot paste yet, because vtium refuses a program's request to read the selection. How paste works is not decided yet. See [the paste issue](https://github.com/vtium/vtium/issues/415).
+`vt copy`, from [vtium-tools](https://github.com/vtium/vtium-tools), lets a script make the same copy from the command line, as `pbcopy` does on macOS. It cannot paste yet, because vtium refuses a program's request to read the selection. See [the paste issue](https://github.com/vtium/vtium/issues/415).
 
 ## Links and prompts
 

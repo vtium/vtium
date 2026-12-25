@@ -153,7 +153,7 @@ In a guide's text, `{vt}` stands for the run's VT and `{desktop}` for the deskto
 
 - `start.guide` checks that vtium starts, and that a shell runs and echoes at its prompt.
 - `blink.guide` shows SGR 5's slow blink and SGR 6's rapid blink, and the cursor's blink interval that a program sets with the Linux console's `CSI 16 ; n ]`.
-- `clipboard.guide` checks `vtium-clipboard` and its short name `vticlip`: a copy pastes back with Shift+Insert and the middle button, and each refusal says why (ADR-1007).
+- `clipboard.guide` checks text that a script copies with OSC 52, as `vt copy` from [vtium-tools](https://github.com/vtium/vtium-tools) sends it. A copy pastes back with Shift+Insert and the middle button, and a copy that is too large changes nothing (ADR-1007).
 - `pointer.guide` checks that the arrow pointer reads on every background, and the shapes that a program sets, pushes and pops with OSC 22.
 - `pointer-file.guide` draws the ten pointer shapes from five sources (ADR-1309). They are vtium's own pictures, vtium's pointer file, a cursor theme, and a `pointer-theme` path where nothing is. The fifth is a cursor theme that the head's look names instead of the top level. Each configuration needs a run of its own, because vtium reads its pointer file when it starts.
 - `blank.guide` checks that `setterm --blank` times the DPMS blank, and that a program's `CSI 13 ]` wakes the displays (#79).
@@ -355,9 +355,8 @@ make vt-check GUIDE=token FEATURES=gpu DEMO_ARGS='--hwaccel'
 | `PREFIX/bin/vtium-config`, and `vtcfg`, a link to it | install | the font and settings tool, which `vtium config` runs |
 | `PREFIX/share/zsh/site-functions/_vtium-config`, `PREFIX/share/bash-completion/completions/vtium-config` and `PREFIX/share/fish/vendor_completions.d/vtium-config.fish`, with bash's and fish's linked under `vtcfg` | install | vtium-config's completion scripts |
 | `PREFIX/bin/vtium-font-helper` | install | the font helper, which the console and vtium-config start |
-| `PREFIX/bin/vtium-clipboard`, and `vticlip`, a link to it | install | the program that copies text to the console's clipboard from the command line |
 | `PREFIX/bin/vtium-image`, `PREFIX/lib/sysusers.d/vtium-image.conf`, `PREFIX/bin/vtium-gallery` | install, with `images` in `FEATURES` | the image helper, the file that creates its account for the login prompt, and the picture gallery tool |
-| `PREFIX/share/man/` | install | the man pages: `vtium(8)`, `vtium-config(1)` with `vtcfg(1)`, `vtium-clipboard(1)` with `vticlip(1)`, and `vtium.conf(5)`, and `vtium-gallery(1)` with images |
+| `PREFIX/share/man/` | install | the man pages: `vtium(8)`, `vtium-config(1)` with `vtcfg(1)`, and `vtium.conf(5)`, and `vtium-gallery(1)` with images |
 | `/etc/vtium/fonts/` | install | the frits that `FRITS` names, with the layers they use |
 | `PREFIX/share/vtium/fonts/`, `palettes/`, `looks/`, `pointers.svg` | install | the font files that the frits name, the color schemes, the preset vtlooks, and vtium's own pointer file |
 | `PREFIX/lib/systemd/system/vtium-seat@.service`, `/etc/pam.d/vtium` | install, with `libseat` and `logind` in `FEATURES` | seat mode's unit, and the PAM service it opens its sessions through |
