@@ -2731,7 +2731,8 @@ class Make(Case):
             with self.subTest(target=target):
                 p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertNotIn("specimens", p.stdout)
+                # a checkout whose own path holds the word is no run that stages it
+                self.assertNotIn("specimens", p.stdout.replace(ROOT, ""))
         # a missing one is refused before sudo, and one from the
         # environment is refused as the binary is
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}-missing")
