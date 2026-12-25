@@ -420,11 +420,13 @@ jobs:
       # The outline fonts the outline screens draw with, which
       # tools/tier2/src/fonts.rs names by URL and SHA-256. `make tier2` runs
       # `make tier2-fonts`, which checks each cached font against its SHA-256
-      # and fetches only those the cache lacks.
+      # and fetches only those the cache lacks. So a run whose key is new
+      # starts from an older cache, and depends on fewer sites.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/vtium/tier2/fonts
           key: tier2-fonts-${{ hashFiles('vtium/tools/tier2/src/fonts.rs') }}
+          restore-keys: tier2-fonts-
       # Adwaita's default cursor file, which the pointer-file-adwaita screen
       # draws and tools/tier2/src/pointers.rs names by URL and SHA-256. `make
       # tier2-fonts` fetches it with the fonts, into a cache of its own.
@@ -432,6 +434,7 @@ jobs:
         with:
           path: ~/.cache/vtium/tier2/pointers
           key: tier2-pointers-${{ hashFiles('vtium/tools/tier2/src/pointers.rs') }}
+          restore-keys: tier2-pointers-
       - run: make tier2
         working-directory: vtium
       - uses: actions/upload-artifact@v7
@@ -484,4 +487,5 @@ jobs:
         with:
           path: ~/.cache/vtium/specimens/fonts
           key: specimens-fonts-${{ hashFiles('tools/specimens/src/fonts.rs') }}
+          restore-keys: specimens-fonts-
       - run: make specimens-check
