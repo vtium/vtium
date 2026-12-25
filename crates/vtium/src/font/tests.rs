@@ -2179,7 +2179,7 @@ fn served_sources(text: &str) -> Result<String, String> {
 fn the_font_helper_reads_the_font_set_made_for_each_kind_of_path() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for file in [
-        "vtium-config/tests/fixtures/DejaVuSansMono-W-M-0.ttf",
+        "vtium-font-helper/tests/fixtures/DejaVuSansMono-W-M-0.ttf",
         "vtium-font/tests/fixtures/ter-v16n.psf.gz",
         "vtium-font/data/ter-u16n.bdf",
     ] {
@@ -2192,9 +2192,10 @@ fn the_font_helper_reads_the_font_set_made_for_each_kind_of_path() {
         let made = one_source(path, &none).expect("a plain path").text;
         assert_eq!(served_sources(&made), Ok(String::new()), "{made}");
     }
-    let ttf =
-        std::fs::canonicalize(root.join("vtium-config/tests/fixtures/DejaVuSansMono-W-M-0.ttf"))
-            .expect("the fixture");
+    let ttf = std::fs::canonicalize(
+        root.join("vtium-font-helper/tests/fixtures/DejaVuSansMono-W-M-0.ttf"),
+    )
+    .expect("the fixture");
     let psf = std::fs::canonicalize(root.join("vtium-font/tests/fixtures/ter-v16n.psf.gz"))
         .expect("the fixture");
     for wrong in [

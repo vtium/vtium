@@ -9,7 +9,7 @@
 //! what it holds: an emoji sequence must shape to one glyph that is no
 //! scalar value's own, and a letter with its marks to glyphs the font
 //! holds. The tables in [`data`] come from the Unicode Character Database
-//! through `gen-shaping/`.
+//! through `tools/gen-shaping`.
 
 pub mod data;
 pub(crate) mod shape;

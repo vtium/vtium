@@ -2670,11 +2670,12 @@ class Make(Case):
         self.assertNotIn("--image", p.stdout)
 
     def test_the_default_helper_is_the_release_build(self):
-        # CONFIG_RELEASE points the default helper at the stand-in, which the
-        # stand-in cargo "builds"; run-vt.sh runs vtium with the copy it makes.
+        # FONT_HELPER_RELEASE points the default helper at the stand-in, which
+        # the stand-in cargo "builds"; run-vt.sh runs vtium with the copy it
+        # makes. With vtium-config named, the build holds the helper alone.
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}")
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
+        self.assertEqual(self.s.calls_of("cargo"), ["build --release -p vtium-font-helper --target x86_64-unknown-linux-gnu"])
         self.assertIn(f"--helper={self.s.helper} ", p.stdout)
         self.assertIn(f"--font-helper={self.s.standins}/run-vtium-vt/vtium-font-helper ", p.stdout)
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", VTIUM_HELPER_BIN=self.s.helper)
@@ -2730,7 +2731,8 @@ class Make(Case):
             with self.subTest(target=target):
                 p = self.make(target, *extra, "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}")
                 self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
-                self.assertNotIn("specimens", p.stdout)
+                # a checkout whose own path holds the word is no run that stages it
+                self.assertNotIn("specimens", p.stdout.replace(ROOT, ""))
         # a missing one is refused before sudo, and one from the
         # environment is refused as the binary is
         p = self.make("vt-accept", "DRY_RUN=1", f"VTIUM_BIN={self.s.bin}", f"VTIUM_SPECIMENS_BIN={self.s.specimens}-missing")
@@ -2834,7 +2836,7 @@ class Make(Case):
         # each take the two settings, as make install's builds do (ADR-1500
         # D8).
         write(os.path.join(self.s.standins, "cargo"), self.CARGO_SETTINGS)
-        builds = {f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium", "build --release -p vtium-config -p vtium-font-helper",
+        builds = {f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium", "build --release -p vtium-font-helper",
                   "build --release -p vtium-image-helper"}
         for target, extra in (("vt-accept", ()), ("vt-login", ()), ("vt-shell", ()), ("vt-check", ("GUIDE=start",))):
             with self.subTest(target=target):
@@ -3972,8 +3974,8 @@ exec "$@"
 
     def test_make_builds_the_development_console_and_its_helper_by_default(self):
         write(os.path.join(self.s.standins, "cargo"), self.CARGO_ENV)
-        # VTIUM_DEV and CONFIG_RELEASE point the defaults at the stand-ins,
-        # which the stand-in cargo "builds".
+        # VTIUM_DEV and FONT_HELPER_RELEASE point the defaults at the
+        # stand-ins, which the stand-in cargo "builds".
         p = subprocess.run(["make", "--no-print-directory", "-C", ROOT, "vt-install", "VT=4", "DRY_RUN=1",
                             f"VTIUM_DEV={self.s.bin}", f"FONT_HELPER_RELEASE={self.s.helper}"],
                            env=self.s.env(), capture_output=True, text=True, timeout=BUILD_BOUND)
@@ -3985,7 +3987,7 @@ exec "$@"
         self.assertIn(f"VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-font-helper rustc --profile minspec {remap_paths(self.s.env())} "
                       f"-p vtium --bin vtium --target x86_64-unknown-linux-gnu --target-dir {TARGET}/vt-dev {MINSPEC_LINK}",
                       builds)
-        self.assertIn("VTIUM_FONT_HELPER=unset build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu", builds)
+        self.assertIn("VTIUM_FONT_HELPER=unset build --release -p vtium-font-helper --target x86_64-unknown-linux-gnu", builds)
         self.assertEqual(len(builds), 2, builds)
         self.assertIn("+ sudo " + self.s.standins + "/systemctl restart vtium-dev@tty4.service", p.stdout)
 
@@ -4497,7 +4499,7 @@ fi
         self.assertIn("VTIUM_FONT_HELPER=/usr/local/bin/vtium-dev-font-helper VTIUM_IMAGE=/usr/local/bin/vtium-dev-image "
                       f"rustc --profile minspec {remap_paths(self.s.env())} -p vtium --bin vtium --target x86_64-unknown-linux-gnu "
                       f"--target-dir {TARGET}/vt-dev --features images {MINSPEC_LINK}", builds)
-        self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-config -p vtium-font-helper --target x86_64-unknown-linux-gnu",
+        self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-font-helper --target x86_64-unknown-linux-gnu",
                       builds)
         self.assertIn("VTIUM_FONT_HELPER=unset VTIUM_IMAGE=unset build --release -p vtium-image-helper "
                       "--target x86_64-unknown-linux-gnu", builds)
@@ -4961,7 +4963,7 @@ class Package(Case):
         # build the install tree among them. make -n only prints the
         # recipes, so a target that failed to check would build and run
         # nothing here either.
-        for target in ("install-tree", "minspec", "vt-dev-console", "config-release", "image-release",
+        for target in ("install-tree", "minspec", "vt-dev-console", "config-release", "font-helper-release", "image-release",
                        "tier3", "tier3-minimal", "tier3-images", "tier3-nosystemd"):
             for arg, why in (("HWACCEL=yes", "HWACCEL is on or off"),
                              ("DISPLAY_BUFFERS=0", "DISPLAY_BUFFERS is 1, 2 or 3")):

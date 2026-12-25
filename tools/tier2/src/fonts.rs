@@ -17,11 +17,11 @@
 //!
 //! A screen draws as the console draws a frit: vtium's own face for a frit
 //! (`vtium::font::Chosen`), in the cell the frit's first source gives at
-//! the height drawn, holding the glyphs vtium-config's engine, the one the
-//! helper runs (ADR-1301 D2), generates for the characters and clusters the
-//! screen shows in each style, and the built-in font drawing what no source
-//! of the frit holds. vtium does no system font search, and neither does
-//! tier 2: the cache is the engine's only font directory.
+//! the height drawn, holding the glyphs vtium-font-helper's engine (ADR-1301
+//! D2) generates for the characters and clusters the screen shows in each
+//! style, and the built-in font drawing what no source of the frit holds.
+//! vtium does no system font search, and neither does tier 2: the cache is
+//! the engine's only font directory.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
