@@ -8,6 +8,12 @@
 
 use std::fmt;
 
+/// The client asked for a greeting after another option.
+pub const PROTOCOL_FIRST: &str = "Give --protocol once, before any other option.";
+
+/// A protocol number has to fit the greeting's four bytes.
+pub const PROTOCOL_NUMBER: &str = "Give --protocol a whole number from 1 to 4294967295.";
+
 /// The command line named an option that the font helper does not take.
 pub fn unknown_option(option: &str) -> String {
     format!(

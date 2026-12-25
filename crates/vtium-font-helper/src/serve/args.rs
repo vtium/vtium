@@ -22,24 +22,43 @@ use super::words;
 pub struct Asked {
     pub paths: Paths,
     pub sandboxed: bool,
+    /// The number the client offers with a leading `--protocol`.
+    pub protocol: Option<u32>,
 }
 
 /// Reads `args`, the program's arguments after its name: each option
 /// followed by its value, `--kbd-dir` and `--font-dir` as often as needed,
 /// in place of the build's lists, the others once, the last one given
-/// counting. Anything else is refused, with why.
+/// counting. Give `--protocol` only once, first, with a decimal number
+/// from 1 through 4294967295. Anything else is refused, with why.
 pub fn parse(args: &[OsString]) -> Result<Asked, String> {
     let mut paths = Paths::default();
     let (mut kbd_dirs, mut font_dirs) = (Vec::new(), Vec::new());
     let mut sandboxed = true;
-    let mut it = args.iter();
+    let mut it = args.iter().peekable();
     let text = |a: &OsString| {
         a.to_str()
             .map(str::to_owned)
             .ok_or_else(|| words::not_utf8(&a.to_string_lossy()))
     };
+    let protocol = if it.next_if(|arg| *arg == "--protocol").is_some() {
+        let number = it.next().ok_or_else(|| words::needs_value("--protocol"))?;
+        Some(
+            number
+                .to_str()
+                .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+                .and_then(|s| s.parse().ok())
+                .filter(|&n| n != 0)
+                .ok_or(words::PROTOCOL_NUMBER)?,
+        )
+    } else {
+        None
+    };
     while let Some(arg) = it.next() {
         let arg = text(arg)?;
+        if arg == "--protocol" {
+            return Err(words::PROTOCOL_FIRST.to_owned());
+        }
         if !arg.starts_with("--") {
             return Err(words::takes_no_argument(&arg));
         }
@@ -80,7 +99,11 @@ pub fn parse(args: &[OsString]) -> Result<Asked, String> {
     if !font_dirs.is_empty() {
         paths.font_dirs = font_dirs;
     }
-    Ok(Asked { paths, sandboxed })
+    Ok(Asked {
+        paths,
+        sandboxed,
+        protocol,
+    })
 }
 
 /// The font helper's program: marks every descriptor it inherited
@@ -93,7 +116,9 @@ pub fn parse(args: &[OsString]) -> Result<Asked, String> {
 /// before it reads any request: why goes to standard error, and as a
 /// failed frame to standard output, which the console reads and logs,
 /// unless standard output is a terminal, where a person reads standard
-/// error alone.
+/// error alone. A different protocol ends the helper with status 0 after
+/// the greeting. Only the greeting tells the client whether the numbers
+/// match. The exit status says nothing about that.
 pub fn run(args: &[OsString]) -> u8 {
     let refused = |why: &str, status: u8| {
         let _ = writeln!(std::io::stderr(), "{why}");
@@ -107,7 +132,10 @@ pub fn run(args: &[OsString]) -> u8 {
         return refused(&words::cannot_mark_inherited(&e), 1);
     }
     match parse(args) {
-        Ok(asked) => super::command(&asked.paths, asked.sandboxed),
+        Ok(asked) => match asked.protocol {
+            Some(n) => super::sandbox::start(&asked.paths, asked.sandboxed, Some(n)),
+            None => super::command(&asked.paths, asked.sandboxed),
+        },
         Err(why) => refused(&why, 2),
     }
 }
@@ -130,7 +158,8 @@ mod tests {
             parse(&[]).unwrap(),
             Asked {
                 paths: Paths::default(),
-                sandboxed: true
+                sandboxed: true,
+                protocol: None,
             }
         );
         let asked = parse(&args(&[

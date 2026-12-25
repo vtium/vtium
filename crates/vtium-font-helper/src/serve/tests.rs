@@ -5384,3 +5384,5 @@ fn a_stretched_outline_glyph_stays_upright_under_italic() {
         assert_eq!(italic[i], plain[i], "{c:?} stays upright");
     }
 }
+
+mod protocol;
