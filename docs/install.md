@@ -91,6 +91,7 @@ The packages install these files:
 | `/usr/share/licenses/<package>/LICENSE` | the license, in each package |
 | `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in. Every package carries it. |
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
+| `/usr/share/licenses/<package>/crate-notices.txt` | the copyright and license notices of the crates, the Rust libraries by other authors, that vtium's programs link. Each of the six packages that hold vtium carries the notices of its own build. |
 
 The configuration editor is a program of its own, [vtium-config](https://github.com/vtium/vtium-config), which you install separately. `vtcfg` is its short name. vtium runs without it, from a `vtium.conf` that you write by hand. You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
 

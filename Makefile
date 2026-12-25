@@ -586,6 +586,39 @@ $(if $(PACKAGE_LOOKS),install -Dm644 -t $(1)/looks $(PACKAGE_LOOKS))
 $(if $(and $(FILTERS),$(PACKAGE_SHADERS)),install -Dm644 -t $(1)/shaders $(PACKAGE_SHADERS))
 endef
 
+# The notices of the outside crates that the installed programs link, whose
+# licenses ask that they go with each copy: one file, crate-notices.txt,
+# beside COPYING in the package's license folder. One file covers the
+# console, the font helper and, with images, the image helper, because the
+# three share many of their crates and one package installs them all. The
+# picture gallery tool is a shell script and links no crate.
+# tools/vendor/notices writes the file for the target and the FEATURES of the
+# build, and its docstring says what the file holds. Writing it is a step of
+# the build, in make install-build and in make install-tree's tree-notices,
+# and the staging recipes only copy it.
+#
+# write-crate-notices,FILE,TARGET,PROGRAMS,FLAGS writes FILE. The tool runs
+# cargo offline and asks it about the whole workspace, so cargo fetch first
+# gets the crates that a build alone leaves out, such as those of the tests.
+# A package build has every crate already, and downloads nothing here.
+NOTICES_TOOL := tools/vendor/notices
+CRATE_NOTICES := crate-notices.txt
+TREE_DIR := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)
+CONSOLE_CRATE = 'vtium$(if $(strip $(FEATURES)),:$(strip $(FEATURES)))'
+define write-crate-notices
+cargo fetch --quiet --locked $(filter --frozen --offline,$(4)) --target $(2)
+$(NOTICES_TOOL) write . $(1) --target $(2) $(3)
+endef
+# check-crate-notices,FILE,GOAL stops GOAL before it stages anything when the
+# build left no notices.
+define check-crate-notices
+@[ -s '$(1)' ] || { echo "$(2): no $(1), the notices of the crates that vtium links. The build writes it with $(NOTICES_TOOL)" >&2; exit 1; }
+endef
+
+.PHONY: tree-notices
+tree-notices:
+	$(call write-crate-notices,$(TREE_DIR)/$(CRATE_NOTICES),$(INSTALL_TARGET),$(CONSOLE_CRATE) vtium-font-helper $(if $(IMAGES),vtium-image-helper))
+
 # install-man,DIR installs the man pages every build ships under DIR, the
 # man directory. The gallery's page goes with the gallery.
 define install-man
@@ -594,7 +627,8 @@ install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
 endef
 
 .PHONY: install-tree
-install-tree: font-files-check minspec font-helper-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
+install-tree: font-files-check minspec font-helper-release $(if $(IMAGES),image-release) tree-notices ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
+	$(call check-crate-notices,$(TREE_DIR)/$(CRATE_NOTICES),install-tree)
 	install -Dm755 $(VTIUM_MINSPEC) $(DESTDIR)/usr/bin/vtium
 	$(call check-relr,$(DESTDIR)/usr/bin/vtium)
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium)
@@ -612,7 +646,7 @@ install-tree: font-files-check minspec font-helper-release $(if $(IMAGES),image-
 	install -Dm644 $(VTIUM_INSTALL)/pointers.svg $(DESTDIR)/usr/share/vtium/pointers.svg
 	$(call install-font-files,$(DESTDIR)/usr/share/vtium/fonts,$(DESTDIR)/usr/share/licenses/vtium)
 	$(call install-package-data,$(DESTDIR)/usr/share/vtium,$(DESTDIR)/usr/share/licenses/vtium)
-	install -Dm644 -t $(DESTDIR)/usr/share/licenses/vtium $(LICENSE_FILES)
+	install -Dm644 -t $(DESTDIR)/usr/share/licenses/vtium $(LICENSE_FILES) $(TREE_DIR)/$(CRATE_NOTICES)
 	$(call install-man,$(DESTDIR)/usr/share/man)
 ifneq ($(IMAGES),)
 	install -Dm755 $(IMAGE_RELEASE) $(DESTDIR)/usr/bin/vtium-image
@@ -649,8 +683,9 @@ endif
 # whatever PREFIX is, because vtium reads its configuration and its font
 # sets from /etc/vtium alone (ADR-1204 D9, ADR-1500 D3, D4, D8), the example
 # udev rules and hwdb fragment as documentation,
-# LICENSE_FILES under PKGNAME's name, the man pages in PREFIX/share/man, the
-# color schemes, preset vtlooks and, with filters in FEATURES, shader files
+# LICENSE_FILES and the notices of the crates, crate-notices.txt, under
+# PKGNAME's name, the man pages in PREFIX/share/man, the color schemes,
+# preset vtlooks and, with filters in FEATURES, shader files
 # in PREFIX/share/vtium with the schemes'
 # license texts in PKGNAME's license folder, and with libseat and logind in
 # FEATURES seat mode's unit vtium-seat@.service and the PAM file
@@ -780,9 +815,11 @@ ifneq ($(IMAGES),)
 	grep -qaF '$(PREFIX)/bin/vtium-image' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its image helper at $(PREFIX)/bin/vtium-image" >&2; exit 1; }
 endif
 	$(build_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-font-helper $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
+	$(call write-crate-notices,$(INSTALL_TARGET_DIR)/$(CRATE_NOTICES),"$$(rustc --print host-tuple)",$(CONSOLE_CRATE) vtium-font-helper$(if $(IMAGES),+vtium-image-helper),$(CARGO_BUILD_FLAGS))
 
 .PHONY: install
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
+	$(call check-crate-notices,$(INSTALL_TARGET_DIR)/$(CRATE_NOTICES),install)
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 ifneq ($(IMAGES),)
@@ -811,7 +848,7 @@ endif
 	install -Dm644 $(VTIUM_INSTALL)/pointers.svg $(DESTDIR)$(PREFIX)/share/vtium/pointers.svg
 	$(call install-font-files,$(DESTDIR)$(PREFIX)/share/vtium/fonts,$(DESTDIR)$(PREFIX)/share/licenses/$(PKGNAME))
 	$(call install-package-data,$(DESTDIR)$(PREFIX)/share/vtium,$(DESTDIR)$(PREFIX)/share/licenses/$(PKGNAME))
-	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/licenses/$(PKGNAME) $(LICENSE_FILES)
+	install -Dm644 -t $(DESTDIR)$(PREFIX)/share/licenses/$(PKGNAME) $(LICENSE_FILES) $(INSTALL_TARGET_DIR)/$(CRATE_NOTICES)
 
 .PHONY: install-fonts
 install-fonts: ## Stage the font sets and layers the vtium-fonts package ships, FONTS_FRITS='...' and FONTS_LAYERS='...' (default the catalog but the sets and layers a console package ships), in /etc/vtium/fonts under DESTDIR=DIR, and the package's list of the fonts it activates, every font the catalog names, in share/vtium/batch.d/vtium-fonts.conf under PREFIX (default /usr/local; the vtium-fonts recipe names PREFIX=/usr)
@@ -1070,7 +1107,9 @@ conformance-issues: ## Check ADR-1000's issue column and the capability list aga
 
 .PHONY: test-tools
 # The workspace tests cover the Rust tools. Here the font tests also
-# need the console's build without deflate and the staged font files.
+# need the console's build without deflate and the staged font files, and
+# tools/vendor/test_notices.py reads the source of every crate of Cargo.lock,
+# which cargo fetch gets first.
 # shellcheck gates at warning: its info notes differ between versions, and
 # the scripts' `A && B || die` is deliberate.
 test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT and VM drivers, configuration tools, build and release scripts, font packages and gate checks
@@ -1100,6 +1139,8 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/ci/test_nightly.py
 	python3 -I -B tools/ci/test_no_config.py
 	python3 -I -B tools/vendor/test_manifest.py
+	cargo fetch --quiet --locked $(addprefix --target ,$(X86_TARGET) $(ARM_TARGETS))
+	python3 -I -B tools/vendor/test_notices.py
 	python3 -I -B tools/vendor/test_archive.py
 	python3 -I -B tools/release/test_check.py
 	python3 -I -B tools/fonts/test_files.py
