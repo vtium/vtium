@@ -4486,7 +4486,7 @@ class DevicesTest(unittest.TestCase):
                                  "install -Dm644 -t /D/usr/share/licenses/vtium LICENSE COPYING "
                                  "crates/vtium-font/data/OFL-1.1.txt "
                                  "crates/vtium-term/gen-color-names/src/rgb-license.txt "
-                                 "crates/vtium-config/licenses/tiny-skia-LICENSE"])
+                                 "crates/vtium-font-helper/licenses/tiny-skia-LICENSE"])
 
     def test_the_tree_installs_vtiums_own_units(self):
         # make install-tree generates vtium@.service and vtium-getty@.service

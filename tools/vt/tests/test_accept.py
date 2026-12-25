@@ -1846,6 +1846,14 @@ class Looks(Case):
                         self.assertIn(says, why)
             finally:
                 os.rename(path + ".away", path)
+        # A run whose checkout does not hold vtium-config says so, whether
+        # or not an old one is staged: a skip with a reason of its own.
+        for page in LOOKS_PAGES:
+            with self.subTest(page=page, holds_config=False):
+                status, out, why = self.page_ends(page, ACCEPT_VTIUM_CONF=conf, ACCEPT_NO_CONFIG_TOOL="1")
+                self.assertEqual(status, 77, out)
+                self.assertIn("recorded as skip", out)
+                self.assertIn("this checkout does not hold it", why)
         # Away from a review run nothing stages vtium-config: a skip.
         for page in LOOKS_PAGES:
             with self.subTest(page=page, review=False):

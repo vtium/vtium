@@ -1,6 +1,11 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/testcases", "tools/strings", "tools/unused", "tools/use-cases", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/tui-review", "tools/unapproved"]
+# vtium-config's crates and tools leave this workspace together: its folders
+# under crates/, tools/use-cases and tools/tui-review. tools/use-cases has no
+# name here, because vtium-config's tests depend on it by path and cargo makes
+# such a crate a member. tools/tui-review stays last in the list, and the
+# lines below that belong to vtium-config stand together under a comment.
+members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/testcases", "tools/strings", "tools/unused", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/unapproved", "tools/tui-review"]
 
 [workspace.package]
 version = "0.1.0-alpha.18"
@@ -23,8 +28,9 @@ vtium-settings = { path = "crates/vtium-settings" }
 vtium-devices = { path = "crates/vtium-devices" }
 vtium-broker-protocol = { path = "crates/vtium-broker-protocol" }
 vtium-font-helper = { path = "crates/vtium-font-helper" }
-vtium-config-widgets = { path = "crates/vtium-config-widgets" }
 vtium-widgets = { path = "crates/vtium-widgets" }
+# vtium-config's crates, to the end of this table.
+vtium-config-widgets = { path = "crates/vtium-config-widgets" }
 vtium-config-core = { path = "crates/vtium-config-core" }
 vtium-config-tab-help = { path = "crates/vtium-config-tab-help" }
 vtium-config-tab-settings = { path = "crates/vtium-config-tab-settings" }
@@ -45,6 +51,23 @@ all = { level = "warn", priority = -1 }
 [profile.dev.package.vtium-font]
 opt-level = 2
 
+# The tests that draw fonts run the font helper's code, so it is built at the
+# same level.
+[profile.dev.package.vtium-font-helper]
+opt-level = 2
+
+# The screen tests of vtium's tools draw every frame through the shared
+# widgets, so they are built at the same level too.
+[profile.dev.package.vtium-widgets]
+opt-level = 2
+
+# What follows, up to the release profile, is for vtium-config's tests alone.
+
+# Its screens draw through the frame and the key table, which
+# vtium-config-widgets holds.
+[profile.dev.package.vtium-config-widgets]
+opt-level = 2
+
 # The navigation walk replays the keys that reach a screen before it
 # tries each key there. Each replay runs ratatui's layout solver
 # (kasuari), draws frames and reads configuration sections.
@@ -60,20 +83,7 @@ opt-level = 2
 [profile.dev.package.vtium-config]
 opt-level = 2
 
-# The same scenarios call the font helper's code, which vtium-font-helper
-# holds, so it is built at the same level.
-[profile.dev.package.vtium-font-helper]
-opt-level = 2
-
-# The scenarios draw each frame through the configuration screens
-# and the shared widgets. Build both at the same level.
-[profile.dev.package.vtium-widgets]
-opt-level = 2
-
-[profile.dev.package.vtium-config-widgets]
-opt-level = 2
-
-# The same scenarios edit drafts and run the commands through the
+# The scenarios of its tests edit drafts and run the commands through the
 # configuration's modules, which vtium-config-core holds, so it is built at
 # the same level too.
 [profile.dev.package.vtium-config-core]

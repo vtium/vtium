@@ -91,10 +91,12 @@ endef
 # the release build of vtium-font-helper unless named: make vt-install
 # installs it, and the review runs copy it into /run/vtium-vt/ and run vtium
 # with --font-helper naming the copy, so each run starts the helper built
-# with it. vtium-config, VTIUM_CONFIG_BIN, is the release build of
-# vtium-config unless named: the review runs copy it beside the font helper
-# as /run/vtium-vt/vtium-config, which the acceptance pass's pages that walk
-# vtium-config's TUI run.
+# with it. VTIUM_CONFIG_BIN names vtium-config, which the review runs copy
+# beside the font helper as /run/vtium-vt/vtium-config, for the acceptance
+# pass's pages that walk vtium-config's TUI. Its default is the release build
+# where this checkout holds vtium-config's source. Elsewhere it is none: the
+# run then copies no vtium-config, and those pages say so and are recorded as
+# skip.
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
@@ -110,11 +112,47 @@ VTIUM_DEV_IMAGE := /usr/local/bin/vtium-dev-image
 # The line only a build with images carries, by which make vt-install tells a
 # console with images: tools/vt/vt-install.sh names it.
 VT_IMAGES_MARKER = $(shell sed -n "s/^images_marker='\(.*\)'$$/\1/p" tools/vt/vt-install.sh)
-CONFIG_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-config
-FONT_HELPER_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-font-helper
-IMAGE_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-image
-CLIPBOARD_RELEASE := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release/vtium-clipboard
+RELEASE_DIR := $(or $(CARGO_TARGET_DIR),target)/$(INSTALL_TARGET)/release
+FONT_HELPER_RELEASE := $(RELEASE_DIR)/vtium-font-helper
+IMAGE_RELEASE := $(RELEASE_DIR)/vtium-image
+CLIPBOARD_RELEASE := $(RELEASE_DIR)/vtium-clipboard
 SPECIMENS_RELEASE := $(or $(CARGO_TARGET_DIR),target)/release/specimens
+
+# vtium-config's own rules live beside its source, in VTIUM_CONFIG_MK, so
+# they leave with its folder. This file reads them where the folder is there.
+# They add to the targets here through the names below, whose values are what
+# the console needs alone:
+#
+# - HELPER_GOAL is the target that builds the font helper for make
+#   install-tree. vtium-config names its own, which builds both programs.
+# - vt_config_build is the target that builds VTIUM_CONFIG_BIN before a review
+#   run, or nothing when VTIUM_CONFIG_BIN names a program already built.
+# - ADDED_PACKAGES holds the -p options that make install-build adds to its
+#   build of the helpers, and added_settings the variables that build gets.
+# - $(call install-added,PROGRAMS,ROOT,CHECK) installs more files under ROOT,
+#   such as DESTDIR/usr, from the programs built in the folder PROGRAMS. With
+#   CHECK it also checks the programs, as make install-tree checks its own.
+# - ADDED_MAN_PAGES holds the man pages that make man-check lints as well.
+# - MENU_BUILD, MENU_CHECK and MENU_CONSOLE are lines for make's menu, and
+#   MENU_TOPIC is the example it gives of a topic for make help.
+#
+# They also give man, man-check, test-tools and test-build-settings
+# prerequisites of their own. make VTIUM_CONFIG_MK= TARGET runs a target as a
+# checkout without vtium-config does, which the tests use.
+VTIUM_CONFIG_MK := $(wildcard crates/vtium-config/vtium-config.mk)
+HELPER_GOAL := font-helper-release
+vt_config_build :=
+ADDED_PACKAGES :=
+added_settings = $(build_settings)
+define install-added
+endef
+ADDED_MAN_PAGES :=
+MENU_BUILD :=
+MENU_CHECK :=
+MENU_CONSOLE :=
+MENU_TOPIC := vt
+include $(VTIUM_CONFIG_MK)
+
 VT_GOALS := vt-accept vt-login vt-check vt-shell
 VT_INSTALL_GOALS := vt-install vt-uninstall
 ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS),$(MAKECMDGOALS)),)
@@ -151,7 +189,7 @@ ifeq ($(origin VTIUM_HELPER_BIN),undefined)
 VTIUM_HELPER_BIN := $(FONT_HELPER_RELEASE)
 endif
 ifeq ($(origin VTIUM_CONFIG_BIN),undefined)
-VTIUM_CONFIG_BIN := $(CONFIG_RELEASE)
+VTIUM_CONFIG_BIN := none
 endif
 ifeq ($(origin VTIUM_IMAGE_BIN),undefined)
 VTIUM_IMAGE_BIN := $(IMAGE_RELEASE)
@@ -161,9 +199,8 @@ VTIUM_SPECIMENS_BIN := $(SPECIMENS_RELEASE)
 endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
 vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),font-helper-release)
-# config-release builds vtium-font-helper beside vtium-config, so a review run
-# that builds vtium-config takes both from that one build.
-vt_config_build := $(if $(filter $(CONFIG_RELEASE),$(VTIUM_CONFIG_BIN)),config-release)
+# The build of vtium-config builds the font helper too, so a review run that
+# builds vtium-config takes both from that one build.
 vt_helpers_build := $(or $(vt_config_build),$(vt_helper_build))
 vt_specimens_build := $(if $(filter $(SPECIMENS_RELEASE),$(VTIUM_SPECIMENS_BIN)),specimens-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
@@ -176,11 +213,11 @@ menu:
 	@printf '%s\n' \
 	  'Build and try vtium' \
 	  '  cargo build --workspace       Build the console, editor and tools' \
-	  '  make tui-demo                 Try vtium-config with a temporary home' \
+	  $(MENU_BUILD) \
 	  '  make docs-serve               Preview the docs at http://localhost:8000' \
 	  '' \
 	  'Check a change' \
-	  '  make tui-test CASE=looks/     Test Looks locally without a VM' \
+	  $(MENU_CHECK) \
 	  '  make test-default             Run workspace tests and doctests' \
 	  '  make conformance              Compare terminal behavior with baselines' \
 	  '  make tier2                    Compare rendered screens pixel by pixel' \
@@ -190,10 +227,10 @@ menu:
 	  'Test on a console' \
 	  '  make font-files cullet-mono   Prepare console fonts once' \
 	  '  make tier3                    Run the default tests in a KVM guest' \
-	  '  make tier3 CASE=looks/        Test Looks in the guest' \
+	  $(MENU_CONSOLE) \
 	  '  make vt-accept                Review on a real virtual terminal (sudo)' \
 	  '' \
-	  'Use make help for all targets or make help TOPIC=tui for one group.'
+	  'Use make help for all targets or make help TOPIC=$(MENU_TOPIC) for one group.'
 
 help: ## List targets and options. TOPIC limits the list to names starting with that prefix.
 	@awk 'BEGIN { FS = ":.*## "; prefix = ENVIRON["TOPIC"] } \
@@ -284,7 +321,7 @@ endef
 # targets alone, so the default build and cargo test use the host's
 # toolchain.
 ARM_WRAP := $(CURDIR)/tools/arm
-INSTALL_BINS := minspec config-release font-helper-release image-release clipboard-release
+INSTALL_BINS := minspec $(sort font-helper-release $(HELPER_GOAL)) image-release clipboard-release
 INSTALL_GOALS := install-tree $(INSTALL_BINS)
 .PHONY: sysroot-amd64 sysroot-arm64
 sysroot-amd64 sysroot-arm64:
@@ -402,7 +439,7 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 # vtium as a system installs it, staged under DESTDIR: the console binary,
 # built with the minspec profile and FEATURES, vtium-config with its short
 # name vtcfg, a link to it, and its completion scripts for zsh, bash and fish
-# in /usr/share (ADR-1407 D8, D9), the clipboard
+# in /usr/share (ADR-1407 D8, D9), all through install-added, the clipboard
 # program vtium-clipboard and its short name vticlip, a link to it
 # (ADR-1007 D1), with images in
 # FEATURES the image helper vtium-image and its sysusers file, which creates
@@ -550,12 +587,6 @@ endef
 # vtium-gallery (ADR-1500 D8).
 GALLERY := tools/gallery/gallery
 
-.PHONY: config-release
-config-release: ## Build vtium-config, the configuration tool, and vtium-font-helper, the font helper, for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-config and vtium-font-helper
-	$(config_settings)cargo build --release -p vtium-config -p vtium-font-helper --target $(INSTALL_TARGET)
-	$(call check-glibc,$(CONFIG_RELEASE))
-	$(call check-glibc,$(FONT_HELPER_RELEASE))
-
 .PHONY: font-helper-release
 font-helper-release: ## Build vtium-font-helper, the font helper, alone for INSTALL_TARGET (default x86_64-unknown-linux-gnu) against its glibc 2.36 sysroot, target/INSTALL_TARGET/release/vtium-font-helper
 	$(build_settings)cargo build --release -p vtium-font-helper --target $(INSTALL_TARGET)
@@ -608,49 +639,21 @@ endef
 
 # install-man,DIR installs the man pages every build ships under DIR, the
 # man directory, with vticlip.1 a link to vtium-clipboard.1 as vticlip is to
-# vtium-clipboard, and vtcfg.1 a link to vtium-config.1 as vtcfg is to
-# vtium-config. The gallery's page goes with the gallery.
+# vtium-clipboard. The gallery's page goes with the gallery.
 define install-man
 install -Dm644 -t $(1)/man8 $(MAN_DIR)/vtium.8
-install -Dm644 -t $(1)/man1 $(MAN_DIR)/vtium-config.1 $(MAN_DIR)/vtium-clipboard.1
+install -Dm644 -t $(1)/man1 $(MAN_DIR)/vtium-clipboard.1
 ln -sfn vtium-clipboard.1 $(1)/man1/vticlip.1
-ln -sfn vtium-config.1 $(1)/man1/vtcfg.1
 install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
 endef
 
-# install-completions,SHARE installs vtium-config's completion scripts under
-# SHARE, the data folder, /usr/share for a system, where zsh, bash and fish
-# look for the completions packages ship. The scripts are committed under
-# crates/vtium-config/completions/, because a cross-built package cannot
-# run the binary it builds, and a test fails when one differs from what
-# vtium-config completion SHELL prints. zsh reads every name a script
-# lists on its #compdef line, while bash and fish load a command's
-# completion from a file named after the command, so bash's and fish's
-# script is linked under vtcfg too.
-#
-# References:
-# - ADR-1407 D8, "Where the scripts go".
-# - ADR-1407 D9: the second name vtcfg, whose completion the scripts give.
-COMPLETIONS := crates/vtium-config/completions
-define install-completions
-install -Dm644 $(COMPLETIONS)/_vtium-config $(1)/zsh/site-functions/_vtium-config
-install -Dm644 $(COMPLETIONS)/vtium-config.bash $(1)/bash-completion/completions/vtium-config
-ln -sfn vtium-config $(1)/bash-completion/completions/vtcfg
-install -Dm644 $(COMPLETIONS)/vtium-config.fish $(1)/fish/vendor_completions.d/vtium-config.fish
-ln -sfn vtium-config.fish $(1)/fish/vendor_completions.d/vtcfg.fish
-endef
-
 .PHONY: install-tree
-install-tree: font-files-check minspec config-release clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
+install-tree: font-files-check minspec $(HELPER_GOAL) clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
 	install -Dm755 $(VTIUM_MINSPEC) $(DESTDIR)/usr/bin/vtium
 	$(call check-relr,$(DESTDIR)/usr/bin/vtium)
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium)
-	install -Dm755 $(CONFIG_RELEASE) $(DESTDIR)/usr/bin/vtium-config
-	$(call check-machine,$(DESTDIR)/usr/bin/vtium-config)
-	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-config)
-	ln -sfn vtium-config $(DESTDIR)/usr/bin/vtcfg
-	$(call install-completions,$(DESTDIR)/usr/share)
+	$(call install-added,$(RELEASE_DIR),$(DESTDIR)/usr,check)
 	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-font-helper)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
@@ -694,8 +697,8 @@ endif
 # PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config for
 # vtium config, the font helper, the configuration tool with its short name
 # PREFIX/bin/vtcfg, a link to it, and its completion scripts for zsh, bash
-# and fish in PREFIX/share (ADR-1407 D8, D9), the clipboard program
-# PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
+# and fish in PREFIX/share (ADR-1407 D8, D9), all through install-added, the
+# clipboard program PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
 # it (ADR-1007 D1), with images in FEATURES the image helper, which the
 # console starts at PREFIX/bin/vtium-image, its sysusers file in
 # PREFIX/lib/sysusers.d, which creates the helper's account for the login
@@ -739,7 +742,7 @@ PKGNAME := vtium
 # LICENSE and COPYING alone, because the terminfo entry holds neither the
 # font nor the color names. tiny-skia's BSD-3-Clause notice goes with the
 # font helper, which draws SVG pointer files with it (ADR-1309).
-LICENSE_FILES := LICENSE COPYING crates/vtium-font/data/OFL-1.1.txt crates/vtium-term/gen-color-names/src/rgb-license.txt crates/vtium-config/licenses/tiny-skia-LICENSE
+LICENSE_FILES := LICENSE COPYING crates/vtium-font/data/OFL-1.1.txt crates/vtium-term/gen-color-names/src/rgb-license.txt crates/vtium-font-helper/licenses/tiny-skia-LICENSE
 INSTALL_TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)/install
 CARGO_BUILD_FLAGS :=
 # make install stages the package's font files, color schemes, preset
@@ -775,10 +778,7 @@ TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
 # no console. It refuses each of the settings named on make's command line,
 # because it could not give that setting to the binary.
 build_settings = $(if $(HWACCEL),VTIUM_HWACCEL=$(HWACCEL) )$(if $(DISPLAY_BUFFERS),VTIUM_DISPLAY_BUFFERS=$(DISPLAY_BUFFERS) )$(if $(DEFAULT_FONT),VTIUM_DEFAULT_FONT=$(DEFAULT_FONT) )
-# vtium-config builds separately, without the console's features.
-# Pass the minspec order on a build with no explicit font or features.
-config_settings = $(build_settings)$(if $(strip $(DEFAULT_FONT) $(FEATURES)),,VTIUM_DEFAULT_FONT=terminus )
-SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console config-release font-helper-release image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
+SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console $(sort font-helper-release $(HELPER_GOAL)) image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
 ifneq ($(filter $(SETTINGS_GOALS),$(MAKECMDGOALS)),)
 ifneq ($(and $(HWACCEL),$(filter-out on off,$(HWACCEL))$(word 2,$(HWACCEL))),)
 $(error HWACCEL is on or off, not '$(HWACCEL)')
@@ -841,14 +841,12 @@ install-build: ## Build what make install stages, for PREFIX (default /usr/local
 ifneq ($(IMAGES),)
 	grep -qaF '$(PREFIX)/bin/vtium-image' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its image helper at $(PREFIX)/bin/vtium-image" >&2; exit 1; }
 endif
-	$(config_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-config -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
+	$(added_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release $(ADDED_PACKAGES) -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
 
 .PHONY: install
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
-	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-config $(DESTDIR)$(PREFIX)/bin/vtium-config
-	ln -sfn vtium-config $(DESTDIR)$(PREFIX)/bin/vtcfg
-	$(call install-completions,$(DESTDIR)$(PREFIX)/share)
+	$(call install-added,$(INSTALL_TARGET_DIR)/release,$(DESTDIR)$(PREFIX))
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vtium-clipboard
 	ln -sfn vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vticlip
@@ -1147,7 +1145,6 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	python3 -I -B tools/vt/tests/test_kvm.py
 	python3 -I tools/vt/tests/test_typepad.py
 	python3 -I -B tools/vt/tests/test_vim_vt510.py
-	cargo build -q -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
 	python3 -I -B tools/vt/tests/test_locale.py
 	python3 -I -B tools/tier3/test_t3img.py
 	python3 -I -B tools/tier3/test_t3.py
@@ -1195,10 +1192,6 @@ test-build-settings: ## Check the package defaults in the console and vtium-conf
 		config::doc::tests::the_example_parses_to_the_defaults \
 		video::tests::the_count_the_build_names_comes_first \
 		app::tests::display_buffers_reaches_the_count_each_display_keeps
-	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
-		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium-config-core --lib -- \
-		--include-ignored --exact \
-		commands::tests::package_defaults_hold_until_vtium_conf_overrides_them
 
 .PHONY: fuzz
 # FUZZ_TARGETS and FUZZ_TIME reach tools/fuzz/run through the environment;
@@ -1503,37 +1496,6 @@ tier1-play: ## Play one tier 1 case (CASE=NAME) or scenario (SCENARIO=NAME) in t
 	cargo build --release -p vtium-tier1-shots --features draw --bins
 	$(or $(CARGO_TARGET_DIR),target)/release/tier1-play $(if $(CASE),case $(CASE),scenario $(SCENARIO))
 
-# What the maintainer reviews vtium-config's TUI screen baselines and the
-# design notes book on (tools/tui-review/README.md); none is a gate.
-# tui-shots plays the bytes the baseline tests capture through vtium's
-# renderer into PNGs; tui-demo opens the TUI on the baselines' fixtures or the
-# book's laptop in a throwaway home that tools/tui-review/demo removes
-# afterwards; tui-macro plays a macro with no terminal and writes each
-# screenshot as text, as the book's screens were drawn.
-TUI_SHOTS := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-shots)
-TUI_MACRO_OUT := $(or $(OUT),$(or $(CARGO_TARGET_DIR),target)/tui-macro/$(basename $(notdir $(MACRO))))
-.PHONY: tui-shots tui-demo tui-macro tui-test
-tui-test: export VTIUM_USE_CASE := $(if $(filter command line,$(origin CASE)),$(value CASE))
-tui-test: ## Run the vtium-config acceptance cases locally. Use CASE=looks/ or a full case name to narrow the run.
-	cargo build -p vtium-font-helper
-	cargo test -p vtium-config --test scenarios every_use_case -- --nocapture
-
-tui-shots: ## Draw every TUI screen baseline as a PNG through vtium's renderer in unifont, into OUT=DIR (default target/tui-shots), the unapproved ones included and marked
-	rm -rf $(TUI_SHOTS)/bytes
-	VTIUM_CONFIG_SHOTS=$(abspath $(TUI_SHOTS))/bytes cargo test -p vtium-config --test screens
-	cargo build --release -p vtium-tui-review --bin tui-shots
-	$(or $(CARGO_TARGET_DIR),target)/release/tui-shots crates/vtium-config/tests/screens $(TUI_SHOTS)/bytes $(TUI_SHOTS)
-
-tui-demo: ## Try vtium-config in a temporary home with sample data. Choose FIXTURE=draft (default), large or book.
-	cargo build -p vtium-config -p vtium-tui-review --bins
-	tools/tui-review/demo $(or $(FIXTURE),draft) $(or $(CARGO_TARGET_DIR),target)/debug/tui-demo $(or $(CARGO_TARGET_DIR),target)/debug/vtium-config
-
-tui-macro: ## Play MACRO=FILE with no terminal on the design notes book's laptop (or MACHINE=screenmap, large or fresh) at SIZE=100x30, and write each screenshot as text into OUT=DIR, a folder that does not exist yet (default target/tui-macro/NAME, emptied first); CONSOLE=vtium answers as a vtium console, and ARGS='...' passes tui-macro's other options
-	@[ -n "$(MACRO)" ] || { echo "make tui-macro takes MACRO=FILE" >&2; exit 2; }
-	cargo build -p vtium-tui-review --bin tui-macro
-	$(if $(OUT),,rm -rf '$(TUI_MACRO_OUT)')
-	$(or $(CARGO_TARGET_DIR),target)/debug/tui-macro --macro '$(MACRO)' --out '$(TUI_MACRO_OUT)' $(if $(MACHINE),--machine $(MACHINE)) $(if $(SIZE),--size $(SIZE)) $(if $(CONSOLE),--console $(CONSOLE)) $(ARGS)
-
 # The documentation site (ADR-1502): Zensical, pinned with hashes in
 # tools/site/requirements.txt, installed into a virtual environment under
 # target/ and run from there. Its first run needs Python 3.11 or later and the
@@ -1682,7 +1644,7 @@ strings-import: ## Write the replacements of FILE, a CSV file from make strings-
 # gained. It never takes a row off a list. STORES names the stores to run;
 # the specimens and tier 2's test cases, which fetch fonts the first time,
 # run only when STORES names them. The output of each build is in
-# target/bless/. tools/unapproved/src/bin/bless/stores.rs lists the stores.
+# target/bless/. The files named baseline-stores.conf list the stores.
 .PHONY: bless
 bless: export BLESS_REASON = $(value REASON)
 bless: ## Write each store's baselines again from vtium's output in one pass, list each moved baseline as unapproved, and print what moved in each store (STORES='tab-flow screens ...', REASON=TEXT); the specimens and tier 2's test cases run only when STORES names them
@@ -1692,7 +1654,7 @@ bless: ## Write each store's baselines again from vtium's output in one pass, li
 # make picture-sheet writes the picture sheet on which the maintainer
 # approves vtium's baselines at V3: a card for every baseline that an
 # unapproved list names, and for every baseline that moved or was added
-# between BASE and HEAD, from every store of tools/picture-sheet's table:
+# between BASE and HEAD, from every store that a baseline-stores.conf names:
 # tier 1's state baselines and transcripts, tier 2's, vtium-render's, the
 # specimens' and tier 3's pictures, and vtium-config's text screens and
 # snapshots. A text screen is drawn by vtium itself in unifont, each screen
@@ -1813,8 +1775,10 @@ release-notes: ## Write the GitHub release body for VERSION=V from docs/releases
 
 # vtium's man pages, committed in man/. tools/man generates them in roff:
 # vtium.conf(5)'s settings from the key table, each command's options from
-# that command's own list, and the prose from tools/man/templates. make man
-# writes them, and make man-check, a gate of the gate line, fails when a
+# that command's own list, and the prose from tools/man/templates.
+# vtium-config's rules add its page, which a program beside its source writes
+# with the same roff writer, and commit it there, in crates/vtium-config/man.
+# make man writes them, and make man-check, a gate of the gate line, fails when a
 # committed page differs from what the generator writes, or when mandoc's
 # lint reports a warning or worse on one; a style note passes. make install
 # and make install-tree install them in PREFIX/share/man, the gallery's page
@@ -1828,8 +1792,9 @@ release-notes: ## Write the GitHub release body for VERSION=V from docs/releases
 # mandoc's exit status passes through docker run, so a warning still fails
 # the gate. MANDOC_DOCKER=0 turns the docker fallback off.
 MAN_DIR := man
-MAN_PAGES := vtium.8 vtium-config.1 vtium.conf.5 vtium-clipboard.1 vtium-gallery.1
-MAN_LINT := mandoc -T lint -W warning $(addprefix $(MAN_DIR)/,$(MAN_PAGES))
+MAN_PAGES := $(addprefix $(MAN_DIR)/,vtium.8 vtium.conf.5 vtium-clipboard.1 vtium-gallery.1) $(ADDED_MAN_PAGES)
+MAN_FOLDERS := $(sort $(patsubst %/,%,$(dir $(MAN_PAGES))))
+MAN_LINT := mandoc -T lint -W warning $(MAN_PAGES)
 MANDOC_DOCKER ?= 1
 MANDOC_IMAGE := vtium-mandoc:1
 
@@ -1848,7 +1813,7 @@ man-check: ## Fail when a man page in man/ is stale or mandoc -T lint finds a wa
 			|| docker build -t $(MANDOC_IMAGE) - < tools/man/mandoc.Dockerfile \
 			|| { echo "man-check: cannot build the docker image $(MANDOC_IMAGE) from tools/man/mandoc.Dockerfile." >&2; exit 1; }; \
 		docker run --rm --network=none --user "$$(id -u):$$(id -g)" \
-			-v "$(CURDIR)/$(MAN_DIR):/vtium/$(MAN_DIR):ro" -w /vtium \
+			$(foreach d,$(MAN_FOLDERS),-v "$(CURDIR)/$(d):/vtium/$(d):ro") -w /vtium \
 			$(MANDOC_IMAGE) $(MAN_LINT); \
 	else \
 		echo "man-check: mandoc is not installed and docker is not available, so man-check cannot lint the man pages. Install mandoc, or make docker available." >&2; \
