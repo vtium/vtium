@@ -19,8 +19,8 @@
 //!   compare with.
 //!
 //! It also reads the text blocks of the design notes book, which a bless
-//! writes into the chapters under `docs/design-notes/vtium-config/`. The
-//! book has no unapproved list, so a block is reported and never
+//! writes into the chapters of each folder that a declaration of stores
+//! names as a `book` ([`vtium_unapproved::stores`]). The book has no unapproved list, so a block is reported and never
 //! approved.
 //!
 //! The check writes four files: `approvals.tsv`, in the `LIST<TAB>NAME`
@@ -42,12 +42,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::layout::{self, Check, Texts};
-use crate::stores::{Kind, STORES, Store, store_of};
-use crate::{Change, Error, Git, Result, html, list_rows, utf8};
-
-/// The folder whose Markdown chapters hold the design notes book's
-/// screens.
-pub const BOOK: &str = "docs/design-notes/vtium-config/";
+use crate::{Change, Error, Git, Kind, Result, html, list_rows, utf8};
+use vtium_unapproved::stores::{Store, Stores};
 
 /// How many words-only screens the sample shows at most.
 pub const SAMPLE: usize = 10;
@@ -145,13 +141,14 @@ pub fn gather(options: &Options) -> Result<Review> {
         }
         None => Texts::default(),
     };
-    let stores: Vec<&Store> = STORES.iter().collect();
+    let all = git.checked_stores(&head)?;
+    let stores: Vec<&Store> = all.stores.iter().collect();
     let mut entries = Vec::new();
     for baseline in git.changed(&base, &head, &stores)? {
-        let Some(store) = store_of(&baseline.path) else {
+        let Some(store) = all.store_of(&baseline.path) else {
             continue;
         };
-        let row = Some((store.list_of(&baseline.path), store.key_of(&baseline.path)));
+        let row = Some((store.list.clone(), store.key_of(&baseline.path)));
         let (class, check) = match (baseline.change, store.kind) {
             (Change::Added, _) | (Change::Listed, _) => (Class::New, Check::default()),
             (Change::Moved, Kind::Image) => (Class::NeedsEyes, Check::default()),
@@ -172,9 +169,11 @@ pub fn gather(options: &Options) -> Result<Review> {
             check,
         });
     }
-    entries.extend(book(&git, &base, &head, &texts)?);
+    for folder in &all.books {
+        entries.extend(book(&git, &base, &head, folder, &texts)?);
+    }
     entries.sort_by(|a, b| a.path.cmp(&b.path));
-    let sorted = approvals(&git, &head, &stores, &entries)?;
+    let sorted = approvals(&git, &head, &all, &entries)?;
     let seed = match options.seed {
         Some(seed) => seed,
         None => u64::from_str_radix(&head[..16.min(head.len())], 16)
@@ -214,10 +213,10 @@ fn classify(check: &Check) -> Class {
     }
 }
 
-/// Each chapter of the book whose text blocks changed between the two
+/// Each chapter of the book in `folder` whose text blocks changed between the two
 /// commits, its blocks checked in order, one against the one in its
 /// place.
-fn book(git: &Git, base: &str, head: &str, texts: &Texts) -> Result<Vec<Entry>> {
+fn book(git: &Git, base: &str, head: &str, folder: &str, texts: &Texts) -> Result<Vec<Entry>> {
     let out = git.run(&[
         "diff",
         "--name-status",
@@ -226,7 +225,7 @@ fn book(git: &Git, base: &str, head: &str, texts: &Texts) -> Result<Vec<Entry>> 
         base,
         head,
         "--",
-        BOOK,
+        folder,
     ])?;
     let text = utf8(out)?;
     let mut fields = text.split('\0');
@@ -304,7 +303,7 @@ struct Sorted {
 /// file only when its list holds it at HEAD and every baseline it names at
 /// HEAD is words-only, as a tier 1 test case's row names the case in each
 /// of its views.
-fn approvals(git: &Git, head: &str, stores: &[&Store], entries: &[Entry]) -> Result<Sorted> {
+fn approvals(git: &Git, head: &str, stores: &Stores, entries: &[Entry]) -> Result<Sorted> {
     let words_only: BTreeSet<&str> = entries
         .iter()
         .filter(|e| e.class == Class::WordsOnly)
@@ -321,12 +320,12 @@ fn approvals(git: &Git, head: &str, stores: &[&Store], entries: &[Entry]) -> Res
     }
     // every baseline at HEAD that each row names
     let mut named: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
-    for file in git.files(head, stores)? {
-        if let Some(store) = store_of(&file) {
+    for file in stores.files() {
+        if let Some(store) = stores.store_of(file) {
             named
-                .entry((store.list_of(&file), store.key_of(&file)))
+                .entry((store.list.clone(), store.key_of(file)))
                 .or_default()
-                .push(file);
+                .push(file.clone());
         }
     }
     let mut lists: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();

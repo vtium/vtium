@@ -3,8 +3,8 @@
 # and every baseline that moved or was added between two commits, at 1:1,
 # with a verdict form, and takes the approved rows off the unapproved lists.
 # It reads the baselines through git, converts PPM to PNG with the png crate
-# that the workspace already locks, and draws vtium-config's text screens
-# through tier 2's renderer.
+# that the workspace already locks, and draws a TUI's text screens through
+# tier 2's renderer.
 [package]
 name = "vtium-picture-sheet"
 description = "Writes the page on which the maintainer approves each baseline, and applies the approvals"
@@ -22,8 +22,9 @@ path = "src/main.rs"
 
 [dependencies]
 png = "=0.18.1"
-# the reader and writer of the unapproved lists, whose rows the sheet shows
-# and whose approved rows it takes off
+# the reader of the declared stores, and the reader and writer of their
+# unapproved lists, whose rows the sheet shows and whose approved rows it
+# takes off
 vtium-unapproved = { path = "../unapproved" }
 # draws a text screen through vtium-term and vtium-render in unifont
 vtium-tier2 = { path = "../tier2" }

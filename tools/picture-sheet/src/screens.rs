@@ -1,4 +1,4 @@
-//! vtium-config's text screens drawn as a vtium console shows them. A
+//! A TUI's text screens drawn as a vtium console shows them. A
 //! baseline of the TUI is text: its screen's rows, and in a snapshot a grid
 //! under `-- attributes without color --` that gives each cell's bold,
 //! underline and reverse video. A snapshot may hold several screens, each
@@ -171,7 +171,7 @@ pub fn picture(name: &str, screen: &TextScreen) -> Result<Option<Pixels>, String
     // tier 2's screens hold their name and bytes for the whole run
     let drawn = draw(&Screen::new(
         Box::leak(name.to_owned().into_boxed_str()),
-        "a text baseline of vtium-config's TUI",
+        "a text baseline of a TUI",
         Box::leak(bytes(screen).into_boxed_slice()),
         screen.cols,
         screen.lines,

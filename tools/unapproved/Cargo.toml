@@ -1,6 +1,6 @@
 # The reader and writer of the unapproved lists, the files named
-# unapproved.tsv that list the baselines the maintainer has not approved,
-# and the program bless that make bless runs. The tools read it as a
+# unapproved.tsv that list the baselines the maintainer has not approved, the
+# reader of the declared stores that keep them, and the program bless that make bless runs. The tools read it as a
 # dependency and the crates' tests as a dev-dependency, so it depends on
 # nothing and builds no part of vtium. A workspace member, so cargo test
 # builds and checks it.

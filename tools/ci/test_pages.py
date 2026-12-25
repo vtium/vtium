@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Self-test for tools/ci/pages and its table, tools/ci/pages.tsv.
+"""Self-test for tools/ci/pages and its tables, tools/ci/pages.tsv and
+crates/*/pages.tsv.
 
     python3 -I -B tools/ci/test_pages.py
 
 The first tests run the script on small git repositories they make, each
 with a table of its own, and read its exit status and its output. The rest
-read the real table: each command it runs names a package, a test or a make
+read the real tables: each command they run names a package, a test or a make
 target that exists, none builds the vtium crate, and each page that the code
-in crates/ and tools/ and the Makefile names is matched by a row or listed
-in ALLOWED with why.
+in crates/ and tools/ and the Makefile names is matched by a row.
 """
 
 import contextlib
@@ -36,34 +36,6 @@ _loader.exec_module(pages)
 
 HEADER = "pattern\tkind\tcommand\twhy\n"
 
-# Pages that the Makefile and the code in crates/ and tools/ name, which no
-# row of the table needs to match: each is a file or a folder, a pattern of
-# the pages it names, and why no test that a change to pages alone could
-# break reads them.
-ALLOWED = [
-    ("tools/site/", "docs/**", "vtium-site reads the pages, and the Docs workflow runs its tests on every change."),
-    ("tools/site/", "docs", "vtium-site reads the pages, and the Docs workflow runs its tests on every change."),
-    ("tools/site/", "*.md", "vtium-site's tests link the root's pages, and the Docs workflow runs its tests on every change."),
-    ("tools/site/", "zensical.toml", "vtium-site reads the menu, and the Docs workflow runs its tests on every change."),
-    ("Makefile", "docs/scripts/adr", "the gate line names the script, and the Docs workflow runs it on every change."),
-    ("Makefile", "docs/scripts/issue-refs", "the gate line names the script, and the Docs workflow runs it on every change."),
-    ("Makefile", "docs/scripts/notices", "the gate line names the script, and the Docs workflow runs it on every change."),
-    ("tools/gates/ci-parity", "docs/scripts/**", "the script names the docs checks as commands of the gate line and the workflows; it reads no file under docs/."),
-    ("crates/vtium-settings/tests/syntax.rs", "docs", "the test reads the head files that docs/heads.md links, which the rows of docs/heads/** match."),
-    ("tools/tier3/guest/screens/showcase-glyph-fit.sh", "README.md", "the screen draws the name in a listing of a folder; no code reads the page."),
-    ("crates/", "docs/architecture.md", "a message and a test's name quote the page; no code reads it."),
-    ("crates/vtium/src/", "docs/systemd.md", "vtium's message names the page, and a test checks the message; no code reads the page."),
-    ("crates/vtium/src/check/tests.rs", "docs", "a fixture's folder is named docs."),
-    ("crates/vtium-config-macro/tests/tree.rs", "docs", "the test walks crates/, tools/ and docs/ for macro files; the only ones under docs/ are the tapes of docs/scenarios/, whose row runs this test."),
-    ("tools/strings/", "docs/contributing/strings.md", "the check's message names the page."),
-    ("tools/unused/", "docs/contributing/unused.md", "the check's message names the page."),
-    ("tools/release/", "docs/contributing/steering.md", "the script's messages name the page."),
-    ("tools/vt/", "docs/vt-review.md", "the VT tools' messages and help name the page."),
-    ("crates/vtium-term/src/terminal/modes.rs", "docs/*", "the test that writes the generated docs/modes.md and docs/modes.tsv names them by a placeholder."),
-    ("tools/use-cases/tests/", "docs/*.md", "the tests' fixtures name pages that the tests write themselves."),
-    ("tools/vendor/test_archive.py", "docs/guide/**", "the test's fixture writes the page itself."),
-]
-
 
 def git_env():
     """An environment in which git reads no configuration of this machine's
@@ -84,16 +56,16 @@ class Matching(unittest.TestCase):
         with tempfile.NamedTemporaryFile("w", suffix=".tsv", delete=False) as f:
             f.write(HEADER + "".join("\t".join(line) + "\n" for line in lines))
         self.addCleanup(os.unlink, f.name)
-        return pages.read_table(f.name)
+        return pages.read_table(f.name, root="/")
 
     def test_a_star_stays_in_one_folder_and_two_cross_folders(self):
-        self.assertTrue(pages.Row(2, "docs/a/*", "test", "x", "y").matches("docs/a/b.md"))
-        self.assertFalse(pages.Row(2, "docs/a/*", "test", "x", "y").matches("docs/a/b/c.md"))
-        self.assertTrue(pages.Row(2, "docs/a/**", "test", "x", "y").matches("docs/a/b/c.md"))
-        self.assertFalse(pages.Row(2, "docs/a/**", "test", "x", "y").matches("docs/ab/c.md"))
-        self.assertTrue(pages.Row(2, "docs/**/x.md", "test", "x", "y").matches("docs/x.md"))
-        self.assertTrue(pages.Row(2, "docs/**/x.md", "test", "x", "y").matches("docs/a/b/x.md"))
-        self.assertFalse(pages.Row(2, "docs/a.md", "test", "x", "y").matches("docs/a_md"))
+        self.assertTrue(pages.Row("t:2", "docs/a/*", "test", "x", "y").matches("docs/a/b.md"))
+        self.assertFalse(pages.Row("t:2", "docs/a/*", "test", "x", "y").matches("docs/a/b/c.md"))
+        self.assertTrue(pages.Row("t:2", "docs/a/**", "test", "x", "y").matches("docs/a/b/c.md"))
+        self.assertFalse(pages.Row("t:2", "docs/a/**", "test", "x", "y").matches("docs/ab/c.md"))
+        self.assertTrue(pages.Row("t:2", "docs/**/x.md", "test", "x", "y").matches("docs/x.md"))
+        self.assertTrue(pages.Row("t:2", "docs/**/x.md", "test", "x", "y").matches("docs/a/b/x.md"))
+        self.assertFalse(pages.Row("t:2", "docs/a.md", "test", "x", "y").matches("docs/a_md"))
 
     def test_the_pages_are_docs_the_roots_markdown_and_the_menu(self):
         for path in ("docs/a.md", "docs/a/b.png", "README.md", "zensical.toml"):
@@ -109,6 +81,7 @@ class Matching(unittest.TestCase):
             ("docs/read.md", "test", "run a", "a reads it"),
             ("docs/other.md", "test", "run a", "a reads it"),
             ("docs/wait/**", "later", "-", "waits on #1"),
+            ("docs/free.md", "named", "src/a.rs", "a message names it"),
         )
         p = pages.plan(["docs/other.md", "docs/read.md", "docs/gen/x.png", "docs/gen/hand.tsv",
                         "docs/wait/w.conf", "docs/free.md"], rows)
@@ -267,6 +240,29 @@ class Script(unittest.TestCase):
         self.assertIn("would run: touch read-ran", out)
         self.assertFalse((self.repo / "read-ran").exists())
 
+    def test_a_crate_s_table_is_read_and_goes_with_its_folder(self):
+        table = HEADER + "docs/crate.md\ttest\ttouch read-ran\tthe crate reads it\n"
+        base = self.commit({"crates/one/pages.tsv": table})
+        self.commit({"docs/crate.md": "x\n"})
+        self.base = base
+        status, out = self.run_script()
+        self.assertEqual(status, 0, out)
+        self.assertIn("docs/crate.md: read by touch read-ran", out)
+        self.assertTrue((self.repo / "read-ran").exists())
+        # with the crate's folder gone, no row reads the page
+        (self.repo / "crates" / "one" / "pages.tsv").unlink()
+        status, out = self.run_script()
+        self.assertEqual(status, 0, out)
+        self.assertIn("docs/crate.md: no code reads it.", out)
+
+    def test_a_malformed_table_of_a_crate_is_an_error_that_names_it(self):
+        self.commit({"crates/one/pages.tsv": HEADER + "docs/crate.md\ttested\tx\ty\n"})
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            status = pages.main(["--base", self.base], root=str(self.repo))
+        self.assertEqual(status, 2, out.getvalue())
+        self.assertIn("crates/one/pages.tsv:2: the kind 'tested'", out.getvalue())
+
     def test_a_base_the_clone_lacks_is_an_error(self):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
@@ -416,11 +412,11 @@ def packages_run(command):
 
 
 class Table(unittest.TestCase):
-    """The real table, read without building anything."""
+    """The real tables, read without building anything."""
 
     @classmethod
     def setUpClass(cls):
-        cls.rows = pages.read_table()
+        cls.rows = pages.read_tables()
         cls.packages = workspace()
 
     def faults_of(self, command):
@@ -493,7 +489,7 @@ class Table(unittest.TestCase):
             if row.kind != "test":
                 continue
             for package in sorted(packages_run(row.command)):
-                with self.subTest(row=row.line, package=package):
+                with self.subTest(row=row.at, package=package):
                     self.assertFalse("vtium" in reach(graph, package), f"{package} builds the vtium crate")
 
     def test_the_packages_a_command_builds_include_those_its_files_build(self):
@@ -501,7 +497,7 @@ class Table(unittest.TestCase):
         self.assertIn("vtium-specimens", packages_run("python3 -I tools/vt/tests/test_accept.py"))
         self.assertEqual(packages_run("python3 -I -B tools/tier3/test_t3.py ShowcaseTest") & {"vtium"}, set())
         self.assertIn("vtium", packages_run("python3 -I -B tools/tier3/test_t3.py ImplementationTest"))
-        self.assertIn("vtium-config", packages_run("make test-tools"))
+        self.assertIn("vtium-specimens", packages_run("make test-tools"))
         text = (
             'p = run(["cargo", "build", "-q",\n'
             '         "-p", "one"], cwd=ROOT)\n'
@@ -514,7 +510,7 @@ class Table(unittest.TestCase):
     def test_a_later_row_runs_nothing(self):
         for row in self.rows:
             if row.kind == "later":
-                self.assertEqual(row.command, "-", row.line)
+                self.assertEqual(row.command, "-", row.at)
 
     def test_the_hand_written_specimen_list_is_tested_and_the_rest_generated(self):
         [unapproved] = [r.kind for r in pages.rows_for("docs/specimens/unapproved.tsv", self.rows)]
@@ -552,19 +548,22 @@ class Table(unittest.TestCase):
         found = docs_paths()
         # a positive control: a read that a row must match
         self.assertIn(("crates/vtium-settings/tests/looks_doc.rs", "docs/looks.md"), found)
-        loose = []
-        for source, path in sorted(found):
-            if covered(path, self.rows) or allowed(source, path):
-                continue
-            loose.append(f"{source}: {path}")
-        self.assertEqual(loose, [], "give each a row in tools/ci/pages.tsv, or add it to ALLOWED with why")
+        loose = [f"{source}: {path}" for source, path in sorted(found)
+                 if not (covered(path, self.read_rows()) or named(source, path, self.rows))]
+        self.assertEqual(loose, [], "give each a row in tools/ci/pages.tsv, or in the crate's own pages.tsv")
 
-    def test_the_allow_list_has_no_entry_that_matches_nothing(self):
+    def test_no_named_row_matches_nothing(self):
         found = docs_paths()
-        for prefix, pattern, _ in ALLOWED:
-            row = pages.Row(0, pattern, "test", "-", "-")
-            with self.subTest(prefix=prefix, pattern=pattern):
-                self.assertTrue(any(s.startswith(prefix) and covered(p, [row]) for s, p in found))
+        rows = [r for r in self.rows if r.kind == "named"]
+        self.assertTrue(rows)
+        for row in rows:
+            with self.subTest(row=row.at):
+                self.assertTrue(any(named(s, p, [row]) for s, p in found))
+
+    def read_rows(self):
+        """The rows of the pages that a test or a generator reads or
+        writes."""
+        return [r for r in self.rows if r.kind != "named"]
 
 
 def covered(path, rows):
@@ -572,11 +571,10 @@ def covered(path, rows):
     return any(r.matches(path) or r.matches(path + "/x") for r in rows)
 
 
-def allowed(source, path):
-    """Whether ALLOWED lists `path`, or a file in the folder `path`, for
+def named(source, path, rows):
+    """Whether a named row lists `path`, or a file in the folder `path`, for
     the file `source`."""
-    return any(source.startswith(prefix) and covered(path, [pages.Row(0, pattern, "test", "-", "-")])
-               for prefix, pattern, _ in ALLOWED)
+    return any(r.kind == "named" and source.startswith(r.command) and covered(path, [r]) for r in rows)
 
 
 LITERAL = re.compile(r'"((?:[^"\\\n]|\\.)*)"')

@@ -12,9 +12,8 @@
 use std::collections::BTreeMap;
 use std::path::{Component, Path};
 
-use vtium_unapproved::List;
+use vtium_unapproved::{FILE, List};
 
-use crate::stores::UNAPPROVED;
 use crate::{Error, Result};
 
 /// What [`apply`] did.
@@ -35,7 +34,7 @@ pub fn read(text: &str) -> Result<BTreeMap<String, Vec<String>>> {
             continue;
         };
         let (list, name) = (list.trim(), name.trim());
-        if !list.ends_with(UNAPPROVED) || list.starts_with('#') {
+        if !list.ends_with(FILE) || list.starts_with('#') {
             continue;
         }
         let safe = Path::new(list)

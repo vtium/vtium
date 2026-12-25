@@ -19,11 +19,16 @@
 //! included, so [`List::text`] gives back the file's own bytes with only
 //! that row added or taken away.
 //!
+//! [`stores`] reads which stores a tree has, and where the baselines and the
+//! list of each are.
+//!
 //! References:
 //! - ADR-1503 D10: a baseline written from vtium's own output waits for
 //!   review, and its author never approves it.
 //! - ADR-1503 D11: an unapproved baseline is compared and reported, and
 //!   fails no run; each store's list is a file named `unapproved.tsv`.
+
+pub mod stores;
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -35,6 +40,13 @@ pub const FILE: &str = "unapproved.tsv";
 /// for a bad row, its line.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Error(String);
+
+impl Error {
+    /// The error that `why` tells.
+    pub fn new(why: String) -> Error {
+        Error(why)
+    }
+}
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
