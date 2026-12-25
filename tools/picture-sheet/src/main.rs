@@ -29,8 +29,7 @@
 //! baseline of a TUI's screens in ROOT's working tree against the
 //! layout rules of every screen, and the list of the breaks that wait,
 //! `tools/picture-sheet/layout-exempt.tsv` ([`vtium_picture_sheet::rules`]).
-//! It prints each failure and exits 1 when it finds one. The crate's test
-//! `layout_rules` runs the same check.
+//! It prints each failure and exits 1 when it finds one.
 //!
 //! The tool exits 2 when it cannot do what it is asked. `make
 //! picture-sheet` runs it.

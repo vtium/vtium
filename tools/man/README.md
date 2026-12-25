@@ -2,7 +2,7 @@
 
 `tools/man` holds vtium-man, the program that writes vtium's man pages in roff. The pages are committed in `man/` at the root of the repository, and `make install` installs them in `PREFIX/share/man`.
 
-`vtium-config(1)` comes from a program of its own, beside vtium-config's source: [vtium-config-man](../../crates/vtium-config-man/README.md). It takes its roff writer and its commands from vtium-man's library. `make man` and `make man-check` run both programs.
+`vtium-config(1)` comes from a program of its own in [vtium-config's repository](https://github.com/vtium/vtium-config), which takes its roff writer and its commands from vtium-man's library.
 
 | Page | Where its facts come from |
 |---|---|

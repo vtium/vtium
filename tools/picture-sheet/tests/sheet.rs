@@ -16,8 +16,8 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vtium_picture_sheet::{
-    Baseline, CHANGED, Card, Change, Diff, Git, Kind, Options, Picture, Pixels, Source, Today,
-    View, card_id, card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page,
+    Baseline, CHANGED, Card, Change, Diff, Git, Options, Picture, Pixels, Source, Today, View,
+    card_id, card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page,
     write,
 };
 
@@ -1145,36 +1145,6 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
         "{err}"
     );
     assert!(apply(root, "/etc/unapproved.tsv\ttwo\n").is_err());
-}
-
-/// The unapproved lists of the text stores in this checkout name only
-/// baselines that are there, so a removed screen leaves no row behind.
-#[test]
-fn the_checkouts_text_lists_name_only_baselines_on_disk() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let stores = declared::of_the_checkout();
-    let mut lists = 0;
-    for store in stores.stores.iter().filter(|s| s.kind == Kind::Screen) {
-        let there: std::collections::BTreeSet<_> = stores
-            .files()
-            .iter()
-            .filter(|f| store.holds(f))
-            .map(|f| store.key_of(f))
-            .collect();
-        lists += 1;
-        let text = fs::read_to_string(root.join(&store.list)).unwrap();
-        for name in vtium_picture_sheet::list_rows(&store.list, &text)
-            .unwrap()
-            .keys()
-        {
-            assert!(
-                there.contains(name),
-                "{} names {name}, which is no baseline there",
-                store.list
-            );
-        }
-    }
-    assert!(lists > 0, "no list of a text store was read");
 }
 
 /// A store that goes with its owner's folder is named on the page, and a

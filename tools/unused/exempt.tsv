@@ -6,3 +6,59 @@ crates/vtium-font/build.rs	mod bounds	build.rs compiles src/bounds.rs with #[pat
 crates/vtium-font/build.rs	mod format	build.rs compiles src/set/format.rs with #[path] to write the built-in sets; the writer uses only some of the format's constants and functions, and the library's reader, which uses the rest, keeps the lint on the file
 crates/vtium-font/build.rs	mod words	build.rs compiles src/words.rs with #[path] for the set writer it includes, which names only the words of a set it cannot write; the library names every word, and its own build keeps the lint on the file
 crates/vtium-image-helper/src/sandbox.rs	Locked::unsandboxed	compiled only under cfg(test) and cfg(fuzzing), the configuration cargo-fuzz builds the crate with, so no shipped build has it; the fuzz targets in fuzz/ make their proof with it, and the check counts cfg(test) as a test, not cfg(fuzzing)
+# The interface that vtium-config uses, whose repository takes these crates
+# as git dependencies, so no code in this tree names the items. A row goes
+# when vtium-config no longer uses its item, which this check cannot see.
+# vtium-widgets and vtium-script-samples exist for such a program alone, so
+# a row covers a whole file of theirs. A crate that vtium itself is built
+# from has a row for each item, so its other items stay under the check.
+crates/vtium-script-samples/src/lib.rs	*	the samples are an interface for vtium-config, whose Fonts and Looks tabs show them
+crates/vtium-script-samples/src/samples/specimen.rs	*	the samples are an interface for vtium-config, whose Fonts and Looks tabs show them
+crates/vtium-widgets/src/backend.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/canvas.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/color.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/input.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/keys/decode.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/keys/mod.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/list_box/draw.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/list_box/mod.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/menu/draw.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/menu/mod.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/menu/sheet.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-widgets/src/search/mod.rs	*	the shared widgets are an interface for programs in other repositories, and vtium-config draws its screens with them
+crates/vtium-config-terminal/src/query.rs	TEXT_AREA	vtium-config reads the terminal's answers with it, from its own repository
+crates/vtium-config-terminal/src/query.rs	graphics	vtium-config reads the terminal's answers with it, from its own repository
+crates/vtium-font-helper/src/child.rs	PARSE_ARG	vtium-config starts the font parser's child process with it, from its own repository
+crates/vtium-font-helper/src/child.rs	run_parser	vtium-config starts the font parser's child process with it, from its own repository
+crates/vtium-font-helper/src/frit/parse.rs	Frit::parse_layer	vtium-config uses it, from its own repository
+crates/vtium-font-helper/src/made.rs	Made::decode_all	vtium-config uses it, from its own repository
+crates/vtium-font-helper/src/serve/wire.rs	ActiveAsk::of_batch	vtium-config uses it, from its own repository
+crates/vtium-font/src/set/face.rs	SetFace::has_style	vtium-config uses it, from its own repository
+crates/vtium-platform/src/pty.rs	inherit_signal_mask	vtium-config uses it, from its own repository
+crates/vtium-render/src/filter/mod.rs	Map::defaults	vtium-config uses it, from its own repository
+crates/vtium-settings/src/batch.rs	Batch::listed_by	vtium-config uses it, from its own repository
+crates/vtium-settings/src/batch.rs	Batch::turned_off	vtium-config uses it, from its own repository
+crates/vtium-settings/src/batch.rs	off_line	vtium-config uses it, from its own repository
+crates/vtium-settings/src/batch/resource.rs	Kind::ALL	vtium-config uses it, from its own repository
+crates/vtium-settings/src/batch/resource.rs	Kind::plural	vtium-config uses it, from its own repository
+crates/vtium-settings/src/conf.rs	edit_conf	vtium-config uses it, from its own repository
+crates/vtium-settings/src/config.rs	EXAMPLE	vtium-config uses it, from its own repository
+crates/vtium-settings/src/control.rs	Answer::restart_keys	vtium-config uses it, from its own repository
+crates/vtium-settings/src/cullet.rs	check_in_theme	vtium-config uses it, from its own repository
+crates/vtium-settings/src/error.rs	Drops::ALL	vtium-config uses it, from its own repository
+crates/vtium-settings/src/features.rs	FEATURES	vtium-config's report reads the console's features from it, from its own repository
+crates/vtium-settings/src/features.rs	MARKERS	vtium-config's report reads the console's features from it, from its own repository
+crates/vtium-settings/src/glyph.rs	Drawing::from_conf	vtium-config uses it, from its own repository
+crates/vtium-settings/src/looks.rs	BUILTIN_LOOKS	vtium-config uses it, from its own repository
+crates/vtium-settings/src/messages.rs	Missing::DEVICE_GAPS	vtium-config uses it, from its own repository
+crates/vtium-settings/src/parse/lines.rs	escape_label	vtium-config uses it, from its own repository
+crates/vtium-settings/src/route.rs	Route::complete	vtium-config uses it, from its own repository
+crates/vtium-settings/src/run.rs	valid_tty	vtium-config uses it, from its own repository
+crates/vtium-settings/src/trial.rs	with_set	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write.rs	install_file_at	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	add_rule	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	move_rule	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	remove_rule	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	rename_section	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	respell	vtium-config uses it, from its own repository
+crates/vtium-settings/src/write/sections.rs	set_rule	vtium-config uses it, from its own repository

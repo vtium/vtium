@@ -238,7 +238,7 @@ fn a_face_with_no_w_takes_m_then_0_then_half_the_height() {
 
 // The W rule on DejaVu Sans Mono as the machine installs it: 9 wide at 16
 // pixels and 12 at 22. It reads a font outside vtium's tree, so it runs
-// only when asked: `cargo test -p vtium-config --test outline -- --ignored`
+// only when asked: `cargo test -p vtium-font-helper --test outline -- --ignored`
 #[test]
 #[ignore = "reads DejaVu Sans Mono from the machine's fonts"]
 fn dejavu_sans_mono_takes_the_w_rules_cell() {

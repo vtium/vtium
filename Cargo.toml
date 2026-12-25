@@ -1,11 +1,6 @@
 [workspace]
 resolver = "3"
-# vtium-config's crates and tools leave this workspace together: its folders
-# under crates/, tools/use-cases and tools/tui-review. tools/use-cases has no
-# name here, because vtium-config's tests depend on it by path and cargo makes
-# such a crate a member. tools/tui-review stays last in the list, and the
-# lines below that belong to vtium-config stand together under a comment.
-members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/testcases", "tools/strings", "tools/unused", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/unapproved", "tools/tui-review"]
+members = ["crates/*", "tools/conformance", "tools/cover-tables", "tools/man", "tools/picture-sheet", "tools/site", "tools/specimens", "tools/testcases", "tools/strings", "tools/unused", "tools/tier1-shots", "tools/tier2", "tools/tier3/probes", "tools/unapproved"]
 
 [workspace.package]
 version = "0.1.0-alpha.18"
@@ -20,7 +15,6 @@ vtium-parse = { path = "crates/vtium-parse" }
 vtium-term = { path = "crates/vtium-term" }
 vtium-image = { path = "crates/vtium-image" }
 vtium-font = { path = "crates/vtium-font" }
-vtium-script-samples = { path = "crates/vtium-script-samples" }
 vtium-render = { path = "crates/vtium-render" }
 vtium-platform = { path = "crates/vtium-platform" }
 vtium-gpu = { path = "crates/vtium-gpu" }
@@ -28,17 +22,6 @@ vtium-settings = { path = "crates/vtium-settings" }
 vtium-devices = { path = "crates/vtium-devices" }
 vtium-broker-protocol = { path = "crates/vtium-broker-protocol" }
 vtium-font-helper = { path = "crates/vtium-font-helper" }
-vtium-widgets = { path = "crates/vtium-widgets" }
-# vtium-config's crates, to the end of this table.
-vtium-config-widgets = { path = "crates/vtium-config-widgets" }
-vtium-config-core = { path = "crates/vtium-config-core" }
-vtium-config-tab-help = { path = "crates/vtium-config-tab-help" }
-vtium-config-tab-settings = { path = "crates/vtium-config-tab-settings" }
-vtium-config-tui = { path = "crates/vtium-config-tui" }
-vtium-config-tab-flow = { path = "crates/vtium-config-tab-flow" }
-vtium-config-tab-effects = { path = "crates/vtium-config-tab-effects" }
-vtium-config-tab-looks = { path = "crates/vtium-config-tab-looks" }
-vtium-config-tab-fonts = { path = "crates/vtium-config-tab-fonts" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
@@ -59,76 +42,6 @@ opt-level = 2
 # The screen tests of vtium's tools draw every frame through the shared
 # widgets, so they are built at the same level too.
 [profile.dev.package.vtium-widgets]
-opt-level = 2
-
-# What follows, up to the release profile, is for vtium-config's tests alone.
-
-# Its screens draw through the frame and the key table, which
-# vtium-config-widgets holds.
-[profile.dev.package.vtium-config-widgets]
-opt-level = 2
-
-# The navigation walk replays the keys that reach a screen before it
-# tries each key there. Each replay runs ratatui's layout solver
-# (kasuari), draws frames and reads configuration sections.
-[profile.test.package.kasuari]
-opt-level = 2
-
-[profile.test.package.ratatui-core]
-opt-level = 2
-
-[profile.test.package.vtium-settings]
-opt-level = 2
-
-[profile.dev.package.vtium-config]
-opt-level = 2
-
-# The scenarios of its tests edit drafts and run the commands through the
-# configuration's modules, which vtium-config-core holds, so it is built at
-# the same level too.
-[profile.dev.package.vtium-config-core]
-opt-level = 2
-
-# The Help tab's screen tests lay out every topic at both sizes, and its
-# crate is built at the level of the toolkit it draws with.
-[profile.dev.package.vtium-config-tab-help]
-opt-level = 2
-
-# The Settings tab's screen tests draw every section at two sizes on two
-# machines, so the tab is built at the same level as the toolkit it draws
-# with.
-[profile.dev.package.vtium-config-tab-settings]
-opt-level = 2
-
-# The shell's tests drive the App through every tab and menu with both
-# fixtures at two screen sizes, and draw each screen; built at the same
-# level as the crates it draws through.
-[profile.dev.package.vtium-config-tui]
-opt-level = 2
-
-# The Flow tab's screen tests lay the large machine's page out and draw
-# it at each size, and its tests press every key of the tab's nodes on
-# both machines, so the tab is built at the same level as the crates it
-# draws through.
-[profile.dev.package.vtium-config-tab-flow]
-opt-level = 2
-
-# The Effects tab's screen tests draw every screen at two sizes on two
-# machines, the large one with 200 vtlooks, so the tab is built at the
-# same level as the toolkit it draws with.
-[profile.dev.package.vtium-config-tab-effects]
-opt-level = 2
-
-# The Looks tab's screen tests draw each of its screens at two sizes on
-# two machines, so the tab is built at the same level as the toolkit it
-# draws with.
-[profile.dev.package.vtium-config-tab-looks]
-opt-level = 2
-
-# The Fonts tab's screen tests draw the list of 3,000 fonts at two sizes
-# on two machines, so the tab is built at the same level as the toolkit it
-# draws with.
-[profile.dev.package.vtium-config-tab-fonts]
 opt-level = 2
 
 [profile.release]

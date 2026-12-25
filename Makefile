@@ -9,8 +9,8 @@
 X86_TARGET := x86_64-unknown-linux-gnu
 
 # The target make install-tree builds its binaries for, and with it make
-# minspec, make config-release, make font-helper-release, make image-release
-# and make clipboard-release: x86_64 by default, or
+# minspec, make font-helper-release, make image-release and make
+# clipboard-release: x86_64 by default, or
 # aarch64-unknown-linux-gnu for a build for an aarch64 machine (make
 # install-tree INSTALL_TARGET=aarch64-unknown-linux-gnu). The builds link
 # through tools/arm's wrappers against the target's bookworm sysroot,
@@ -93,10 +93,9 @@ endef
 # with --font-helper naming the copy, so each run starts the helper built
 # with it. VTIUM_CONFIG_BIN names vtium-config, which the review runs copy
 # beside the font helper as /run/vtium-vt/vtium-config, for the acceptance
-# pass's pages that walk vtium-config's TUI. Its default is the release build
-# where this checkout holds vtium-config's source. Elsewhere it is none: the
-# run then copies no vtium-config, and those pages say so and are recorded as
-# skip.
+# pass's pages that walk vtium-config's TUI. vtium-config has a repository of
+# its own, so nothing here builds it and the default is none: the run then
+# copies no vtium-config, and those pages say so and are recorded as skip.
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
@@ -117,41 +116,6 @@ FONT_HELPER_RELEASE := $(RELEASE_DIR)/vtium-font-helper
 IMAGE_RELEASE := $(RELEASE_DIR)/vtium-image
 CLIPBOARD_RELEASE := $(RELEASE_DIR)/vtium-clipboard
 SPECIMENS_RELEASE := $(or $(CARGO_TARGET_DIR),target)/release/specimens
-
-# vtium-config's own rules live beside its source, in VTIUM_CONFIG_MK, so
-# they leave with its folder. This file reads them where the folder is there.
-# They add to the targets here through the names below, whose values are what
-# the console needs alone:
-#
-# - HELPER_GOAL is the target that builds the font helper for make
-#   install-tree. vtium-config names its own, which builds both programs.
-# - vt_config_build is the target that builds VTIUM_CONFIG_BIN before a review
-#   run, or nothing when VTIUM_CONFIG_BIN names a program already built.
-# - ADDED_PACKAGES holds the -p options that make install-build adds to its
-#   build of the helpers, and added_settings the variables that build gets.
-# - $(call install-added,PROGRAMS,ROOT,CHECK) installs more files under ROOT,
-#   such as DESTDIR/usr, from the programs built in the folder PROGRAMS. With
-#   CHECK it also checks the programs, as make install-tree checks its own.
-# - ADDED_MAN_PAGES holds the man pages that make man-check lints as well.
-# - MENU_BUILD, MENU_CHECK and MENU_CONSOLE are lines for make's menu, and
-#   MENU_TOPIC is the example it gives of a topic for make help.
-#
-# They also give man, man-check, test-tools and test-build-settings
-# prerequisites of their own. make VTIUM_CONFIG_MK= TARGET runs a target as a
-# checkout without vtium-config does, which the tests use.
-VTIUM_CONFIG_MK := $(wildcard crates/vtium-config/vtium-config.mk)
-HELPER_GOAL := font-helper-release
-vt_config_build :=
-ADDED_PACKAGES :=
-added_settings = $(build_settings)
-define install-added
-endef
-ADDED_MAN_PAGES :=
-MENU_BUILD :=
-MENU_CHECK :=
-MENU_CONSOLE :=
-MENU_TOPIC := vt
-include $(VTIUM_CONFIG_MK)
 
 VT_GOALS := vt-accept vt-login vt-check vt-shell
 VT_INSTALL_GOALS := vt-install vt-uninstall
@@ -199,9 +163,6 @@ VTIUM_SPECIMENS_BIN := $(SPECIMENS_RELEASE)
 endif
 vt_build := $(if $(filter $(VTIUM_MINSPEC),$(VTIUM_BIN)),minspec)
 vt_helper_build := $(if $(filter $(FONT_HELPER_RELEASE),$(VTIUM_HELPER_BIN)),font-helper-release)
-# The build of vtium-config builds the font helper too, so a review run that
-# builds vtium-config takes both from that one build.
-vt_helpers_build := $(or $(vt_config_build),$(vt_helper_build))
 vt_specimens_build := $(if $(filter $(SPECIMENS_RELEASE),$(VTIUM_SPECIMENS_BIN)),specimens-release)
 # These two read IMAGES, from FEATURES, below, so they expand where they are
 # used.
@@ -212,12 +173,10 @@ vt_dev_build = $(if $(filter $(VTIUM_DEV),$(VTIUM_BIN)),vt-dev-console) $(vt_hel
 menu:
 	@printf '%s\n' \
 	  'Build and try vtium' \
-	  '  cargo build --workspace       Build the console, editor and tools' \
-	  $(MENU_BUILD) \
+	  '  cargo build --workspace       Build the console and its tools' \
 	  '  make docs-serve               Preview the docs at http://localhost:8000' \
 	  '' \
 	  'Check a change' \
-	  $(MENU_CHECK) \
 	  '  make test-default             Run workspace tests and doctests' \
 	  '  make conformance              Compare terminal behavior with baselines' \
 	  '  make tier2                    Compare rendered screens pixel by pixel' \
@@ -227,10 +186,9 @@ menu:
 	  'Test on a console' \
 	  '  make font-files cullet-mono   Prepare console fonts once' \
 	  '  make tier3                    Run the default tests in a KVM guest' \
-	  $(MENU_CONSOLE) \
 	  '  make vt-accept                Review on a real virtual terminal (sudo)' \
 	  '' \
-	  'Use make help for all targets or make help TOPIC=$(MENU_TOPIC) for one group.'
+	  'Use make help for all targets or make help TOPIC=vt for one group.'
 
 help: ## List targets and options. TOPIC limits the list to names starting with that prefix.
 	@awk 'BEGIN { FS = ":.*## "; prefix = ENVIRON["TOPIC"] } \
@@ -321,7 +279,7 @@ endef
 # targets alone, so the default build and cargo test use the host's
 # toolchain.
 ARM_WRAP := $(CURDIR)/tools/arm
-INSTALL_BINS := minspec $(sort font-helper-release $(HELPER_GOAL)) image-release clipboard-release
+INSTALL_BINS := minspec font-helper-release image-release clipboard-release
 INSTALL_GOALS := install-tree $(INSTALL_BINS)
 .PHONY: sysroot-amd64 sysroot-arm64
 sysroot-amd64 sysroot-arm64:
@@ -346,9 +304,9 @@ vt-dev-console: export PKG_CONFIG_SYSROOT_DIR_x86_64_unknown_linux_gnu := $(or $
 endif
 # The VT review, make vt-install and tier 3 run the binaries on this
 # machine or in tier 3's x86_64 guest, so they take no other target.
-ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS)),)
+ifneq ($(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS)),)
 ifneq ($(INSTALL_TARGET),$(X86_TARGET))
-$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3% demo-video,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
+$(error $(firstword $(filter $(VT_GOALS) $(VT_INSTALL_GOALS) tier3%,$(MAKECMDGOALS))) runs its binaries on $(X86_TARGET), so it takes no INSTALL_TARGET=$(INSTALL_TARGET))
 endif
 endif
 
@@ -437,9 +395,7 @@ minspec: ## Build the minspec binary for INSTALL_TARGET (default x86_64-unknown-
 	$(call check-glibc,$(VTIUM_MINSPEC))
 
 # vtium as a system installs it, staged under DESTDIR: the console binary,
-# built with the minspec profile and FEATURES, vtium-config with its short
-# name vtcfg, a link to it, and its completion scripts for zsh, bash and fish
-# in /usr/share (ADR-1407 D8, D9), all through install-added, the clipboard
+# built with the minspec profile and FEATURES, the font helper, the clipboard
 # program vtium-clipboard and its short name vticlip, a link to it
 # (ADR-1007 D1), with images in
 # FEATURES the image helper vtium-image and its sysusers file, which creates
@@ -648,12 +604,11 @@ install -Dm644 -t $(1)/man5 $(MAN_DIR)/vtium.conf.5
 endef
 
 .PHONY: install-tree
-install-tree: font-files-check minspec $(HELPER_GOAL) clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
+install-tree: font-files-check minspec font-helper-release clipboard-release $(if $(IMAGES),image-release) ## Stage vtium's install tree under DESTDIR (default target/install-tree), its binaries built for INSTALL_TARGET (default x86_64-unknown-linux-gnu, or aarch64-unknown-linux-gnu), its console with FEATURES='...' and its frits FRITS='...' when named (needs tic, and the font files make font-files and make cullet-mono stage)
 	install -Dm755 $(VTIUM_MINSPEC) $(DESTDIR)/usr/bin/vtium
 	$(call check-relr,$(DESTDIR)/usr/bin/vtium)
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium)
-	$(call install-added,$(RELEASE_DIR),$(DESTDIR)/usr,check)
 	install -Dm755 $(FONT_HELPER_RELEASE) $(DESTDIR)/usr/bin/vtium-font-helper
 	$(call check-machine,$(DESTDIR)/usr/bin/vtium-font-helper)
 	$(call check-glibc,$(DESTDIR)/usr/bin/vtium-font-helper)
@@ -694,10 +649,8 @@ endif
 # recipes call this target and install-terminfo, and the vtium-fonts
 # recipe calls install-fonts. make install stages the console, built with the
 # minspec profile and FEATURES and made to start its font helper at
-# PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config for
-# vtium config, the font helper, the configuration tool with its short name
-# PREFIX/bin/vtcfg, a link to it, and its completion scripts for zsh, bash
-# and fish in PREFIX/share (ADR-1407 D8, D9), all through install-added, the
+# PREFIX/bin/vtium-font-helper and to run PREFIX/bin/vtium-config, which
+# its own package installs, for vtium config, the font helper, the
 # clipboard program PREFIX/bin/vtium-clipboard and its short name PREFIX/bin/vticlip, a link to
 # it (ADR-1007 D1), with images in FEATURES the image helper, which the
 # console starts at PREFIX/bin/vtium-image, its sysusers file in
@@ -747,7 +700,7 @@ INSTALL_TARGET_DIR := $(or $(CARGO_TARGET_DIR),target)/install
 CARGO_BUILD_FLAGS :=
 # make install stages the package's font files, color schemes, preset
 # vtlooks, shader files and pointer file under PREFIX/share/vtium, so make install-build builds the console
-# and vtium-config to read them from there, and the list of a fresh install
+# and the font helper to read them from there, and the list of a fresh install
 # names the folder the fonts really are in. At PREFIX=/usr these are the
 # folders both read when the variables are unset.
 package_folders = VTIUM_PACKAGE_FONTS=$(PREFIX)/share/vtium/fonts VTIUM_PACKAGE_PALETTES=$(PREFIX)/share/vtium/palettes VTIUM_PACKAGE_LOOKS=$(PREFIX)/share/vtium/looks VTIUM_PACKAGE_SHADERS=$(PREFIX)/share/vtium/shaders VTIUM_PACKAGE_POINTERS=$(PREFIX)/share/vtium/pointers.svg
@@ -758,10 +711,10 @@ TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
 # cullet-mono or terminus. Each target that builds the console or a helper
 # hands each setting named to its builds as VTIUM_HWACCEL,
 # VTIUM_DISPLAY_BUFFERS and VTIUM_DEFAULT_FONT. Those targets are make
-# install-build, make minspec, make vt-dev-console, make config-release,
-# make font-helper-release and make image-release. The review targets, make
-# vt-install, make install-tree and the tier 3 runs build through them, so
-# their builds take the settings too. The key table makes each of the first
+# install-build, make minspec, make vt-dev-console, make font-helper-release
+# and make image-release. The review targets, make vt-install, make
+# install-tree and the tier 3 runs build through them, so their builds take
+# the settings too. The key table makes each of the first
 # two the key's default. DEFAULT_FONT chooses the font sets the console draws when
 # no font is named: cullet-mono, then terminus where it cannot use
 # cullet-mono, or terminus alone. Unnamed, the key table's own defaults
@@ -778,7 +731,7 @@ TERMINFO_SRC := $(VTIUM_INSTALL)/xterm-vtium.ti
 # no console. It refuses each of the settings named on make's command line,
 # because it could not give that setting to the binary.
 build_settings = $(if $(HWACCEL),VTIUM_HWACCEL=$(HWACCEL) )$(if $(DISPLAY_BUFFERS),VTIUM_DISPLAY_BUFFERS=$(DISPLAY_BUFFERS) )$(if $(DEFAULT_FONT),VTIUM_DEFAULT_FONT=$(DEFAULT_FONT) )
-SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console $(sort font-helper-release $(HELPER_GOAL)) image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
+SETTINGS_GOALS := install install-build install-tree minspec vt-dev-console font-helper-release image-release $(VT_GOALS) vt-install tier3 tier3-minimal tier3-images tier3-nosystemd
 ifneq ($(filter $(SETTINGS_GOALS),$(MAKECMDGOALS)),)
 ifneq ($(and $(HWACCEL),$(filter-out on off,$(HWACCEL))$(word 2,$(HWACCEL))),)
 $(error HWACCEL is on or off, not '$(HWACCEL)')
@@ -841,12 +794,11 @@ install-build: ## Build what make install stages, for PREFIX (default /usr/local
 ifneq ($(IMAGES),)
 	grep -qaF '$(PREFIX)/bin/vtium-image' $(INSTALL_TARGET_DIR)/minspec/vtium || { echo "$(INSTALL_TARGET_DIR)/minspec/vtium does not start its image helper at $(PREFIX)/bin/vtium-image" >&2; exit 1; }
 endif
-	$(added_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release $(ADDED_PACKAGES) -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
+	$(build_settings)$(package_folders) $(call build-dir,$(INSTALL_TARGET_DIR)) cargo build $(CARGO_BUILD_FLAGS) --release -p vtium-font-helper -p vtium-clipboard $(if $(IMAGES),-p vtium-image-helper) --target-dir $(INSTALL_TARGET_DIR)
 
 .PHONY: install
 install: font-files-check install-build ## Stage what the vtium package ships under DESTDIR=DIR, for PREFIX (default /usr/local), PKGNAME (default vtium) and FRITS='...' (default terminus cullet-mono jetbrains-mono unifont-icons unscii-icons), with the font files make font-files and make cullet-mono stage: make install DESTDIR=DIR PREFIX=/usr
 	install -Dm755 $(INSTALL_TARGET_DIR)/minspec/vtium $(DESTDIR)$(PREFIX)/bin/vtium
-	$(call install-added,$(INSTALL_TARGET_DIR)/release,$(DESTDIR)$(PREFIX))
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-font-helper $(DESTDIR)$(PREFIX)/bin/vtium-font-helper
 	install -Dm755 $(INSTALL_TARGET_DIR)/release/vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vtium-clipboard
 	ln -sfn vtium-clipboard $(DESTDIR)$(PREFIX)/bin/vticlip
@@ -1174,15 +1126,14 @@ test-tools: gate-line-check specimens-cullet test-build-settings ## Test the VT 
 	$(call build-dir,$(CULLET_MONO_TARGET)) cargo test -q --manifest-path tools/cullet-mono/Cargo.toml --target-dir $(CULLET_MONO_TARGET)
 	$(call build-dir,$(SHADER_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/shader-timing/Cargo.toml --target-dir $(SHADER_TIMING_TARGET)
 	$(call build-dir,$(SCROLL_TIMING_TARGET)) cargo test -q --locked --manifest-path tools/scroll-timing/Cargo.toml --target-dir $(SCROLL_TIMING_TARGET)
-	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only vtium-config takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
-	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-use-cases tools/tier3/guest/t3-use-cases-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
+	@if cargo tree -p vtium --target $(X86_TARGET) -e no-dev,features -i vtium-font | grep -q 'feature "deflate"'; then echo "the console enables vtium-font's deflate feature, which only the font helper takes (ADR-1200 D19)" >&2; exit 1; else echo "the console links no deflate"; fi
+	@if command -v shellcheck >/dev/null; then shellcheck -S warning -x tools/vt/*.sh tools/vt/checks/*.sh tools/vt/sections/*.sh tools/vt/locale/*.sh tools/tier3/fetch-image.sh tools/tier3/fetch-debian.sh tools/tier3/showcase.sh tools/gallery/gallery tools/tier3/guest/setup tools/tier3/guest/t3 tools/tier3/guest/t3-agent tools/tier3/guest/t3-novt tools/tier3/guest/tier3-install tools/tier3/guest-sysvinit/setup tools/tier3/guest-sysvinit/tier3-install tools/tier3/guest-sysvinit/t3-console tools/arm/sysroot tools/arm/wrap tools/vendor/archive tools/fonts/files tools/fonts/list && echo "shellcheck: clean at warning"; else echo "shellcheck: not installed, skipped"; fi
 
 # ADR-1500 D8. Keep this build apart from the workspace tests, which
-# exercise the source defaults. The package uses the same key table for
-# the console, vtium-config get and the Settings tab.
+# exercise the source defaults.
 BUILD_SETTINGS_TARGET = $(or $(CARGO_TARGET_DIR),target)/build-settings
 .PHONY: test-build-settings
-test-build-settings: ## Check the package defaults in the console and vtium-config and keep them out of the generated documentation
+test-build-settings: ## Check the package defaults in the console and keep them out of the generated documentation
 	VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 $(call build-dir,$(BUILD_SETTINGS_TARGET)) \
 		cargo test -q --target-dir $(BUILD_SETTINGS_TARGET) -p vtium --features gpu --lib -- \
 		--include-ignored --exact \
@@ -1240,19 +1191,19 @@ vt-accept: export VTIUM_VT_LOOK = $(value LOOK)
 vt-accept: export VTIUM_VT_PAGES = $(value PAGES)
 vt-accept: export VTIUM_VT_SHOTS = $(value SHOTS)
 vt-accept: export VTIUM_VT_SPECIMENS = $(value VTIUM_SPECIMENS_BIN)
-vt-accept: $(vt_build) $(vt_helpers_build) $(vt_image_build) $(vt_specimens_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='card 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
+vt-accept: $(vt_build) $(vt_helper_build) $(vt_image_build) $(vt_specimens_build) ## Run the acceptance pass on the development VT or a free VT, with pictures and bidi unless FEATURES is named, on the CPU path or the GPU path, every page answered and the pass recorded, then print the pass; LOOK runs it with that vtlook, which the record names; PAGES walks only those pages, and the record says the pass is not a full pass; SHOTS=1 saves a PNG of each page's screen beside the record (RENDER_PATH=cpu|gpu, LOOK=crt, PAGES='card 56-glyph-fit', SHOTS=1, VT=N, FEATURES='...', DEMO_ARGS='...', DRY_RUN=1, VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-login
 vt-login: export VTIUM_VT_SESSION = login
 vt-login: export VTIUM_VT_CONF = $(value CONF)
-vt-login: $(vt_build) $(vt_helpers_build) $(vt_image_build) ## Run vtium with a login prompt on the development VT or a free VT, until the first logout, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
+vt-login: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run vtium with a login prompt on the development VT or a free VT, until the first logout, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 .PHONY: vt-shell
 vt-shell: export VTIUM_VT_SESSION = shell
 vt-shell: export VTIUM_VT_CONF = $(value CONF)
-vt-shell: $(vt_build) $(vt_helpers_build) $(vt_image_build) ## Run your login shell, as you, in vtium on the development VT or a free VT; exit it to end the run; with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
+vt-shell: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run your login shell, as you, in vtium on the development VT or a free VT; exit it to end the run; with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named (VT=N, CONF=PATH, FEATURES='...', DEMO_ARGS='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 # Without GUIDE it fails before the build, naming the guides.
@@ -1266,7 +1217,7 @@ vt-check: export VTIUM_VT_SESSION = guide
 vt-check: export VTIUM_VT_GUIDE = $(value GUIDE)
 vt-check: export VTIUM_VT_STEPS = $(value GUIDE_STEPS)
 vt-check: export VTIUM_VT_CONF = $(value CONF)
-vt-check: $(vt_build) $(vt_helpers_build) $(vt_image_build) ## Run a guide's checks on the development VT or a free VT, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named; the operator answers (GUIDE=NAME, GUIDE_STEPS='2 3', CONF=PATH, FEATURES='...', VT_DEBUG=1)
+vt-check: $(vt_build) $(vt_helper_build) $(vt_image_build) ## Run a guide's checks on the development VT or a free VT, with the image helper when FEATURES has images and CONF in place of the review's vtium.conf when named; the operator answers (GUIDE=NAME, GUIDE_STEPS='2 3', CONF=PATH, FEATURES='...', VT_DEBUG=1)
 	tools/vt/vt.sh
 
 # What the display shows now, as a PNG at its own size (tools/vt/shot.sh):
@@ -1395,7 +1346,6 @@ specimens: ## Draw the test card for each display profile into docs/specimens (R
 
 specimens-check: specimens-fonts ## Draw the specimens again, after make specimens-fonts: an accepted profile that moved fails, an unapproved one reports drift
 	$(or $(CARGO_TARGET_DIR),target)/release/specimens check
-	cargo test --locked --release -p vtium-specimens --example spectrum -- --include-ignored
 
 specimens-fonts: specimens-cullet ## Fetch the profiles' pinned fonts into the cache, checking each SHA-256, with Cullet Mono's faces copied from make cullet-mono, which runs when neither the cache nor its folder has them, and Terminus's files from make font-files, which runs when neither has them
 	@(for f in $(filter ter-%,$(FONT_FILE_NAMES)); do [ -f $(SPECIMENS_FONTS)/$$f ] || [ -f $(FONT_FILES)/$$f ] || exit 1; done) || $(FONT_FILES_TOOL) fetch $(FONT_FILES)
@@ -1636,8 +1586,7 @@ strings-import: ## Write the replacements of FILE, a CSV file from make strings-
 	cargo run -q --release -p vtium-strings -- import $(FILE) $(if $(filter command line environment,$(origin COMMIT)),--commit $(COMMIT))
 
 # make bless writes the baselines of every store again from vtium's output
-# in one pass, with each store's own step: vtium-config's tests with
-# VTIUM_CONFIG_BLESS=1 in one cargo-nextest run, and tier 1's writers of
+# in one pass, with each store's own step, such as tier 1's writers of
 # missing baselines. It lists each baseline that moved and that the step
 # did not list as unapproved, with REASON or a reason of its own, and
 # prints, store by store, the files that moved and the rows each list
@@ -1647,7 +1596,7 @@ strings-import: ## Write the replacements of FILE, a CSV file from make strings-
 # target/bless/. The files named baseline-stores.conf list the stores.
 .PHONY: bless
 bless: export BLESS_REASON = $(value REASON)
-bless: ## Write each store's baselines again from vtium's output in one pass, list each moved baseline as unapproved, and print what moved in each store (STORES='tab-flow screens ...', REASON=TEXT); the specimens and tier 2's test cases run only when STORES names them
+bless: ## Write each store's baselines again from vtium's output in one pass, list each moved baseline as unapproved, and print what moved in each store (STORES='conformance specimens ...', REASON=TEXT); the specimens and tier 2's test cases run only when STORES names them
 	$(nextest-version)
 	cargo run -q -p vtium-unapproved --bin bless -- --date $$(date +%F) --reason "$$BLESS_REASON" $(STORES)
 
@@ -1656,9 +1605,7 @@ bless: ## Write each store's baselines again from vtium's output in one pass, li
 # unapproved list names, and for every baseline that moved or was added
 # between BASE and HEAD, from every store that a baseline-stores.conf names:
 # tier 1's state baselines and transcripts, tier 2's, vtium-render's, the
-# specimens' and tier 3's pictures, and vtium-config's text screens and
-# snapshots. A text screen is drawn by vtium itself in unifont, each screen
-# of a snapshot under its caption, and tier 1's baselines show as text. A
+# specimens' and tier 3's pictures. Tier 1's baselines show as text. A
 # moved picture shows its picture at BASE, its picture at HEAD, and a
 # picture of the pixels that changed, in red on black, with their count in
 # its heading. The tool warns of each list row that names no baseline. The
@@ -1673,8 +1620,8 @@ bless: ## Write each store's baselines again from vtium's output in one pass, li
 # a TSV of a baseline's path and the text; without a row, an unapproved
 # baseline's text is its list's reason, and any other baseline's the
 # subject of the last commit that touched it. ONLY=tier3, or a
-# comma-separated list of tier1, tier2, render, specimens, tier3, screens
-# and snapshots, limits the sheet to those sources, for a sheet too large
+# comma-separated list of tier1, tier2, render, specimens and tier3, limits
+# the sheet to those sources, for a sheet too large
 # to publish at once. The tool, tools/picture-sheet, reads the baselines
 # through git, so the working tree does not matter. It writes
 # OUT/index.html, the pictures under OUT/img/, and OUT/files.json, the list
@@ -1697,7 +1644,7 @@ picture-sheet: export PICTURE_SHEET_OUT = $(or $(value OUT),target/picture-sheet
 picture-sheet: export PICTURE_SHEET_ONLY = $(value ONLY)
 picture-sheet: export PICTURE_SHEET_APPLY = $(value APPLY)
 picture-sheet: export PICTURE_SHEET_CHANGED = $(value CHANGED)
-picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3,screens,snapshots, CHANGED=1 for the moved and added baselines alone); APPLY=FILE takes the page's approved rows off the unapproved lists instead
+picture-sheet: ## Write the V3 picture sheet of every unapproved baseline and every baseline that moved or was added between BASE and HEAD, each at 1:1 with an approval form, to target/picture-sheet/index.html, and the files to publish to files.json beside it (BASE=COMMIT, HEAD=COMMIT, NOTES=TSV, OUT=DIR, ONLY=tier1,tier2,render,specimens,tier3, CHANGED=1 for the moved and added baselines alone); APPLY=FILE takes the page's approved rows off the unapproved lists instead
 	cargo build -q --release -p vtium-picture-sheet
 	@if [ -n "$$PICTURE_SHEET_APPLY" ]; then \
 		$(or $(CARGO_TARGET_DIR),target)/release/picture-sheet --apply "$$PICTURE_SHEET_APPLY"; \
@@ -1776,8 +1723,6 @@ release-notes: ## Write the GitHub release body for VERSION=V from docs/releases
 # vtium's man pages, committed in man/. tools/man generates them in roff:
 # vtium.conf(5)'s settings from the key table, each command's options from
 # that command's own list, and the prose from tools/man/templates.
-# vtium-config's rules add its page, which a program beside its source writes
-# with the same roff writer, and commit it there, in crates/vtium-config/man.
 # make man writes them, and make man-check, a gate of the gate line, fails when a
 # committed page differs from what the generator writes, or when mandoc's
 # lint reports a warning or worse on one; a style note passes. make install
@@ -1792,7 +1737,7 @@ release-notes: ## Write the GitHub release body for VERSION=V from docs/releases
 # mandoc's exit status passes through docker run, so a warning still fails
 # the gate. MANDOC_DOCKER=0 turns the docker fallback off.
 MAN_DIR := man
-MAN_PAGES := $(addprefix $(MAN_DIR)/,vtium.8 vtium.conf.5 vtium-clipboard.1 vtium-gallery.1) $(ADDED_MAN_PAGES)
+MAN_PAGES := $(addprefix $(MAN_DIR)/,vtium.8 vtium.conf.5 vtium-clipboard.1 vtium-gallery.1)
 MAN_FOLDERS := $(sort $(patsubst %/,%,$(dir $(MAN_PAGES))))
 MAN_LINT := mandoc -T lint -W warning $(MAN_PAGES)
 MANDOC_DOCKER ?= 1
@@ -1871,22 +1816,13 @@ tier3-image: ## Fetch, verify and provision tier 3's guest image, unless the cac
 # tier3 and tier3-minimal name the tree's target for t3.py, which builds it
 # under the run lock, so a second run cannot rebuild the tree under a running
 # one. The recipes hold no $(MAKE), so `make -n` runs nothing.
-# CASE selects the existing use-cases variant. Keep its prefix out of the
-# shell and leave other targets that take CASE alone.
-ifneq ($(and $(filter tier3,$(MAKECMDGOALS)),$(filter command line,$(origin CASE))),)
-ifneq ($(filter-out undefined,$(origin VARIANTS) $(origin T3_USE_CASE)),)
-$(error make tier3 takes CASE on its own or VARIANTS with optional T3_USE_CASE)
-endif
-tier3: VARIANTS := use-cases
-tier3: export T3_USE_CASE := $(value CASE)
-endif
 .PHONY: tier3
-tier3: tier3-image ## Run the five default KVM variants. Select other variants with VARIANTS="..." or run vtium-config cases by name or prefix with CASE=looks/. JOBS=N sets concurrency and FEATURES="..." selects build features.
+tier3: tier3-image ## Run the five default KVM variants. Select other variants with VARIANTS="...". JOBS=N sets concurrency and FEATURES="..." selects build features.
 	$(T3_RUN) --tree-target install-tree $(VARIANTS)
 
 .PHONY: tier3-minimal
-tier3-minimal: tier3-image ## Tier 3 on the minspec machine, 1 vCPU and 512 MB: unifont, a PSF font, the 320x240 and 640x480 displays, vtium with nothing installed, the default font sets at 16, 24 and 40 pixels and the fallback from cullet-mono to terminus, and vtium-config apply as root
-	$(T3_RUN) --tree-target install-tree $(or $(VARIANTS),2d-potato-min 2d-potato-min-psf 2d-320x240-psf8 2d-640x480-psf16 2d-640x480-frit 2d-640x480-frit-held default-font-16 default-font-24 default-font-40 cullet-mono-16 cullet-mono-24 cullet-mono-40 cullet-mono-removed-16 builtin-font apply-root)
+tier3-minimal: tier3-image ## Tier 3 on the minspec machine, 1 vCPU and 512 MB: unifont, a PSF font, the 320x240 and 640x480 displays, vtium with nothing installed, and the default font sets at 16, 24 and 40 pixels with the fallback from cullet-mono to terminus
+	$(T3_RUN) --tree-target install-tree $(or $(VARIANTS),2d-potato-min 2d-potato-min-psf 2d-320x240-psf8 2d-640x480-psf16 2d-640x480-frit 2d-640x480-frit-held default-font-16 default-font-24 default-font-40 cullet-mono-16 cullet-mono-24 cullet-mono-40 cullet-mono-removed-16 builtin-font)
 
 # vtium's pictures on tier 3: the tree's console built with images, and with
 # any other features FEATURES names, then the images variants, which draw
@@ -1908,21 +1844,6 @@ tier3-rootchecks: tier3-image ## Measure ADR-1400 D4's checks in the tier 3 gues
 .PHONY: tier3-run
 tier3-run: ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIANTS=, JOBS= as for tier3; FEATURES= the TREE was built with)
 	$(T3_RUN) $(if $(TREE),--tree $(TREE)) $(VARIANTS)
-
-# A demonstration video of one of vtium-config's use cases (tools/tier3/README.md,
-# "Demonstration videos"): the install tree built for the use-cases variant,
-# which boots once and plays the case CASE on a real vtium console, captured
-# by QMP screendump. MODE=steps keeps a settled frame after each step, each
-# shown a second; MODE=live captures RATE frames a second while the case
-# plays. The guest's displays are SIZE, 1280x800 by default, or 1920x1080 as
-# SIZE=1920x1080. ffmpeg writes OUT/NAME.webm, VP9 at the display's size, and
-# the first settled frame as OUT/NAME.png. It takes tier 3's run lock.
-.PHONY: demo-video
-demo-video: tier3-image ## Play one use case on a real vtium console in tier 3's guest and write it as a WebM video with a poster PNG (CASE=looks/NAME, MODE=steps or live, SIZE=WxH, default 1280x800, OUT=DIR, default target/demo-video, NAME=, RATE= for live)
-	@test -n '$(CASE)' || { echo "demo-video: CASE names the use case, such as CASE=looks/make-a-look-and-use-it-on-the-console" >&2; exit 2; }
-	$(T3_PY) $(T3_DIR)/t3_demo.py --case '$(CASE)' --mode '$(or $(MODE),steps)' \
-		--out '$(or $(OUT),target/demo-video)' $(if $(NAME),--name '$(NAME)') \
-		$(if $(RATE),--rate '$(RATE)') $(if $(SIZE),--size '$(SIZE)') --tree-target install-tree
 
 # Tier 3 on the guest without systemd (tools/tier3/README.md, docs/systemd.md):
 # Debian 13's generic cloud image, pinned by its build and SHA-256, with its

@@ -145,8 +145,7 @@ src=/home/runner/work/vtium/vtium
 # rules refuse every open of them, so no test can reach this machine's VTs.
 # Rootless podman cannot make device nodes, and those tests then fail. The
 # runner's user also has a runtime directory, /run/user/UID, which
-# XDG_RUNTIME_DIR names and where vtium-config keeps its private folders, so
-# the container makes one too. The
+# XDG_RUNTIME_DIR names, so the container makes one too. The
 # step then drops to the runner user, copies the files into the container's
 # own layer, keeping their times so that cargo reuses what it built before,
 # and runs the tests there as CI's steps do, with bash -e.
