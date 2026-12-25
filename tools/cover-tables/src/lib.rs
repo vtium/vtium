@@ -1,9 +1,9 @@
 //! The named `cover=` sets of ADR-1200 D1, generated from Unicode's
 //! mapping files: each set is the codepoints its standard's file maps to,
-//! as sorted ranges, written into vtium-config's `src/cover.rs`, with
-//! that file's SHA-256 beside it in `src/cover.rs.sha256` and each mapping
-//! file's URL, version line and SHA-256 in `provenance.tsv` beside this
-//! crate. The files are fetched once, by `cover-tables generate`, into a
+//! as sorted ranges, written into vtium-font-helper's `src/cover.rs`,
+//! with that file's SHA-256 beside it in `src/cover.rs.sha256` and each
+//! mapping file's URL, version line and SHA-256 in `provenance.tsv` beside
+//! this crate. The files are fetched once, by `cover-tables generate`, into a
 //! cache outside the tree; nothing fetches them at build or run time.
 
 use std::fmt::Write as _;

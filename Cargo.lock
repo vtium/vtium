@@ -1814,6 +1814,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-config-man"
+version = "0.1.0-alpha.18"
+dependencies = [
+ "vtium-config-core",
+ "vtium-man",
+]
+
+[[package]]
 name = "vtium-config-tab-effects"
 version = "0.1.0-alpha.18"
 dependencies = [
@@ -1930,11 +1938,8 @@ name = "vtium-config-widgets"
 version = "0.1.0-alpha.18"
 dependencies = [
  "ratatui-core",
- "vtium-config-terminal",
- "vtium-font",
- "vtium-settings",
- "vtium-term",
  "vtium-unapproved",
+ "vtium-widgets",
 ]
 
 [[package]]
@@ -2043,7 +2048,6 @@ version = "0.1.0-alpha.18"
 dependencies = [
  "vtium",
  "vtium-clipboard",
- "vtium-config-core",
  "vtium-settings",
  "vtium-site",
  "vtium-term",
@@ -2286,6 +2290,15 @@ dependencies = [
  "vtium-font-helper",
  "vtium-settings",
  "vtium-unapproved",
+]
+
+[[package]]
+name = "vtium-widgets"
+version = "0.1.0-alpha.18"
+dependencies = [
+ "ratatui-core",
+ "vtium-config-terminal",
+ "vtium-term",
 ]
 
 [[package]]

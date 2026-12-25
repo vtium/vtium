@@ -16,7 +16,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use vtium_config_widgets::keys::{Decoder, Event};
+use vtium_widgets::keys::{Decoder, Event};
 
 /// Every event in `bytes`, read in the reads `cut` picks.
 fn read(bytes: &[u8], cut: u8) -> Vec<Event> {

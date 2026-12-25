@@ -15,16 +15,21 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use vtium_picture_sheet::stores::{STORES, Store};
 use vtium_picture_sheet::{
-    Baseline, CHANGED, Card, Change, Diff, Git, Options, Picture, Pixels, Source, Today, View,
-    card_id, card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page,
+    Baseline, CHANGED, Card, Change, Diff, Git, Kind, Options, Picture, Pixels, Source, Today,
+    View, card_id, card_name, decode_ppm, decode_rgb, encode_png, gather, group, json_string, page,
     write,
 };
 
-/// Every store, as the sheet reads them without `--only`.
-fn all() -> Vec<&'static Store> {
-    STORES.iter().collect()
+mod declared;
+
+/// Every baseline that moved or was added between two commits of the
+/// repository, from every store that the later one declares.
+fn changed(f: &Fixture, base: &str, head: &str) -> Vec<Baseline> {
+    let git = Git::new(&f.repo.root);
+    let stores = git.checked_stores(head).unwrap();
+    let all: Vec<_> = stores.stores.iter().collect();
+    git.changed(base, head, &all).unwrap()
 }
 
 /// A card's picture at the head commit, in its first panel.
@@ -137,6 +142,7 @@ struct Fixture {
 
 fn fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
+    repo.put(declared::TOOLS, &declared::tools(&["tier2", "specimens"]));
     repo.put("tools/tier2/baselines/moved.ppm", &ppm(3, 2, 1));
     repo.put("tools/tier2/baselines/deleted.ppm", &ppm(2, 2, 2));
     repo.put("tools/tier2/baselines/same.png", &png(2, 2, 3));
@@ -190,9 +196,7 @@ fn options(f: &Fixture) -> Options {
 #[test]
 fn the_sheet_lists_moved_and_added_baselines_and_leaves_out_the_rest() {
     let f = fixture("list");
-    let baselines = Git::new(&f.repo.root)
-        .changed(&f.base, &f.head, &all())
-        .unwrap();
+    let baselines = changed(&f, &f.base, &f.head);
     let baseline = |change, path: &str| Baseline {
         change,
         path: path.to_string(),
@@ -222,9 +226,7 @@ fn a_renamed_baseline_is_a_new_baseline() {
         "tools/tier2/baselines/renamed.png",
     ]);
     let head = f.repo.commit("rename a baseline");
-    let baselines = Git::new(&f.repo.root)
-        .changed(&f.head, &head, &all())
-        .unwrap();
+    let baselines = changed(&f, &f.head, &head);
     assert_eq!(
         baselines,
         vec![Baseline {
@@ -236,6 +238,10 @@ fn a_renamed_baseline_is_a_new_baseline() {
 
 #[test]
 fn names_and_groups_follow_the_paths() {
+    let stores = declared::of_the_checkout();
+    let card_id = |path| card_id(&stores, path);
+    let card_name = |path| card_name(&stores, path);
+    let group = |path| group(&stores, path);
     assert_eq!(card_id("tools/tier2/baselines/ascii.ppm"), "tier2-ascii");
     assert_eq!(
         card_id("docs/specimens/640x480/screen-1.png"),
@@ -502,6 +508,9 @@ fn an_unknown_commit_is_an_error() {
 #[test]
 fn a_moved_baseline_shows_its_changed_pixels_and_their_count() {
     let repo = Repo::new("diff");
+    repo.put(declared::TOOLS, &declared::tools(&["tier2", "specimens"]));
+    repo.put("tools/tier2/unapproved.tsv", b"# NAME\twhy\n");
+    repo.put("docs/specimens/unapproved.tsv", b"# PROFILE\twhy\n");
     // Black 4x3 pictures. At the head, (1, 0) differs in all three channels
     // and (3, 2) in its blue alone; the PNG pair differs at (0, 1).
     let black = |w: u32, h: u32| {
@@ -611,6 +620,8 @@ fn a_png_with_alpha_compares_by_its_colour_alone() {
 /// did not move, and a screen that does not exist.
 fn tier3_fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
+    repo.put(declared::TOOLS, &declared::tools(&["tier2", "tier3"]));
+    repo.put("tools/tier2/unapproved.tsv", b"# NAME\twhy\n");
     repo.put("tools/tier3/baselines/2d-1280x800/sgr.png", &png(3, 2, 1));
     repo.put("tools/tier3/baselines/2d-1280x800/cjk.png", &png(2, 2, 2));
     repo.put(
@@ -644,9 +655,7 @@ usb-keyboards/identify\tnew with vtium identify\n\
 #[test]
 fn tier3_baselines_that_moved_or_were_added_are_listed() {
     let f = tier3_fixture("tier3-list");
-    let baselines = Git::new(&f.repo.root)
-        .changed(&f.base, &f.head, &all())
-        .unwrap();
+    let baselines = changed(&f, &f.base, &f.head);
     let paths: Vec<_> = baselines
         .iter()
         .map(|g| (g.change, g.path.as_str()))
@@ -666,10 +675,11 @@ fn tier3_baselines_that_moved_or_were_added_are_listed() {
 
 #[test]
 fn tier3_names_and_groups_follow_the_variant_and_the_screen() {
+    let stores = declared::of_the_checkout();
     let path = "tools/tier3/baselines/gl-1280x800-ghostty/sgr.png";
-    assert_eq!(card_id(path), "tier3-gl-1280x800-ghostty-sgr");
-    assert_eq!(card_name(path), "gl-1280x800-ghostty/sgr");
-    assert_eq!(group(path), "Tier 3: gl-1280x800-ghostty");
+    assert_eq!(card_id(&stores, path), "tier3-gl-1280x800-ghostty-sgr");
+    assert_eq!(card_name(&stores, path), "gl-1280x800-ghostty/sgr");
+    assert_eq!(group(&stores, path), "Tier 3: gl-1280x800-ghostty");
 }
 
 #[test]
@@ -810,14 +820,19 @@ fn only_tier3_leaves_the_other_sources_out() {
 /// them listed. At the head the unlisted snapshot's second screen moved.
 fn text_fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
-    let screens = "crates/vtium-config/tests/screens";
+    repo.put(
+        declared::TOOLS,
+        &declared::tools(&["conformance", "render", "tier2"]),
+    );
+    repo.put(declared::APP, declared::APP_STORES.as_bytes());
+    let screens = "crates/app/tests/screens";
     repo.put(&format!("{screens}/help-6x2.txt"), b"ab\n\n");
     repo.put(&format!("{screens}/approved-6x2.txt"), b"cd\n\n");
     repo.put(
         &format!("{screens}/unapproved.tsv"),
         b"# NAME\twhy\nhelp-6x2\tthe Help tab, not yet approved\n",
     );
-    let tab = "crates/vtium-config-tab-x/tests/snapshots";
+    let tab = "crates/app-tab-x/tests/snapshots";
     repo.put(
         &format!("{tab}/two.txt"),
         "== map 4x2 ==\nab  \n─┐  \n-- attributes without color --\nrr..\nb...\n== large 3x1 ==\nxyz\n-- attributes without color --\n...\n".as_bytes(),
@@ -830,7 +845,7 @@ fn text_fixture(name: &str) -> Fixture {
         &format!("{tab}/unapproved.tsv"),
         b"# NAME\twhy\ntwo\tnot yet approved\n",
     );
-    let walk = "crates/vtium-config/tests/scenarios/snapshots";
+    let walk = "crates/app/tests/scenarios/snapshots";
     repo.put(
         &format!("{walk}/any.about.txt"),
         b"== map machine, 3\xc3\x971: any.about (keys: F1)\nabc\n",
@@ -921,37 +936,31 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
                 row("crates/vtium-render/tests/pictures/unapproved.tsv", "p")
             ),
             (
-                "vtium-config's screens",
+                "app's screens",
                 "help-6x2",
                 Change::Listed,
-                row(
-                    "crates/vtium-config/tests/screens/unapproved.tsv",
-                    "help-6x2"
-                )
+                row("crates/app/tests/screens/unapproved.tsv", "help-6x2")
             ),
             (
-                "vtium-config's walk",
-                "vtium-config/walk/any.about",
+                "app's walk",
+                "app/walk/any.about",
                 Change::Listed,
                 row(
-                    "crates/vtium-config/tests/scenarios/snapshots/unapproved.tsv",
+                    "crates/app/tests/scenarios/snapshots/unapproved.tsv",
                     "any.about"
                 )
             ),
             (
-                "vtium-config-tab-x's snapshots",
-                "vtium-config-tab-x/settled",
+                "app-tab-x's snapshots",
+                "app-tab-x/settled",
                 Change::Moved,
                 None
             ),
             (
-                "vtium-config-tab-x's snapshots",
-                "vtium-config-tab-x/two",
+                "app-tab-x's snapshots",
+                "app-tab-x/two",
                 Change::Listed,
-                row(
-                    "crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv",
-                    "two"
-                )
+                row("crates/app-tab-x/tests/snapshots/unapproved.tsv", "two")
             ),
         ]
     );
@@ -963,7 +972,7 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     );
     // Each screen of a snapshot is drawn by vtium in unifont, 8x16 pixels
     // a cell, under its caption, at its grid's size.
-    let two = card("vtium-config-tab-x/two");
+    let two = card("app-tab-x/two");
     let sizes: Vec<_> = two
         .panels
         .iter()
@@ -982,7 +991,7 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     assert_eq!(screen.panels.len(), 1);
     assert_eq!((after(screen).width, after(screen).height), (48, 32));
     // Only the screen that moved shows a before and its changed pixels.
-    let settled = card("vtium-config-tab-x/settled");
+    let settled = card("app-tab-x/settled");
     assert!(settled.panels[0].before.is_none() && settled.panels[0].diff.is_none());
     assert!(settled.panels[1].before.is_some());
     assert!(matches!(settled.panels[1].diff, Some(Diff::Pixels { count, .. }) if count > 0));
@@ -991,33 +1000,32 @@ fn every_store_under_its_new_name_shows_its_unapproved_and_moved_baselines() {
     let html = page(&sheet);
     assert!(html.contains(&format!(
         "\"list\":{},\"row\":{}",
-        json_string("crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv"),
+        json_string("crates/app-tab-x/tests/snapshots/unapproved.tsv"),
         json_string("two")
     )));
     assert!(html.contains("<p class=\"cap\">large 3x1</p>"));
-    assert!(html.contains(
-        "<img src=\"img/1/after-vtium-config-tab-x-two.png\" width=\"24\" height=\"16\""
-    ));
+    assert!(html.contains("<img src=\"img/1/after-app-tab-x-two.png\" width=\"24\" height=\"16\""));
     assert!(html.contains("<pre>size 4x3\nrow 0 |ab|\n</pre>"));
-    assert!(html.contains("data-g=\"g-vtium-config-s-screens\">Approve the group"));
+    assert!(html.contains("data-g=\"g-app-s-screens\">Approve the group"));
     let out = f.repo.root.join("out");
     let written = write(&sheet, &out).unwrap();
     let served: Vec<_> = written.files.iter().map(|(s, _)| s.as_str()).collect();
-    assert!(served.contains(&"img/1/diff-vtium-config-tab-x-settled.png"));
-    assert!(served.contains(&"img/1/before-vtium-config-tab-x-settled.png"));
-    assert!(!served.contains(&"img/before-vtium-config-tab-x-settled.png"));
-    let drawn = fs::read(out.join("img/after-vtium-config-tab-x-two.png")).unwrap();
+    assert!(served.contains(&"img/1/diff-app-tab-x-settled.png"));
+    assert!(served.contains(&"img/1/before-app-tab-x-settled.png"));
+    assert!(!served.contains(&"img/before-app-tab-x-settled.png"));
+    let drawn = fs::read(out.join("img/after-app-tab-x-two.png")).unwrap();
     assert_eq!(decode_png(&drawn).0, 32);
 }
 
 /// The acceptance test cases' screen baselines, each a case's screen after
-/// a step, are a store of their own beside vtium-config's screens: a
+/// a step, are a store of their own beside app's screens: a
 /// baseline its list names shows by its case and step, drawn from its
 /// text, and an approved one that did not move does not show.
 #[test]
 fn an_acceptance_test_case_s_unapproved_screen_baseline_shows() {
     let repo = Repo::new("acceptance");
-    let store = "crates/vtium-config/tests/acceptance/baselines";
+    repo.put(declared::APP, declared::APP_CASES.as_bytes());
+    let store = "crates/app/tests/acceptance/baselines";
     repo.put(
         &format!("{store}/looks/a-look/step-2.txt"),
         b"ab 
@@ -1056,10 +1064,10 @@ cd
     assert_eq!(
         seen,
         vec![(
-            "vtium-config's screens",
+            "app's screens",
             "looks/a-look/step-2",
             Some((
-                "crates/vtium-config/tests/acceptance/baselines/unapproved.tsv",
+                "crates/app/tests/acceptance/baselines/unapproved.tsv",
                 "looks/a-look/step-2"
             ))
         )]
@@ -1082,11 +1090,7 @@ fn only_the_text_sources_leave_the_pictures_out() {
         sheet.cards.iter().map(|c| c.group.as_str()).collect();
     assert_eq!(
         groups.into_iter().collect::<Vec<_>>(),
-        vec![
-            "vtium-config's screens",
-            "vtium-config's walk",
-            "vtium-config-tab-x's snapshots"
-        ]
+        vec!["app's screens", "app's walk", "app-tab-x's snapshots"]
     );
     assert!(Source::parse("snapshots").is_ok() && Source::parse("render").is_ok());
 }
@@ -1096,7 +1100,7 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
     use vtium_picture_sheet::apply::apply;
     let f = text_fixture("apply");
     let root = &f.repo.root;
-    let tab = "crates/vtium-config-tab-x/tests/snapshots/unapproved.tsv";
+    let tab = "crates/app-tab-x/tests/snapshots/unapproved.tsv";
     fs::write(
         root.join(tab),
         "# NAME\twhy\ntwo\tnot yet approved\nthree\tnor this\n",
@@ -1104,7 +1108,7 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
     .unwrap();
     // the page's whole verdict text, pasted, with its rows at the end
     let text = format!(
-        "approved: vtium-config-tab-x/two, help-6x2\nnot approved: none\n\n# picture-sheet approvals: each row LIST<TAB>NAME\n{tab}\ttwo\ncrates/vtium-config/tests/screens/unapproved.tsv\thelp-6x2\ntools/tier2/unapproved.tsv\tnever-listed\n"
+        "approved: app-tab-x/two, help-6x2\nnot approved: none\n\n# picture-sheet approvals: each row LIST<TAB>NAME\n{tab}\ttwo\ncrates/app/tests/screens/unapproved.tsv\thelp-6x2\ntools/tier2/unapproved.tsv\tnever-listed\n"
     );
     let applied = apply(root, &text).unwrap();
     assert_eq!(
@@ -1112,7 +1116,7 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
         "# NAME\twhy\nthree\tnor this\n"
     );
     assert_eq!(
-        fs::read_to_string(root.join("crates/vtium-config/tests/screens/unapproved.tsv")).unwrap(),
+        fs::read_to_string(root.join("crates/app/tests/screens/unapproved.tsv")).unwrap(),
         "# NAME\twhy\n"
     );
     assert_eq!(applied.removed.len(), 2);
@@ -1132,7 +1136,7 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
         sheet
             .cards
             .iter()
-            .all(|c| c.name != "help-6x2" && c.name != "vtium-config-tab-x/two")
+            .all(|c| c.name != "help-6x2" && c.name != "app-tab-x/two")
     );
     // A list outside the checkout is refused.
     let err = apply(root, "../elsewhere/unapproved.tsv\ttwo\n").unwrap_err();
@@ -1148,53 +1152,92 @@ fn approvals_take_their_rows_off_the_lists_and_leave_the_rest() {
 #[test]
 fn the_checkouts_text_lists_name_only_baselines_on_disk() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let stores = declared::of_the_checkout();
     let mut lists = 0;
-    for store in STORES
-        .iter()
-        .filter(|s| s.kind == vtium_picture_sheet::Kind::Screen)
-    {
-        let mut files = Vec::new();
-        let mut walk = vec![root.join(store.root)];
-        while let Some(dir) = walk.pop() {
-            for entry in fs::read_dir(&dir).unwrap().flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk.push(path);
-                } else if let Ok(rel) = path.strip_prefix(&root) {
-                    let rel = rel.to_string_lossy().into_owned();
-                    if store.holds(&rel) {
-                        files.push(rel);
-                    }
-                }
-            }
-        }
-        let by_list: std::collections::BTreeSet<_> = files
+    for store in stores.stores.iter().filter(|s| s.kind == Kind::Screen) {
+        let there: std::collections::BTreeSet<_> = stores
+            .files()
             .iter()
-            .map(|f| (store.list_of(f), store.key_of(f)))
+            .filter(|f| store.holds(f))
+            .map(|f| store.key_of(f))
             .collect();
-        let list_paths: std::collections::BTreeSet<_> =
-            files.iter().map(|f| store.list_of(f)).collect();
-        for list in list_paths {
-            let Ok(text) = fs::read_to_string(root.join(&list)) else {
-                continue;
-            };
-            lists += 1;
-            let rows = vtium_picture_sheet::list_rows(&list, &text).unwrap();
-            for name in rows.keys() {
-                assert!(
-                    by_list.contains(&(list.clone(), name.clone())),
-                    "{list} names {name}, which is no baseline there"
-                );
-            }
+        lists += 1;
+        let text = fs::read_to_string(root.join(&store.list)).unwrap();
+        for name in vtium_picture_sheet::list_rows(&store.list, &text)
+            .unwrap()
+            .keys()
+        {
+            assert!(
+                there.contains(name),
+                "{} names {name}, which is no baseline there",
+                store.list
+            );
         }
     }
     assert!(lists > 0, "no list of a text store was read");
+}
+
+/// A store that goes with its owner's folder is named on the page, and a
+/// store that vanishes alone stops the sheet.
+#[test]
+fn a_store_that_left_is_named_and_one_that_vanished_stops_the_sheet() {
+    let f = text_fixture("left");
+    let screens = "crates/app/tests/screens";
+    f.repo.git(&["rm", "-q", "-r", screens]);
+    let vanished = Options {
+        head: f.repo.commit("the screens vanish"),
+        ..options(&f)
+    };
+    let error = gather(&vanished).expect_err("a vanished store").0;
+    assert!(
+        error.contains(&format!(
+            "crates/app/baseline-stores.conf: the store screens is declared, and its list {screens}/unapproved.tsv is gone."
+        )),
+        "{error}"
+    );
+    // the sheet's own check of one source stops too
+    let only = Options {
+        only: vec![Source::Tier2],
+        ..vanished
+    };
+    assert!(gather(&only).is_err());
+
+    // the whole of app leaves, its declaration included
+    f.repo
+        .git(&["rm", "-q", "-r", "crates/app", "crates/app-tab-x"]);
+    let gone = Options {
+        head: f.repo.commit("app moves to a repository of its own"),
+        ..options(&f)
+    };
+    let sheet = gather(&gone).unwrap();
+    assert_eq!(
+        sheet.left,
+        [
+            "crates/app/tests/screens/unapproved.tsv: 2 baselines",
+            "crates/app/tests/scenarios/snapshots/unapproved.tsv: 1 baselines",
+            "crates/app-tab-x/tests/snapshots/unapproved.tsv: 2 baselines",
+        ]
+    );
+    assert!(
+        page(&sheet)
+            .contains("<li><code>crates/app/tests/screens/unapproved.tsv: 2 baselines</code></li>")
+    );
+    assert!(
+        sheet
+            .cards
+            .iter()
+            .all(|c| !c.path.starts_with("crates/app"))
+    );
+    // a sheet between two commits that hold the same stores says nothing
+    let still = gather(&options(&f)).unwrap();
+    assert!(still.left.is_empty() && !page(&still).contains("gone at the second"));
 }
 
 /// A repository whose tier 2 holds `stale`, listed as unapproved, `fresh`,
 /// listed too, and `plain`, which no list names.
 fn today_fixture(name: &str) -> Fixture {
     let repo = Repo::new(name);
+    repo.put(declared::TOOLS, &declared::tools(&["tier2"]));
     repo.put("tools/tier2/baselines/stale.ppm", &ppm(3, 2, 1));
     repo.put("tools/tier2/baselines/fresh.ppm", &ppm(3, 2, 2));
     repo.put("tools/tier2/baselines/plain.ppm", &ppm(3, 2, 3));

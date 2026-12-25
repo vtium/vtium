@@ -8,7 +8,10 @@
 //! comma-separated list of `tier1`, `tier2`, `render`, `specimens`,
 //! `tier3`, `screens` and `snapshots`, and the sheet holds every source
 //! without it. `--changed` leaves out the baselines that only an unapproved
-//! list names, so the sheet holds the moved and added ones. The tool warns of each list row that names no baseline.
+//! list names, so the sheet holds the moved and added ones. The tool warns of
+//! each list row that names no baseline, and of each store that BASE
+//! declares and HEAD does not. It refuses a HEAD whose stores and
+//! unapproved lists do not match ([`vtium_unapproved::stores`]).
 //!
 //! `picture-sheet --apply FILE [--root DIR]` takes the rows the sheet's
 //! page wrote into FILE, `LIST<TAB>NAME` each, off their unapproved lists
@@ -23,7 +26,7 @@
 //! nothing. `make words-review` runs it.
 //!
 //! `picture-sheet --layout-rules [--root DIR]`: checks every text
-//! baseline of vtium-config's screens in ROOT's working tree against the
+//! baseline of a TUI's screens in ROOT's working tree against the
 //! layout rules of every screen, and the list of the breaks that wait,
 //! `tools/picture-sheet/layout-exempt.tsv` ([`vtium_picture_sheet::rules`]).
 //! It prints each failure and exits 1 when it finds one. The crate's test
@@ -144,6 +147,9 @@ fn main() -> ExitCode {
     };
     for row in &sheet.missing {
         eprintln!("picture-sheet: warning: {row} names no baseline at the head commit");
+    }
+    for store in &sheet.left {
+        eprintln!("picture-sheet: warning: this store is gone at the head commit: {store}");
     }
     for card in &sheet.cards {
         if let Today::Missing(file) = &card.today {

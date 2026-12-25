@@ -3,12 +3,6 @@
 version = 4
 
 [[package]]
-name = "adler2"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -227,15 +221,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef9ac18847474e638e3702b76c65d4eb93428471a74778ef0f1be711717f89b5"
 dependencies = [
  "hashbrown",
-]
-
-[[package]]
-name = "miniz_oxide"
-version = "0.8.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1fa76a2c86f704bdb222d66965fb3d63269ce38518b83cb0575fca855ebb6316"
-dependencies = [
- "adler2",
 ]
 
 [[package]]
@@ -511,49 +496,31 @@ dependencies = [
 ]
 
 [[package]]
-name = "vtium-config-widgets"
-version = "0.1.0-alpha.18"
-dependencies = [
- "ratatui-core",
- "vtium-config-terminal",
- "vtium-font",
- "vtium-settings",
- "vtium-term",
-]
-
-[[package]]
-name = "vtium-config-widgets-fuzz"
-version = "0.0.0"
-dependencies = [
- "libfuzzer-sys",
- "vtium-config-widgets",
-]
-
-[[package]]
-name = "vtium-font"
-version = "0.1.0-alpha.18"
-dependencies = [
- "miniz_oxide",
-]
-
-[[package]]
 name = "vtium-parse"
 version = "0.1.0-alpha.18"
-
-[[package]]
-name = "vtium-settings"
-version = "0.1.0-alpha.18"
-dependencies = [
- "rustix",
- "vtium-font",
- "vtium-term",
-]
 
 [[package]]
 name = "vtium-term"
 version = "0.1.0-alpha.18"
 dependencies = [
  "vtium-parse",
+]
+
+[[package]]
+name = "vtium-widgets"
+version = "0.1.0-alpha.18"
+dependencies = [
+ "ratatui-core",
+ "vtium-config-terminal",
+ "vtium-term",
+]
+
+[[package]]
+name = "vtium-widgets-fuzz"
+version = "0.0.0"
+dependencies = [
+ "libfuzzer-sys",
+ "vtium-widgets",
 ]
 
 [[package]]

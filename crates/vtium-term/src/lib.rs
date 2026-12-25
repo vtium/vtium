@@ -69,6 +69,7 @@
 mod bounds;
 mod cell;
 mod damage;
+mod display_text;
 mod frame;
 mod line;
 mod links;
@@ -94,6 +95,7 @@ pub use bounds::{
 };
 pub use cell::{Cell, ClusterOffset, Content, LinkIndex, StyleIndex, Width};
 pub use damage::{Age, Damage, Move, Moves};
+pub use display_text::{is_printable, printable};
 pub use frame::{
     Cursor, CursorExtent, CursorShape, Frame, FrameCell, LinkHint, Overlay, blank_background, dim,
 };

@@ -10,6 +10,8 @@ does not keep the look.
 
 The tests need a vtium-config build that reads VTIUM_CONFIG_SYSTEM_ROOT.
 VTIUM_CONFIG_BIN names it. Otherwise the tests take target/debug/vtium-config.
+In a checkout without vtium-config's source, the tests skip unless
+VTIUM_CONFIG_BIN names one.
 
     cargo build -p vtium-config --bin vtium-config --features vtium-config-core/test-hooks
 
@@ -223,6 +225,8 @@ class Terminal:
 
 class Case(unittest.TestCase):
     def setUp(self):
+        if not os.environ.get("VTIUM_CONFIG_BIN") and not os.path.isdir(os.path.join(ROOT, "crates", "vtium-config")):
+            self.skipTest("this checkout does not hold vtium-config; name a built one with VTIUM_CONFIG_BIN")
         if not os.access(VTIUM_CONFIG, os.X_OK):
             self.fail(f"no vtium-config at {VTIUM_CONFIG}: build it with cargo build -p vtium-config --bin vtium-config, or name it with VTIUM_CONFIG_BIN")
         os.makedirs(SCRATCH, exist_ok=True)

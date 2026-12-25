@@ -93,8 +93,8 @@ jobs:
 
   # The tests that read the pages a change touches, when the change touches
   # pages alone: such a change merges on this workflow's checks without the
-  # gates, and tools/ci/pages runs the rows of tools/ci/pages.tsv that match
-  # its files. It fails a change to pages alone that edits a page generated
+  # gates, and tools/ci/pages runs the rows of tools/ci/pages.tsv and of
+  # each crate's own pages.tsv that match its files. It fails a change to pages alone that edits a page generated
   # from the code. On a change that reaches the code it says that the gates
   # judge the change in full, and passes; that change merges on the commit
   # status `gates (local)` (AGENTS.md, "The gates").

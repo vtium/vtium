@@ -32,9 +32,9 @@ the pixels instead.
   exactly and matches no other source's glyph. The candidates are each
   Terminus strike and Unifont, at each whole factor that fits the cell.
 - An outline glyph cannot be drawn on the host as the font helper draws it.
-  So where Cullet Mono draws the text, the variant uses the look `alone`
-  of its vtium.conf on the console, with `vtium-config look use`, and keeps
-  it with k in vtium's banner. The look names the reference set
+  So where Cullet Mono draws the text, the variant tries the look `alone`
+  of its vtium.conf on the console, with OSC 50's live trial, and keeps it
+  with k in vtium's banner. The look names the reference set
   `cullet-alone`, which holds Cullet Mono Regular alone, and the variant
   draws the same row again. The helper
   then draws Cullet Mono's own glyphs, and a probe that Cullet Mono draws in
@@ -103,8 +103,7 @@ TERMINUS = "default.terminus"
 CULLET_MONO = "default.cullet-mono"
 # The reference set the variants switch to where Cullet Mono draws the text
 # (guest/frits), and the look of their vtium.conf that names it, which the
-# variants use on the console with vtium-config look use
-# (guest/vtium-cullet-mono-N.conf).
+# variants try on the console and keep (guest/vtium-cullet-mono-N.conf).
 REFERENCE = "cullet-alone"
 REFERENCE_LOOK = "alone"
 # The line vtium logs once the countdown of a live trial is on screen, from
@@ -112,9 +111,11 @@ REFERENCE_LOOK = "alone"
 TRIAL_SHOWN = "The countdown of the live trial is on screen."
 # How long the case waits for the countdown once it has typed the screen's
 # command, and the event in which guest/screens/font-probe-alone.sh reports
-# look use's exit status and what look use printed.
+# vtium's answer about the trial: OUTCOME:LOOK, where kept is the outcome of
+# a trial that a person kept (crates/vtium-term/src/terminal/font.rs,
+# TrialOutcome).
 TRIAL_TIMEOUT = 60
-LOOK_USED = "T3-LOOK-USE "
+LOOK_TRIED = "T3-LOOK-TRIAL "
 # The full package's features, which the cullet-mono variants' vtium is
 # built with, so its look default tries Cullet Mono first.
 FEATURES = "bidi,gpu,images"
@@ -728,11 +729,10 @@ def run(v, vm, work, caps, errors, log):
         else:
             _, reference, serial = draw(vm, work, "font-probe-alone", img, log, keep=True)
             with open(vm.events, errors="replace") as f:
-                events = [e for e in f.read().splitlines() if e.startswith(LOOK_USED)]
-            if not events or events[-1].split()[1:2] != ["0"]:
-                raise RuntimeError("vtium-config look use %s did not keep the look on the "
-                                   "console: %s" % (REFERENCE_LOOK,
-                                                    events[-1] if events else "no answer"))
+                events = [e for e in f.read().splitlines() if e.startswith(LOOK_TRIED)]
+            if not events or events[-1] != "%skept:%s" % (LOOK_TRIED, REFERENCE_LOOK):
+                raise RuntimeError("the console did not keep the look %s after its trial: %s"
+                                   % (REFERENCE_LOOK, events[-1] if events else "no report"))
             # Both captures are compared cell by cell, so they must be
             # drawn in one cell.
             alone = console_cell(serial, REFERENCE, "font-probe-alone")

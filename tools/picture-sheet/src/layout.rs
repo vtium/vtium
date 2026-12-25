@@ -231,7 +231,7 @@ const CONTEXT: usize = 2;
 /// The most lines one change shows in the excerpt.
 const EXCERPT_MAX: usize = 40;
 
-/// Checks a text baseline of vtium-config's TUI, whose path is `path`,
+/// Checks a text baseline of a TUI, whose path is `path`,
 /// from its text at the two commits: each screen of the file against the
 /// screen in the same place.
 pub fn check_screens(path: &str, old: &str, new: &str, texts: &Texts) -> Check {

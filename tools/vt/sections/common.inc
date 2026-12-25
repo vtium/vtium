@@ -232,6 +232,8 @@ looks_screen=
 looks_tui() {
 	local stage=${ACCEPT_VTIUM_CONF:-} dir status modes=() name play=() key
 	[ -n "$stage" ] || cannot_show "The pass runs away from a review run, which stages vtium-config."
+	# run-vt.sh sets this when make found no vtium-config to build.
+	[ -z "${ACCEPT_NO_CONFIG_TOOL:-}" ] || cannot_show "This page needs vtium-config, and this checkout does not hold it. To see the page, name a built one: make vt-accept VTIUM_CONFIG_BIN=PATH."
 	stage=${stage%/config/vtium.conf}
 	for name in vtium-config vtium; do
 		[ -x "$stage/$name" ] || regression "The review run did not stage $name in $stage."

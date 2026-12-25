@@ -1757,7 +1757,7 @@ class UnapprovedListTest(unittest.TestCase):
         root = os.path.join(t3_common.HERE, "..", "..")
         found = subprocess.run(["git", "-C", root, "ls-files", "*" + t3_unapproved.FILE],
                                capture_output=True, text=True, check=True).stdout.split()
-        self.assertGreater(len(found), 10)
+        self.assertIn("tools/tier3/unapproved.tsv", found)
         for rel in found:
             with self.subTest(rel):
                 t3_unapproved.read(os.path.join(root, rel), rel)
@@ -4486,7 +4486,7 @@ class DevicesTest(unittest.TestCase):
                                  "install -Dm644 -t /D/usr/share/licenses/vtium LICENSE COPYING "
                                  "crates/vtium-font/data/OFL-1.1.txt "
                                  "crates/vtium-term/gen-color-names/src/rgb-license.txt "
-                                 "crates/vtium-config/licenses/tiny-skia-LICENSE"])
+                                 "crates/vtium-font-helper/licenses/tiny-skia-LICENSE"])
 
     def test_the_tree_installs_vtiums_own_units(self):
         # make install-tree generates vtium@.service and vtium-getty@.service
@@ -11595,10 +11595,8 @@ class FontSourcesTest(unittest.TestCase):
         and of a vtium that chose `font`."""
         return self.REPORT % t3_fonts.VCONSOLE_FONT + self.CHOSE % font
 
-    # font-probe-alone.sh's report once look use kept the look alone, with
-    # what look use printed (crates/vtium-config-core/src/using/words.rs).
-    KEPT = ("T3-LOOK-USE 0 The look of display group console changed to alone. The change "
-            "is not saved yet. vtium-config install saves it. ")
+    # font-probe-alone.sh's report once the console kept the look alone.
+    KEPT = "T3-LOOK-TRIAL kept:alone"
 
     # vtium's line when the look default's Cullet Mono misses its min-cell
     # at 16 pixels, as the serial log holds it.
@@ -11671,24 +11669,26 @@ class FontSourcesTest(unittest.TestCase):
                                          logged=self.CHOSE % cullet)
         self.assertEqual((list(caps), errors), ([t3_fonts.CASE], {}))
         self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n", "k"])
-        # the console went back: look use exits 1
-        went_back = "T3-LOOK-USE 1 The console went back: no key answered vtium's banner. "
-        caps, errors, _ = self.check("cullet-mono-24", shots, cell, [went_back],
-                                     logged=self.CHOSE % cullet)
-        self.assertEqual(caps, {})
-        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config look use alone "
-                                                 "did not keep the look on the console: "
-                                                 + went_back})
-        # look use refused the look, so no countdown came and no k went
-        refused = ("T3-LOOK-USE 1 The console did not try alone: it needs a resource that is "
-                   "not active. ")
+        # the console went back, kept another look, or never said
+        for events, said in ((["T3-LOOK-TRIAL timed-out:alone"], "T3-LOOK-TRIAL timed-out:alone"),
+                             (["T3-LOOK-TRIAL kept:other"], "T3-LOOK-TRIAL kept:other"),
+                             (["T3-LOOK-TRIAL no answer"], "T3-LOOK-TRIAL no answer"),
+                             ([], "no report")):
+            with self.subTest(said):
+                caps, errors, _ = self.check("cullet-mono-24", shots, cell, events,
+                                             logged=self.CHOSE % cullet)
+                self.assertEqual(caps, {})
+                self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: the console did not keep "
+                                                         "the look alone after its trial: "
+                                                         + said})
+        # vtium refused the look, so no countdown came and no k went
+        refused = "T3-LOOK-TRIAL inactive:alone"
         caps, errors, typed = self.check("cullet-mono-24", shots, cell, [refused],
                                          logged=self.CHOSE % cullet, shown=False)
         self.assertEqual(caps, {})
         self.assertEqual(typed, ["t3 font-probe\n", "t3 font-probe-alone\n"])
-        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium-config look use alone "
-                                                 "did not keep the look on the console: "
-                                                 + refused})
+        self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: the console did not keep the "
+                                                 "look alone after its trial: " + refused})
         # a console that read the catalog's set cullet-mono, as before the
         # built-in looks, names that set
         caps, errors, _ = self.check("cullet-mono-24", shots, cell, [self.KEPT],
@@ -11696,6 +11696,68 @@ class FontSourcesTest(unittest.TestCase):
         self.assertEqual(errors, {t3_fonts.CASE: "RuntimeError: vtium chose cullet-mono, not "
                                                  "the built-in look default's "
                                                  "default.cullet-mono"})
+
+    def try_look(self, size, answers):
+        """(the vtium.conf text of the look that font-probe-alone.sh asks a
+        console to try, its line on the event port, what it draws after the
+        trial): the script run on a pty with the variant's vtium.conf. The
+        pty stands in for vtium and gives `answers`, one to each question
+        how the trial goes."""
+        import fcntl
+        import pty
+        import select
+        import termios
+        master, slave = pty.openpty()
+        self.addCleanup(os.close, master)
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        events = os.path.join(d.name, "events")
+        env = dict(os.environ, TERM="xterm", T3_EVENTS=events,
+                   T3_CONF=os.path.join(t3_common.GUEST, "vtium-cullet-mono-%d.conf" % size))
+        script = os.path.join(t3_common.GUEST, "screens", "font-probe-alone.sh")
+        before = termios.tcgetattr(slave)
+        run = subprocess.Popen(["bash", script], stdin=slave, stdout=slave, stderr=slave, env=env,
+                               start_new_session=True,
+                               preexec_fn=lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0))
+        self.addCleanup(run.wait)
+        self.addCleanup(run.kill)
+        query, answers, seen, output = b"\x1b]50;trial:?\x1b\\", list(answers), 0, b""
+        while run.poll() is None or select.select([master], [], [], 0)[0]:
+            if not select.select([master], [], [], 0.05)[0]:
+                continue
+            output += os.read(master, 4096)
+            while output.count(query) > seen:
+                seen += 1
+                if answers:
+                    os.write(master, b"\x1b]50;trial:%s\x1b\\" % answers.pop(0).encode())
+        self.assertEqual(answers, [], "the script stopped asking before the trial ended")
+        self.assertEqual(termios.tcgetattr(slave), before)
+        os.close(slave)
+        asked, _, rest = output.partition(b"\x1b]50;trial:look:")[2].partition(b"\x1b\\")
+        with open(events) as f:
+            return base64.b64decode(asked, validate=True).decode(), f.read(), rest
+
+    def test_the_script_asks_vtium_itself_to_try_the_look(self):
+        # The request carries what vtium needs to draw the look alone in the
+        # cell the console draws in: a look laid without display-dpi draws
+        # at the display's own density. The script waits while the trial
+        # runs, and draws the probes once it has ended.
+        for size in (24, 40):
+            with self.subTest(size):
+                asked, said, rest = self.try_look(size, ["running:alone", "running:alone",
+                                                         "kept:alone"])
+                self.assertEqual(asked, "version = 1\n[look alone]\nfont-name=cullet-alone\n"
+                                        "font-size = %d\ndisplay-dpi = 72\n" % size)
+                self.assertEqual(said, self.KEPT + "\n")
+                self.assertIn(t3_fonts.HAN.encode(), rest.rpartition(b"\x1b]50;trial:?")[2])
+
+    def test_the_script_reports_a_look_the_console_did_not_keep(self):
+        for answers, said in ((["running:alone", "timed-out:alone"], "timed-out:alone"),
+                              (["inactive:alone"], "inactive:alone"),
+                              # a console that knows no trial answers nothing
+                              ([], "no answer")):
+            with self.subTest(said):
+                self.assertEqual(self.try_look(24, answers)[1], "T3-LOOK-TRIAL %s\n" % said)
 
     def test_a_guest_naming_a_console_font_still_draws_the_default_look(self):
         # The guest of default-font-16 names a kbd font in vconsole.conf.

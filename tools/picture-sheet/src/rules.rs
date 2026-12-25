@@ -1,4 +1,4 @@
-//! The layout rules that hold on every screen of vtium-config, read from a
+//! The layout rules that hold on every screen of a TUI, read from a
 //! text baseline alone. The layout check of a bulk rewording
 //! ([`crate::layout`]) compares a screen at two commits. This check reads
 //! one screen as it is, so a screen that breaks a rule fails on the day a
@@ -43,7 +43,7 @@ use std::path::Path;
 use unicode_width::UnicodeWidthChar;
 
 use crate::screens::{self, TextScreen};
-use crate::stores::{Kind, STORES};
+use vtium_unapproved::stores::{Kind, Stores};
 
 /// The list of the breaks that wait for a later card, beside the crate's
 /// manifest.
@@ -244,41 +244,12 @@ fn top_row(rows: &[String]) -> Vec<Break> {
     }
 }
 
-/// The path, under `root`, of every text baseline of vtium-config's
-/// screens that a store of [`STORES`] holds, sorted.
-pub fn baselines(root: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut folders = vec![root.join("crates")];
-    while let Some(folder) = folders.pop() {
-        let Ok(entries) = fs::read_dir(&folder) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if path.file_name().is_some_and(|n| n != "target") {
-                    folders.push(path);
-                }
-                continue;
-            }
-            let Some(rel) = path
-                .strip_prefix(root)
-                .ok()
-                .and_then(|p| p.to_str())
-                .map(|p| p.replace('\\', "/"))
-            else {
-                continue;
-            };
-            if STORES
-                .iter()
-                .any(|s| s.kind == Kind::Screen && s.holds(&rel))
-            {
-                out.push(rel);
-            }
-        }
-    }
-    out.sort();
-    out
+/// The path, under `root`, of every text baseline of a TUI's screens that
+/// a declared store of the working tree holds, sorted.
+pub fn baselines(root: &Path) -> Result<Vec<String>, String> {
+    let stores = Stores::in_tree(root).map_err(|e| e.to_string())?;
+    let screens = |f: &&String| stores.store_of(f).is_some_and(|s| s.kind == Kind::Screen);
+    Ok(stores.files().iter().filter(screens).cloned().collect())
 }
 
 /// One row of `layout-exempt.tsv`: a baseline and a rule it breaks.
@@ -320,12 +291,16 @@ pub fn exempt_rows(text: &str) -> Result<BTreeSet<Exempt>, String> {
 /// `layout-exempt.tsv`, and returns one line for each failure: a break
 /// with no row, then a row that names no break.
 pub fn check(root: &Path) -> Result<Vec<String>, String> {
-    let exempt_text =
-        fs::read_to_string(root.join(EXEMPT)).map_err(|e| format!("cannot read {EXEMPT}: {e}"))?;
+    let exempt_text = match fs::read_to_string(root.join(EXEMPT)) {
+        Ok(text) => text,
+        // a tree with no such list lets no break wait
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) => return Err(format!("cannot read {EXEMPT}: {e}")),
+    };
     let exempt = exempt_rows(&exempt_text)?;
     let mut seen: BTreeSet<Exempt> = BTreeSet::new();
     let mut out = Vec::new();
-    for path in baselines(root) {
+    for path in baselines(root)? {
         let text =
             fs::read_to_string(root.join(&path)).map_err(|e| format!("cannot read {path}: {e}"))?;
         for screen in screens::parse(&path, &text) {

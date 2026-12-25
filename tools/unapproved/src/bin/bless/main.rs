@@ -2,9 +2,11 @@
 //! runs: writes the baselines of every store again from vtium's output, in
 //! one pass, and prints what moved in each store.
 //!
-//! Each store keeps an unapproved list, and [`stores::STORES`] names the
-//! step that writes its baselines: a test run with `VTIUM_CONFIG_BLESS`
-//! set, a make target, or none. With no STORE named, it runs every store
+//! Each store keeps an unapproved list, and its declaration in a file named
+//! `baseline-stores.conf` ([`vtium_unapproved::stores`]) names the step
+//! that writes its baselines: a test run with `VTIUM_CONFIG_BLESS` set, a
+//! make target, or none. It stops before it runs anything when a declared
+//! store is gone or a list has no declared store. With no STORE named, it runs every store
 //! whose step needs no network, no GPU and no virtual machine. Those
 //! stores, and the stores that no tool writes, are named at the end, each
 //! with how its baselines change. The stores of one build run one after
@@ -30,14 +32,13 @@
 
 mod moved;
 mod run;
-mod stores;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-use stores::{STORES, Step, Store};
 use vtium_unapproved::List;
+use vtium_unapproved::stores::{Step, Store, Stores};
 
 const USAGE: &str = "usage: bless --date DATE [--reason TEXT] [STORE...]";
 
@@ -53,25 +54,25 @@ fn main() -> ExitCode {
 }
 
 /// The options: the day, the reason, and the stores named.
-struct Options {
+struct Options<'a> {
     date: String,
     reason: Option<String>,
-    named: Vec<&'static Store>,
+    named: Vec<&'a Store>,
 }
 
-fn options(args: &[String]) -> Result<Options, String> {
+fn options<'a>(args: &[String], stores: &'a Stores) -> Result<Options<'a>, String> {
     let (mut date, mut reason) = (None, None);
-    let mut named: Vec<&'static Store> = Vec::new();
+    let mut named: Vec<&Store> = Vec::new();
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--date" => date = args.next().cloned(),
             "--reason" => reason = args.next().cloned().filter(|r| !r.trim().is_empty()),
-            name => match stores::named(name) {
+            name => match stores.named(name) {
                 Some(s) if !named.iter().any(|n| std::ptr::eq(*n, s)) => named.push(s),
                 Some(_) => {}
                 None => {
-                    let names: Vec<&str> = STORES.iter().map(|s| s.name).collect();
+                    let names: Vec<&str> = stores.stores.iter().map(|s| s.name.as_str()).collect();
                     return Err(format!(
                         "{name} names no store. The stores are {}.",
                         names.join(", ")
@@ -116,10 +117,12 @@ fn keys(root: &Path, path: &str) -> Result<BTreeSet<String>, String> {
 )]
 fn bless() -> Result<bool, String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let options = options(&args)?;
     let root = root()?;
-    let chosen: Vec<&'static Store> = if options.named.is_empty() {
-        STORES
+    let stores = Stores::in_tree(&root)?;
+    let options = options(&args, &stores)?;
+    let chosen: Vec<&Store> = if options.named.is_empty() {
+        stores
+            .stores
             .iter()
             .filter(|s| s.asked.is_none() && !matches!(s.step, Step::None(_)))
             .collect()
@@ -128,7 +131,7 @@ fn bless() -> Result<bool, String> {
     };
     let before: Vec<BTreeSet<String>> = chosen
         .iter()
-        .map(|s| keys(&root, s.list))
+        .map(|s| keys(&root, &s.list))
         .collect::<Result<_, _>>()?;
     let tree = moved::Tree::take(&root)?;
     let logs = root.join("target/bless");
@@ -151,17 +154,17 @@ fn bless() -> Result<bool, String> {
     let mut total = (0, 0);
     println!();
     for ((store, failed), before) in outcomes.iter().zip(&before) {
-        if let Step::None(how) = store.step {
+        if let Step::None(how) = &store.step {
             println!("{}: not run: {how}", store.name);
             continue;
         }
         let files: Vec<&String> = moved.iter().filter(|p| store.has(p)).collect();
-        if store.key.is_some() {
-            let mut list = List::read_or_empty(root.join(store.list))?;
+        if store.bless_lists {
+            let mut list = List::read_or_empty(root.join(&store.list))?;
             let mut added = false;
             for path in &files {
                 // a baseline put back as git holds it is the approved one
-                if let Some(key) = store.key_of(path)
+                if let Some(key) = store.row_of(path)
                     && now.differs(path)
                 {
                     added |= list.add(&key, &reason)?;
@@ -171,7 +174,7 @@ fn bless() -> Result<bool, String> {
                 list.write()?;
             }
         }
-        let after = keys(&root, store.list)?;
+        let after = keys(&root, &store.list)?;
         let gained: Vec<&String> = after.difference(before).collect();
         let lost: Vec<&String> = before.difference(&after).collect();
         total = (total.0 + files.len(), total.1 + gained.len());
@@ -210,10 +213,9 @@ fn bless() -> Result<bool, String> {
         }
     }
 
-    let lists: Vec<&str> = STORES.iter().map(|s| s.list).collect();
     let other: Vec<&String> = moved
         .iter()
-        .filter(|p| !STORES.iter().any(|s| s.has(p)) && !lists.contains(&p.as_str()))
+        .filter(|p| !stores.stores.iter().any(|s| s.has(p) || s.list == **p))
         .collect();
     if !other.is_empty() {
         println!("The run also wrote these files, outside any store:");
@@ -222,11 +224,12 @@ fn bless() -> Result<bool, String> {
         }
     }
     if options.named.is_empty() {
-        for s in STORES
+        for s in stores
+            .stores
             .iter()
             .filter(|s| !chosen.iter().any(|c| std::ptr::eq(*c, *s)))
         {
-            match (&s.step, s.asked) {
+            match (&s.step, &s.asked) {
                 (Step::None(how), _) => println!("{}: not run: {how}", s.name),
                 (_, Some(why)) => println!(
                     "{}: not run, because {why}. make bless STORES={} runs it.",
