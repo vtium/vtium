@@ -1,13 +1,14 @@
 //! The picture sheet, `make picture-sheet`: the page on which the
 //! maintainer approves vtium's baselines. It shows every baseline that an
 //! unapproved list names, and every baseline that moved or was added
-//! between two commits, from every store that [`stores::STORES`] lists:
-//! tier 1's state baselines and transcripts, tier 2's, vtium-render's,
-//! the specimens' and tier 3's pictures, and vtium-config's text screens
-//! and snapshots.
+//! between two commits, from every store that the head commit declares in
+//! a file named `baseline-stores.conf` ([`vtium_unapproved::stores`]):
+//! tier 1's state baselines and transcripts, tier 2's, vtium-render's, the
+//! specimens' and tier 3's pictures, and the text screens and snapshots of
+//! a TUI.
 //!
 //! Each baseline gets a card. A picture shows as it is, a PPM converted to
-//! PNG. A text screen of vtium-config's TUI is drawn by vtium itself in
+//! PNG. A text screen of a TUI is drawn by vtium itself in
 //! unifont ([`screens`]), each screen of a snapshot in a panel of its own.
 //! Tier 1's state baselines show as their text. A moved baseline shows its
 //! picture at the base commit beside its picture at the head commit, then a
@@ -45,7 +46,6 @@ pub mod layout;
 pub mod rewording;
 pub mod rules;
 pub mod screens;
-pub mod stores;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write as _};
@@ -54,8 +54,8 @@ use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub use stores::{Kind, Source};
-use stores::{STORES, Store, store_of};
+pub use vtium_unapproved::stores::{Kind, Source};
+use vtium_unapproved::stores::{Store, Stores};
 
 /// The page's HTML, with `__NAME__` markers where the sheet's values go.
 const TEMPLATE: &str = include_str!("../sheet.html");
@@ -153,6 +153,29 @@ impl Git {
         self.blob(rev, path).map(Some)
     }
 
+    /// The stores that commit `rev` declares, not yet held to its tree.
+    pub fn stores(&self, rev: &str) -> Result<Stores> {
+        let text = utf8(self.run(&["ls-tree", "-r", "-z", "--name-only", rev])?)?;
+        let files = text
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string);
+        Stores::read(files.collect(), |file| {
+            self.blob(rev, file)
+                .and_then(utf8)
+                .map_err(|e| vtium_unapproved::Error::new(format!("{file}: {e}")))
+        })
+        .map_err(|e| Error(format!("{rev}: {e}")))
+    }
+
+    /// The stores that commit `rev` declares, once each is there and each
+    /// list is declared.
+    pub fn checked_stores(&self, rev: &str) -> Result<Stores> {
+        self.stores(rev)?
+            .checked()
+            .map_err(|e| Error(format!("the stores of commit {rev}:\n{e}")))
+    }
+
     /// The subject of the last commit after `base`, up to `head`, that
     /// touched `path`.
     pub fn subject(&self, base: &str, head: &str, path: &str) -> Result<String> {
@@ -175,7 +198,11 @@ impl Git {
             head,
             "--",
         ];
-        args.extend(roots(stores));
+        let roots = roots(stores);
+        if roots.is_empty() {
+            return Ok(Vec::new());
+        }
+        args.extend(roots);
         let text = utf8(self.run(&args)?)?;
         let mut fields = text.split('\0');
         let mut baselines = Vec::new();
@@ -194,42 +221,36 @@ impl Git {
         }
         Ok(baselines)
     }
-
-    /// Every baseline of `stores` at commit `rev`, sorted.
-    pub fn files(&self, rev: &str, stores: &[&Store]) -> Result<Vec<String>> {
-        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", rev, "--"];
-        args.extend(roots(stores));
-        let text = utf8(self.run(&args)?)?;
-        let mut files: Vec<String> = text
-            .split('\0')
-            .filter(|p| !p.is_empty() && in_stores(stores, p))
-            .map(str::to_string)
-            .collect();
-        files.sort();
-        Ok(files)
-    }
 }
 
 /// The folders `stores` start from, each once.
 fn roots<'a>(stores: &[&'a Store]) -> Vec<&'a str> {
-    let set: BTreeSet<&str> = stores.iter().map(|s| s.root).collect();
+    let set: BTreeSet<&str> = stores.iter().map(|s| s.root()).collect();
     set.into_iter().collect()
 }
 
 /// Whether one of `stores` holds `path`.
 fn in_stores(stores: &[&Store], path: &str) -> bool {
-    store_of(path).is_some_and(|s| stores.iter().any(|t| std::ptr::eq(*t, s)))
+    stores.iter().any(|s| s.holds(path))
 }
 
 fn utf8(bytes: Vec<u8>) -> Result<String> {
     String::from_utf8(bytes).map_err(|_| Error("git named a path that is not UTF-8".into()))
 }
 
+/// The folder that holds the crates.
+const CRATES: &str = "crates/";
+
 /// A baseline's path under its store's root, with the store's own words
 /// taken out: a snapshot's `tests/snapshots/` and the walk's
-/// `tests/scenarios/snapshots/`, which becomes `walk/`.
+/// `tests/scenarios/snapshots/`, which becomes `walk/`. A snapshot's path
+/// starts from its crate's name.
 fn rest(store: &Store, path: &str) -> String {
-    let rest = path.strip_prefix(store.root).unwrap_or(path);
+    let root = match store.source {
+        Source::Snapshots => CRATES,
+        _ => store.root(),
+    };
+    let rest = path.strip_prefix(root).unwrap_or(path);
     rest.replace("/tests/scenarios/snapshots/", "/walk/")
         .replace("/tests/snapshots/", "/")
 }
@@ -252,10 +273,10 @@ fn without_extension(path: &str) -> &str {
 /// `tools/tier3/baselines/2d-1280x800/sgr.png` becomes
 /// `tier3-2d-1280x800-sgr`, `docs/specimens/640x480/screen-1.png` becomes
 /// `640x480-screen-1`, and
-/// `crates/vtium-config-tab-looks/tests/snapshots/looks-card.txt` becomes
-/// `vtium-config-tab-looks-looks-card`.
-pub fn card_id(path: &str) -> String {
-    let Some(store) = store_of(path) else {
+/// `crates/app-tab-looks/tests/snapshots/looks-card.txt` becomes
+/// `app-tab-looks-looks-card`.
+pub fn card_id(stores: &Stores, path: &str) -> String {
+    let Some(store) = stores.store_of(path) else {
         return without_extension(path).replace('/', "-");
     };
     let word = match store.source {
@@ -275,24 +296,25 @@ pub fn card_id(path: &str) -> String {
 /// The name a card shows and the verdict text uses: the name its list's
 /// row gives it, as `VARIANT/SCREEN` for tier 3 and the case's name for
 /// tier 2; the path under the root without its extension for tier 1 and
-/// the snapshots, as `vtium-config-tab-looks/looks-card`; and the card's
+/// the snapshots, as `app-tab-looks/looks-card`; and the card's
 /// id for a specimen.
-pub fn card_name(path: &str) -> String {
-    let Some(store) = store_of(path) else {
-        return card_id(path);
+pub fn card_name(stores: &Stores, path: &str) -> String {
+    let Some(store) = stores.store_of(path) else {
+        return card_id(stores, path);
     };
     match store.source {
         Source::Tier2 | Source::Render | Source::Tier3 | Source::Screens => store.key_of(path),
         Source::Tier1 | Source::Snapshots => without_extension(&rest(store, path)).to_string(),
-        Source::Specimens => card_id(path),
+        Source::Specimens => card_id(stores, path),
     }
 }
 
 /// A tier 3 baseline's variant, or a specimen's profile: the folder under
 /// its store's root, such as `2d-1280x800`, `640x480` or
 /// `simulated/320x240-gray4`.
-fn folder(path: &str) -> &str {
-    let rest = store_of(path).map_or(path, |s| path.strip_prefix(s.root).unwrap_or(path));
+fn folder<'a>(stores: &Stores, path: &'a str) -> &'a str {
+    let store = stores.store_of(path);
+    let rest = store.map_or(path, |s| path.strip_prefix(s.root()).unwrap_or(path));
     rest.rsplit_once('/').map_or("", |(dir, _)| dir)
 }
 
@@ -300,14 +322,18 @@ fn folder(path: &str) -> &str {
 /// `Tier 1: test cases`, `Tier 2` or `Tier 2: test cases, ` and the test
 /// configuration, `vtium-render's pictures`, `Specimens: ` and the
 /// profile with its slashes turned into dashes, `Tier 3: ` and the
-/// variant, `vtium-config's screens`, or a crate's snapshots, the walk's
-/// under `vtium-config's walk`. The test cases' baselines are those of
+/// variant, or a crate's screens, as `app's screens`, its snapshots, or the
+/// snapshots of its walk, as `app's walk`. The test cases' baselines are those of
 /// the test repository's stores, under `tools/testcases/`.
-pub fn group(path: &str) -> String {
-    let Some(store) = store_of(path) else {
+pub fn group(stores: &Stores, path: &str) -> String {
+    let Some(store) = stores.store_of(path) else {
         return String::new();
     };
-    let test_cases = store.root.starts_with("tools/testcases/");
+    let test_cases = store.root().starts_with("tools/testcases/");
+    let krate = || {
+        let below = path.strip_prefix(CRATES).unwrap_or(path);
+        below.split('/').next().unwrap_or("").to_string()
+    };
     match store.source {
         Source::Tier1 if test_cases => "Tier 1: test cases".to_string(),
         Source::Tier1 if path.ends_with(".transcript") => "Tier 1: scenarios".to_string(),
@@ -319,18 +345,14 @@ pub fn group(path: &str) -> String {
         }
         Source::Tier2 => "Tier 2".to_string(),
         Source::Render => "vtium-render's pictures".to_string(),
-        Source::Specimens => match folder(path) {
+        Source::Specimens => match folder(stores, path) {
             "" => "Specimens".to_string(),
             dir => format!("Specimens: {}", dir.replace('/', "-")),
         },
-        Source::Tier3 => format!("Tier 3: {}", folder(path)),
-        Source::Screens => "vtium-config's screens".to_string(),
+        Source::Tier3 => format!("Tier 3: {}", folder(stores, path)),
+        Source::Screens => format!("{}'s screens", krate()),
         Source::Snapshots => {
-            let krate = rest(store, path)
-                .split('/')
-                .next()
-                .unwrap_or("")
-                .to_string();
+            let krate = krate();
             if path.contains("/tests/scenarios/snapshots/") {
                 format!("{krate}'s walk")
             } else {
@@ -343,12 +365,12 @@ pub fn group(path: &str) -> String {
 /// Where a group sorts: by source, as [`Source`] orders them; the
 /// specimens' profiles by their screen's size, smallest first, the
 /// simulated displays after the real ones; and then by name.
-fn group_order(path: &str) -> (Option<Source>, u8, u64, String) {
-    let source = store_of(path).map(|s| s.source);
+fn group_order(stores: &Stores, path: &str) -> (Option<Source>, u8, u64, String) {
+    let source = stores.store_of(path).map(|s| s.source);
     if source != Some(Source::Specimens) {
-        return (source, 0, 0, group(path));
+        return (source, 0, 0, group(stores, path));
     }
-    let dir = folder(path);
+    let dir = folder(stores, path);
     let simulated = u8::from(dir.starts_with("simulated/"));
     let last = dir.rsplit('/').next().unwrap_or(dir);
     let area = screen_size(last).map_or(u64::MAX, |(w, h)| u64::from(w) * u64::from(h));
@@ -391,9 +413,9 @@ pub struct Unapproved {
 
 impl Unapproved {
     /// The row that names the baseline at `path`, if its list has one.
-    pub fn row(&self, path: &str) -> Option<Row> {
-        let store = store_of(path)?;
-        let list = store.list_of(path);
+    pub fn row(&self, stores: &Stores, path: &str) -> Option<Row> {
+        let store = stores.store_of(path)?;
+        let list = store.list.clone();
         let name = store.key_of(path);
         let why = self.lists.get(&list)?.get(&name)?.clone();
         Some(Row { list, name, why })
@@ -720,6 +742,9 @@ pub struct Sheet {
     /// The rows of the unapproved lists that name no baseline at the head
     /// commit, as `LIST: NAME`.
     pub missing: Vec<String>,
+    /// The stores that the base commit declares and the head commit does
+    /// not, each by its list with how many baselines went with it.
+    pub left: Vec<String>,
 }
 
 /// What `make picture-sheet` passes.
@@ -754,33 +779,32 @@ pub fn gather(options: &Options) -> Result<Sheet> {
         }
         None => BTreeMap::new(),
     };
-    let stores: Vec<&Store> = STORES
+    let all = git.checked_stores(&head)?;
+    let shows = |s: &Store| options.only.is_empty() || options.only.contains(&s.source);
+    let stores: Vec<&Store> = all.stores.iter().filter(|s| shows(s)).collect();
+    let files: Vec<&String> = all
+        .files()
         .iter()
-        .filter(|s| options.only.is_empty() || options.only.contains(&s.source))
+        .filter(|f| in_stores(&stores, f))
         .collect();
-    let files = git.files(&head, &stores)?;
-    // each store's list, or the list beside each folder of its baselines
-    let mut list_paths: BTreeSet<String> = files
-        .iter()
-        .filter_map(|f| store_of(f).map(|s| s.list_of(f)))
+    let before = git.stores(&base)?;
+    let left = before
+        .left(&all)
+        .into_iter()
+        .filter(|(s, _)| shows(s))
+        .map(|(s, held)| format!("{}: {held} baselines", s.list))
         .collect();
-    for store in &stores {
-        if let stores::List::At(list) = store.list {
-            list_paths.insert(list.to_string());
-        }
-    }
     let mut unapproved = Unapproved::default();
-    for list in list_paths {
-        if let Some(bytes) = git.blob_if_any(&head, &list)? {
-            let rows = list_rows(&list, &String::from_utf8_lossy(&bytes))?;
-            unapproved.lists.insert(list, rows);
-        }
+    for store in &stores {
+        let text = git.blob(&head, &store.list)?;
+        let rows = list_rows(&store.list, &String::from_utf8_lossy(&text))?;
+        unapproved.lists.insert(store.list.clone(), rows);
     }
     let mut baselines = git.changed(&base, &head, &stores)?;
     let shown: BTreeSet<String> = baselines.iter().map(|b| b.path.clone()).collect();
     let mut named = BTreeSet::new();
-    for file in &files {
-        if let Some(row) = unapproved.row(file) {
+    for file in files {
+        if let Some(row) = unapproved.row(&all, file) {
             named.insert((row.list, row.name));
             if !shown.contains(file) && !options.changed {
                 baselines.push(Baseline {
@@ -802,14 +826,15 @@ pub fn gather(options: &Options) -> Result<Sheet> {
     let mut cards = Vec::new();
     let mut stale = Vec::new();
     for baseline in baselines {
-        let id = card_id(&baseline.path);
+        let id = card_id(&all, &baseline.path);
         if let Some(other) = ids.insert(id.clone(), baseline.path.clone()) {
             return Err(Error(format!(
                 "{other} and {} would share the card id {id}",
                 baseline.path
             )));
         }
-        let row = unapproved.row(&baseline.path);
+        let row = unapproved.row(&all, &baseline.path);
+        let store = all.store_of(&baseline.path);
         let reason = row.as_ref().map(|r| &r.why).filter(|why| !why.is_empty());
         let why = match (notes.get(&baseline.path), reason) {
             (Some(text), _) | (None, Some(text)) => text.clone(),
@@ -821,7 +846,9 @@ pub fn gather(options: &Options) -> Result<Sheet> {
             Change::Added | Change::Listed => None,
         };
         let today = match &row {
-            Some(_) => held_against_today(&git, &head, &options.root, &baseline.path, &after)?,
+            Some(_) => {
+                held_against_today(&git, &head, &options.root, store, &baseline.path, &after)?
+            }
             None => HeldAgainst::Unchecked,
         };
         let today = match today {
@@ -833,11 +860,12 @@ pub fn gather(options: &Options) -> Result<Sheet> {
                 continue;
             }
         };
-        let panels = panels(&id, &baseline.path, before, after)?;
+        let kind = store.map_or(Kind::Image, |s| s.kind);
+        let panels = panels(&id, kind, &baseline.path, before, after)?;
         cards.push(Card {
             today,
-            name: card_name(&baseline.path),
-            group: group(&baseline.path),
+            name: card_name(&all, &baseline.path),
+            group: group(&all, &baseline.path),
             unapproved: row,
             id,
             path: baseline.path,
@@ -857,13 +885,14 @@ pub fn gather(options: &Options) -> Result<Sheet> {
         Change::Moved => 1,
         Change::Listed => 2,
     };
-    cards.sort_by_cached_key(|c| (group_order(&c.path), rank(c.change), c.name.clone()));
+    cards.sort_by_cached_key(|c| (group_order(&all, &c.path), rank(c.change), c.name.clone()));
     Ok(Sheet {
         title: options.title.clone(),
         base,
         head,
         cards,
         missing,
+        left,
     })
 }
 
@@ -886,13 +915,11 @@ fn held_against_today(
     git: &Git,
     head: &str,
     root: &Path,
+    store: Option<&Store>,
     path: &str,
     stored: &[u8],
 ) -> Result<HeldAgainst> {
-    let Some(store) = store_of(path) else {
-        return Ok(HeldAgainst::Unchecked);
-    };
-    let Some(folder) = store.today else {
+    let Some((store, folder)) = store.and_then(|s| Some((s, s.today.as_ref()?))) else {
         return Ok(HeldAgainst::Unchecked);
     };
     let file = format!("{folder}{}.ppm", store.key_of(path));
@@ -924,9 +951,14 @@ fn held_against_today(
 
 /// A baseline's panels from its bytes at the head commit and, when it
 /// moved, at the base commit: one picture, one text, or one drawn picture
-/// for each screen of a text screen's file.
-fn panels(id: &str, path: &str, before: Option<Vec<u8>>, after: Vec<u8>) -> Result<Vec<Panel>> {
-    let kind = store_of(path).map_or(Kind::Image, |s| s.kind);
+/// for each screen of a text screen's file, as its store's `kind` says.
+fn panels(
+    id: &str,
+    kind: Kind,
+    path: &str,
+    before: Option<Vec<u8>>,
+    after: Vec<u8>,
+) -> Result<Vec<Panel>> {
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
     match kind {
         Kind::Image => {
@@ -1154,6 +1186,13 @@ pub fn page(sheet: &Sheet) -> String {
         contents.push_str("<div class=\"miss\"><p>These rows of the unapproved lists name no baseline at the head commit:</p><ul>");
         for name in &sheet.missing {
             let _ = write!(contents, "<li><code>{}</code></li>", html(name));
+        }
+        contents.push_str("</ul></div>");
+    }
+    if !sheet.left.is_empty() {
+        contents.push_str("<div class=\"miss\"><p>These stores were there at the first commit and are gone at the second, with their baselines:</p><ul>");
+        for store in &sheet.left {
+            let _ = write!(contents, "<li><code>{}</code></li>", html(store));
         }
         contents.push_str("</ul></div>");
     }

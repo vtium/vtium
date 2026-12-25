@@ -1,5 +1,5 @@
 //! The words check on a throwaway git repository of its own. The base
-//! commit holds vtium-config's screens, a tab's snapshot, a test case's
+//! commit holds a TUI's screens, a tab's snapshot, a test case's
 //! state baselines in two views, a tier 2 picture, a chapter of the design
 //! notes book, and their unapproved lists. The head commit rewords some
 //! texts, as a bulk rewording and its bless would, and changes others by
@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use vtium_picture_sheet::apply;
 use vtium_picture_sheet::rewording::{self, Class, Options, Review};
+
+mod declared;
 
 /// A git repository in a folder of its own under cargo's temporary folder.
 struct Repo {
@@ -69,9 +71,9 @@ impl Repo {
     }
 }
 
-const SCREENS: &str = "crates/vtium-config/tests/screens/";
-const SCREENS_LIST: &str = "crates/vtium-config/tests/screens/unapproved.tsv";
-const SNAPSHOTS: &str = "crates/vtium-config-tab-fonts/tests/snapshots/";
+const SCREENS: &str = "crates/app/tests/screens/";
+const SCREENS_LIST: &str = "crates/app/tests/screens/unapproved.tsv";
+const SNAPSHOTS: &str = "crates/app-tab-x/tests/snapshots/";
 const CASES: &str = "tools/testcases/baselines/tier1/";
 const CASES_LIST: &str = "tools/testcases/baselines/tier1/unapproved.tsv";
 
@@ -137,7 +139,7 @@ fn rewording(repo: &Repo) -> (String, String, PathBuf) {
             pick("P6\n1 1\n255\n\0\0\0", "P6\n1 1\n255\n\x01\0\0"),
         );
         repo.put(
-            "docs/design-notes/vtium-config/01-first-run.md",
+            "docs/design-notes/app/01-first-run.md",
             &format!(
                 "# First run\n\n```text\n{}```\n",
                 screen([pick("No font set is active.", "No font set is in use."), ""])
@@ -145,6 +147,21 @@ fn rewording(repo: &Repo) -> (String, String, PathBuf) {
         );
     };
     put_all(false);
+    repo.put(
+        declared::TOOLS,
+        &String::from_utf8(declared::tools(&["testcases-tier1", "tier2"])).unwrap(),
+    );
+    // app's screens and its tab's snapshots, and its book
+    let walk = declared::APP_STORES.find("[walk]").unwrap();
+    let tab = declared::APP_STORES.find("[tab-x]").unwrap();
+    repo.put(
+        declared::APP,
+        &format!(
+            "{}{}",
+            &declared::APP_STORES[..walk],
+            &declared::APP_STORES[tab..]
+        ),
+    );
     repo.put(
         SCREENS_LIST,
         "words-24x5\tnew\nwraps-24x5\tnew\nby-hand-24x5\tnew\n",
@@ -214,7 +231,7 @@ fn each_moved_baseline_gets_its_class() {
     );
     assert_eq!(class("tools/tier2/baselines/notice.ppm"), Class::NeedsEyes);
     assert_eq!(
-        class("docs/design-notes/vtium-config/01-first-run.md"),
+        class("docs/design-notes/app/01-first-run.md"),
         Class::WordsOnly
     );
     let wraps = r

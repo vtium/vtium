@@ -9,26 +9,26 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::stores::{Step, Store};
+use vtium_unapproved::stores::{Step, Store};
 
-/// The variable that makes vtium-config's tests write their baselines.
+/// The variable that makes a store's tests write their baselines.
 const BLESS: &str = "VTIUM_CONFIG_BLESS";
 
 /// What one store's step came to: none when it ran to its end, or why it
 /// failed.
-pub type Outcome = (&'static Store, Option<String>);
+pub type Outcome<'a> = (&'a Store, Option<String>);
 
 /// Runs the steps of `stores` in the tree at `root`, each build's output
 /// in `logs`, and gives each store's outcome in the order of `stores`; a
 /// store with no step has nothing that fails.
-pub fn run(root: &Path, logs: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
-    let mut builds: BTreeMap<&str, Vec<&'static Store>> = BTreeMap::new();
+pub fn run<'a>(root: &Path, logs: &Path, stores: &[&'a Store]) -> Vec<Outcome<'a>> {
+    let mut builds: BTreeMap<&str, Vec<&Store>> = BTreeMap::new();
     for s in stores {
         if let Some(build) = s.build() {
             builds.entry(build).or_default().push(s);
         }
     }
-    let done: Vec<Outcome> = std::thread::scope(|scope| {
+    let done: Vec<Outcome<'_>> = std::thread::scope(|scope| {
         let threads: Vec<_> = builds
             .into_iter()
             .map(|(build, stores)| {
@@ -87,7 +87,7 @@ fn command(root: &Path, log: &Path, command: &mut Command) -> Result<(), String>
 }
 
 /// The stores of one build, one after another.
-fn steps(root: &Path, log: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
+fn steps<'a>(root: &Path, log: &Path, stores: &[&'a Store]) -> Vec<Outcome<'a>> {
     let _ = std::fs::remove_file(log);
     stores
         .iter()
@@ -118,7 +118,7 @@ fn steps(root: &Path, log: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
 
 /// The stores whose tests write their baselines, in one cargo-nextest run
 /// with `VTIUM_CONFIG_BLESS` set.
-fn tests(root: &Path, log: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
+fn tests<'a>(root: &Path, log: &Path, stores: &[&'a Store]) -> Vec<Outcome<'a>> {
     let _ = std::fs::remove_file(log);
     let mut packages: Vec<&str> = Vec::new();
     let mut filters: Vec<String> = Vec::new();
@@ -128,10 +128,10 @@ fn tests(root: &Path, log: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
             binary,
             test,
             with,
-        } = s.step
+        } = &s.step
         {
-            for p in std::iter::once(package).chain(with.iter().copied()) {
-                if !packages.contains(&p) {
+            for p in std::iter::once(package).chain(with) {
+                if !packages.contains(&p.as_str()) {
                     packages.push(p);
                 }
             }
@@ -184,7 +184,7 @@ fn tests(root: &Path, log: &Path, stores: &[&'static Store]) -> Vec<Outcome> {
 /// Whether the store `s` runs the test `test` of the binary `bin` of the
 /// package `pkg`; `bin` is none for a library's own tests.
 fn runs(s: &Store, pkg: &str, bin: Option<&str>, test: &str) -> bool {
-    match s.step {
+    match &s.step {
         Step::Tests {
             package,
             binary,
@@ -192,8 +192,8 @@ fn runs(s: &Store, pkg: &str, bin: Option<&str>, test: &str) -> bool {
             ..
         } => {
             package == pkg
-                && binary.is_none_or(|b| bin == Some(b))
-                && wanted.is_none_or(|w| test.contains(w))
+                && binary.as_deref().is_none_or(|b| bin == Some(b))
+                && wanted.as_ref().is_none_or(|w| test.contains(w.as_str()))
         }
         _ => false,
     }
@@ -266,21 +266,47 @@ pub fn unwritten_transcripts(root: &Path) -> Result<Vec<String>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::stores::named;
+    use vtium_unapproved::stores::Stores;
+
+    /// The stores of a crate `app` with a tab of its own, as its
+    /// declaration would hold them.
+    fn stores() -> Vec<Store> {
+        let store = |name: &str, step: &str| {
+            format!(
+                "[{name}]\nsource = snapshots\nkind = screen\nkey = name\nbaselines = {name}/*.txt\nlist = {name}/unapproved.tsv\nwrite = tests\n{step}\n"
+            )
+        };
+        let text = [
+            store("tab-flow", "package = app-tab-flow"),
+            store("scenarios", "package = app\nbinary = scenarios"),
+            store("screens", "package = app\nbinary = screens"),
+            store(
+                "acceptance",
+                "package = app\nbinary = scenarios\ntest = every_use_case",
+            ),
+        ]
+        .concat();
+        Stores::read(vec!["app/baseline-stores.conf".to_owned()], |_| {
+            Ok(text.clone())
+        })
+        .expect("the declaration reads")
+        .stores
+    }
 
     #[test]
     fn a_failed_test_is_read_from_nextest_s_lines_once_and_given_to_its_store() {
         let printed = "\
     Starting 40 tests across 9 binaries
-        PASS [   0.004s] (1/40) vtium-config-tab-flow::paths shows_paths
-        FAIL [   0.010s] (2/40) vtium-config-tab-flow tests::a_unit_test
-     SIGSEGV [   1.000s] (3/40) vtium-config::scenarios every_use_case_does_what_the_person_asked
-        FAIL [   0.200s] (4/40) vtium-config::screens each_screen_at_its_sizes
+        PASS [   0.004s] (1/40) app-tab-flow::paths shows_paths
+        FAIL [   0.010s] (2/40) app-tab-flow tests::a_unit_test
+     SIGSEGV [   1.000s] (3/40) app::scenarios every_use_case_does_what_the_person_asked
+        FAIL [   0.200s] (4/40) app::screens each_screen_at_its_sizes
      Summary [   9.000s] 40 tests run: 37 passed, 3 failed
-        FAIL [   0.010s] (2/40) vtium-config-tab-flow tests::a_unit_test
+        FAIL [   0.010s] (2/40) app-tab-flow tests::a_unit_test
         FAIL [   0.010s] (5/40) some-other-crate::x y
 ";
-        let packages = ["vtium-config-tab-flow", "vtium-config"];
+        let stores = stores();
+        let packages = ["app-tab-flow", "app"];
         let failed = failures(printed, &packages);
         let names: Vec<String> = failed
             .iter()
@@ -289,35 +315,35 @@ mod tests {
         assert_eq!(
             names,
             [
-                "vtium-config-tab-flow None tests::a_unit_test",
-                "vtium-config Some(\"scenarios\") every_use_case_does_what_the_person_asked",
-                "vtium-config Some(\"screens\") each_screen_at_its_sizes",
+                "app-tab-flow None tests::a_unit_test",
+                "app Some(\"scenarios\") every_use_case_does_what_the_person_asked",
+                "app Some(\"screens\") each_screen_at_its_sizes",
             ]
         );
         let store_of = |(p, b, t): &(String, Option<String>, String)| {
-            crate::stores::STORES
+            stores
                 .iter()
                 .filter(|s| runs(s, p, b.as_deref(), t))
-                .map(|s| s.name)
+                .map(|s| s.name.as_str())
                 .collect::<Vec<_>>()
         };
         assert_eq!(store_of(&failed[0]), ["tab-flow"]);
         assert_eq!(store_of(&failed[1]), ["scenarios", "acceptance"]);
         assert_eq!(store_of(&failed[2]), ["screens"]);
-        let scenarios = named("scenarios").expect("the walk's store");
+        let scenarios = &stores[1];
         assert!(runs(
             scenarios,
-            "vtium-config",
+            "app",
             Some("scenarios"),
             "every_screen_fits_works_at_80x25_and_reads_without_color"
         ));
         assert!(runs(
             scenarios,
-            "vtium-config",
+            "app",
             Some("scenarios"),
             "every_key_in_every_state_keeps_the_rules"
         ));
-        assert!(!runs(scenarios, "vtium-config", Some("screens"), "map"));
+        assert!(!runs(scenarios, "app", Some("screens"), "map"));
     }
 
     #[test]
