@@ -76,9 +76,6 @@ The packages install these files:
 | File | What it is |
 |---|---|
 | `/usr/bin/vtium` | vtium itself, with its subcommands `vtium console`, `vtium check-config`, `vtium config`, `vtium blank` and `vtium wake` |
-| `/usr/bin/vtium-config` | The configuration editor. Run `vtium config tui` to open it. Press Ctrl+S to review the draft, then Ctrl+S again to install it. See [Configure vtium](configure.md). |
-| `/usr/bin/vtcfg` | a short name for `vtium-config`, a link to it |
-| `/usr/share/zsh/site-functions/_vtium-config`, `/usr/share/bash-completion/completions/vtium-config` and `/usr/share/fish/vendor_completions.d/vtium-config.fish` | vtium-config's completion for zsh, bash and fish, which completes its commands, options and names when you press Tab, under both of its names. See [Complete the commands in your shell](change-the-configuration.md#complete-the-commands-in-your-shell) for details. |
 | `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |
 | `/usr/lib/systemd/system/vtium@.service` | the unit that runs vtium on one VT in place of its getty |
 | `/usr/lib/systemd/system/vtium-getty@.service` | the fallback that starts a getty on the VT when vtium fails |
@@ -95,7 +92,7 @@ The packages install these files:
 | `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in. Every package carries it. |
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
 
-You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
+The configuration editor is a program of its own, [vtium-config](https://github.com/vtium/vtium-config), which you install separately. `vtcfg` is its short name. vtium runs without it, from a `vtium.conf` that you write by hand. You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
 
 [vtium-tools](https://github.com/vtium/vtium-tools) holds small programs for the terminal that you install separately. `vt copy` copies text from a script to vtium's clipboard, and `vt art` [shows ANSI art](ansi-art.md).
 
