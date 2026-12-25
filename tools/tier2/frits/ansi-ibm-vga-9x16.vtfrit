@@ -1,4 +1,9 @@
-# Draw line work, shades and blocks with the same dots as the letters.
+# The font set of tier 2's screen ansi-ibm-vga-9x16, which src/fonts.rs reads.
+# It is tier 2's own copy of the set that vtium-tools installs under this name
+# for `vt art`, its viewer of ANSI art, so that tier 2 builds without the
+# viewer.
+#
+# The font draws line work, shades and blocks with the same dots as the letters.
 # Px437 IBM VGA 9x16 comes from VileR's Ultimate Oldschool PC Font Pack
 # (https://int10h.org/oldschool-pc-fonts/) under CC-BY-SA-4.0.
 # GNU Unifont supplies missing characters.

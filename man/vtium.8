@@ -157,7 +157,7 @@ The font helper, which reads the fonts that a font set names and renders their g
 \fBvtium\-image\fR
 The image helper, in a build with image support. vtium-image decodes the images that programs send, in a sandbox, under an account of its own that its sysusers file creates. vtium starts it with the \fBimage\-helper\fR setting's path. Nobody runs it by hand.
 .PP
-Two programs run inside a vtium console. vtium-clipboard(1), also called \fBvticlip\fR, copies text to the console's clipboard. vtium-gallery(1), in a build with image support, shows pictures as thumbnails.
+Inside a vtium console, vtium-gallery(1) shows pictures as thumbnails, in a build with image support. To copy text from a script to the console's clipboard, use \fBvt copy\fR, one of the small tools in vtium-tools <https://github.com/vtium/vtium-tools>.
 .SH SIGNALS
 .TP
 \fBSIGTERM\fR, \fBSIGINT\fR
@@ -203,4 +203,4 @@ The marker files that tell the getty fallback that a VT runs under the closed po
 \fB/usr/share/terminfo/x/xterm\-vtium\fR
 The terminfo entry that vtium sets as \fBTERM\fR in each console.
 .SH SEE ALSO
-vtium.conf(5), vtium-config(1), vtium-clipboard(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)
+vtium.conf(5), vtium-config(1), vtium-gallery(1), systemd.service(5), systemd.exec(5)

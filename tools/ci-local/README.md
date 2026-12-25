@@ -5,8 +5,8 @@
 ```sh
 make ci-local                                   # both builds, as CI runs them
 make ci-local BUILDS=default                    # one build
-make ci-local TEST_ARGS='-p vtium-clipboard'    # one crate, in place of --workspace
-tools/ci-local/run --dry-run -p vtium-clipboard # prints the commands and runs nothing
+make ci-local TEST_ARGS='-p vtium-devices'      # one crate, in place of --workspace
+tools/ci-local/run --dry-run -p vtium-devices   # prints the commands and runs nothing
 ```
 
 `TEST_ARGS` goes to both cargo commands in place of `--workspace`, so `-p CRATE` runs that crate's tests alone. With `--exclude`, write `--workspace` in `TEST_ARGS` too, because cargo takes `--exclude` only beside it. `python3 -I -B tools/ci-local/test_run.py` checks the commands that `--dry-run` prints.

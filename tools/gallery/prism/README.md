@@ -4,10 +4,10 @@
 
 See [Spectrum](spectrum/) for the multilingual edition and its standalone player.
 
-The two ANSI files show the same frame at 80×25 and 160×50. A SAUCE record names the grid. The [ANSI viewer](../../../docs/ansi-art.md) reads the CP437 half blocks and 24-bit colors. Run these commands from the root of the checkout.
+The two ANSI files show the same frame at 80×25 and 160×50. A SAUCE record names the grid. [`vt art`](../../../docs/ansi-art.md), from [vtium-tools](https://github.com/vtium/vtium-tools), reads the CP437 half blocks and 24-bit colors. Run the commands on this page from the root of the checkout.
 
 ```sh
-cargo run --locked -p vtium-ansi -- tools/gallery/prism/80.ans tools/gallery/prism/160.ans
+vt art tools/gallery/prism/80.ans tools/gallery/prism/160.ans
 ```
 
 ## Play the animation

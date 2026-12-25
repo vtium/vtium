@@ -74,7 +74,7 @@ vtium reads Linux input devices directly and uses libxkbcommon to translate key 
 
 Editors and shells can request the [kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) to distinguish Ctrl+I from Tab, report key releases, or identify repeated keys. vtium also supports xterm's modifyOtherKeys. On non-Latin layouts, programs can use the corresponding US key position to recognize shortcuts such as Ctrl+C.
 
-Select text with the mouse and paste with the middle button or Shift+Insert. Scripts can copy text with `vtium-clipboard` (also installed as `vticlip`). Programs can write the selection with OSC 52 unless you disable `clipboard-write`. They cannot read it back.
+Select text with the mouse and paste with the middle button or Shift+Insert. Scripts can copy text with `vt copy`, from [vtium-tools](https://github.com/vtium/vtium-tools). Programs can write the selection with OSC 52 unless you disable `clipboard-write`. They cannot read it back.
 
 Power shortcuts are unbound by default. See [Keys](keys.md) and [Power management](systemd.md) before binding one.
 
@@ -123,7 +123,7 @@ When an image changes, vtium redraws only the cells it covers. Tier 3's `img-tmu
 
 ## ANSI art
 
-You can [view ANSI art](ansi-art.md) with the optional `vtium-ansi` program. It reads DOS text and cursor commands and lets you scroll through pictures wider than the screen.
+You can [view ANSI art](ansi-art.md) with `vt art`, from [vtium-tools](https://github.com/vtium/vtium-tools). On a vtium console, each picture appears in the VGA or EGA font it was drawn for.
 
 ## The terminal
 

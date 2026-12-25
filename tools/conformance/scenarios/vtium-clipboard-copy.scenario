@@ -1,7 +1,8 @@
-# vtium-clipboard copy: each send line is the exact bytes the program
+# vt copy, from vtium-tools: each send line is the exact bytes the program
 # writes to its terminal for one text, the OSC 52 copy and then the
-# XTVERSION and DA1 questions. crates/vtium-clipboard/tests/bytes.rs checks
-# that the program writes these same bytes. vtium sets the clipboard to the
+# XTVERSION and DA1 questions. The program was called vtium-clipboard before
+# it moved to vtium-tools, and it still answers to that name, which the
+# capability and this file keep. vtium sets the clipboard to the
 # text, with U+FFFD for each maximal subpart that is not valid UTF-8 (the
 # OSC 52 rules in crates/vtium-term/src/terminal/clipboard.rs), and answers
 # with its name and then DA1. The host names itself vtium(test). DA1's

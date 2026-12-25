@@ -372,6 +372,6 @@ pub(super) const OTHER: &[Other] = &[
     },
     Other {
         id: "clipboard.copy-tool",
-        what: "a program vtium installs",
+        what: "a program of vtium-tools",
     },
 ];

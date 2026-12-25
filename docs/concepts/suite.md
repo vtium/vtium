@@ -16,7 +16,7 @@ When you switch to a virtual terminal (VT), `vtium` handles the display, keyboar
 | Try a look in the current session | `vtium config look use NAME` | [Looks and effects](looks.md) |
 | Review and install a draft | `vtium config diff`, then `vtium config install` | [Change the configuration](../change-the-configuration.md) |
 | Collect diagnostic information | `vtium config report` | [Reporting a problem](../troubleshooting.md#collecting-a-report-and-filing-an-issue) |
-| Copy text from a pipeline | Pipe the output to `vtium-clipboard` or `vticlip` | [Selection and the clipboard](using-vtium.md#selection-and-the-clipboard) |
+| Copy text from a pipeline | Pipe the output to `vt copy`, from [vtium-tools](https://github.com/vtium/vtium-tools) | [Selection and the clipboard](using-vtium.md#selection-and-the-clipboard) |
 
 ## What runs as root, and what as the user
 

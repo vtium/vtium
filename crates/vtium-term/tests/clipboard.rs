@@ -384,3 +384,41 @@ fn osc_52_text_past_the_cap_once_replaced_is_dropped() {
     t.input(&osc52("c", &base64(&over)));
     assert_eq!(t.take_clipboard_write(), Some(b"hi".to_vec()));
 }
+
+// A program that copies text for a script, such as `vt copy` from
+// vtium-tools, writes the text as one OSC 52 set and then asks XTVERSION and
+// DA1, to learn whether the terminal is vtium. vtium sets the selection to
+// the text, answers with its name, and answers DA1 last, which is where the
+// program stops waiting. Tier 1 replays the same exchange in
+// tools/conformance/scenarios/vtium-clipboard-copy.scenario.
+// covers: clipboard.copy-tool
+#[test]
+fn a_copy_programs_set_and_questions_are_taken_in_order() {
+    let largest = vec![b'a'; CLIPBOARD_MAX];
+    for (text, kept) in [
+        (&b""[..], &b""[..]),
+        (b"hello\n", b"hello\n"),
+        (b"h\xffi", "h\u{fffd}i".as_bytes()),
+        (&largest, &largest),
+    ] {
+        let mut t = term(8, 1, b"");
+        t.set_version("vtium(test)").expect("printable");
+        let mut bytes = osc52("c", &base64(text));
+        bytes.extend_from_slice(b"\x1b[>0q\x1b[c");
+        t.input(&bytes);
+        assert_eq!(
+            t.take_clipboard_write().as_deref(),
+            Some(kept),
+            "{} bytes",
+            text.len()
+        );
+        let replies = t.take_replies();
+        let da1 = replies
+            .strip_prefix(b"\x1bP>|vtium(test)\x1b\\")
+            .expect("XTVERSION's answer first");
+        assert!(
+            da1.starts_with(b"\x1b[?62") && da1.ends_with(b"c"),
+            "{da1:?}"
+        );
+    }
+}

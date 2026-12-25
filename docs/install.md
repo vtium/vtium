@@ -82,7 +82,6 @@ The packages install these files:
 | `/usr/bin/vtium-font-helper` | the font helper, which vtium starts to read the fonts of a font set and draw their characters, in a sandbox and never as root. vtium-config starts it too, for its previews. Nobody runs it by hand. |
 | `/usr/lib/systemd/system/vtium@.service` | the unit that runs vtium on one VT in place of its getty |
 | `/usr/lib/systemd/system/vtium-getty@.service` | the fallback that starts a getty on the VT when vtium fails |
-| `/usr/bin/vtium-clipboard` and `/usr/bin/vticlip` | the clipboard tool. `vtium-clipboard copy` copies text from a file or a pipe to vtium's clipboard through OSC 52, and `vticlip` is a short name for it. |
 | `/usr/bin/vtium-image` | the image helper, in a build with `images`. It reads an image that a program names by its file. |
 | `/usr/lib/sysusers.d/vtium-image.conf` | the image helper's account, in a build with `images` |
 | `/usr/lib/sysusers.d/vtium-split.conf` | the accounts `vtium` and `vtium-session`, in a build with `split`. The drawing process runs as `vtium`. With `session-processes`, each console's session process runs as `vtium-session`. |
@@ -97,6 +96,8 @@ The packages install these files:
 | `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
 
 You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
+
+[vtium-tools](https://github.com/vtium/vtium-tools) holds small programs for the terminal that you install separately. `vt copy` copies text from a script to vtium's clipboard, and `vt art` [shows ANSI art](ansi-art.md).
 
 ### Build minspec, the smallest build
 
