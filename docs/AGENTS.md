@@ -66,7 +66,7 @@ Every new page needs a place in `zensical.toml`. Give the page an entry in the m
 A figure lives in `figures/`, and `figures/README.md` has a row for the figure that says what the figure shows and how the figure is made. A figure is made in one of two ways:
 
 - A hand-written SVG uses the vocabulary of the figures already there: their fonts, colors, line styles and legend. The SVG has a claim file beside the SVG, `figures/NAME.claims.tsv`, which lists each box, arrow, state and transition with the file and the symbol it rests on. Render the SVG with `rsvg-convert NAME.svg -o OUT.png` and look at the PNG at its natural size, on a light and on a dark background.
-- A picture of vtium's own output is copied from a baseline or drawn by vtium's renderer, by the command its README row gives, such as `make tui-shots` or tier 2's render. Never edit such a picture by hand. Draw the picture again.
+- A picture of vtium's own output is copied from a baseline or drawn by vtium's renderer, by the command its README row gives, such as tier 2's render. Never edit such a picture by hand. Draw the picture again.
 
 A page whose sentences rest on the code can have a claim file too, such as `concepts/security.claims.tsv`.
 
