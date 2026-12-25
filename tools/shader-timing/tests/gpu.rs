@@ -96,12 +96,16 @@ fn both_clocks_wait_for_the_gpu_to_finish_the_frame() {
         summarize(&samples)
     };
     let (gpu_light, wall_light) = time(40);
-    let (gpu_heavy, wall_heavy) = time(640);
-    // sixteen times the work takes well over four times as long, unless a
-    // clock stops before the GPU has done it
+    let (gpu_heavy, wall_heavy) = time(5120);
+    // 128 times the work takes well over four times as long, unless a clock
+    // stops before the GPU has done it. The two are this far apart because
+    // each frame also costs a time that the work does not change, about 2 ms
+    // while make gates runs every core. With sixteen times the work, that
+    // cost alone brought the correct code below the ratio in 10 of 40 runs
+    // on 32 CPUs that shared their time with 64 busy processes.
     assert!(
         wall_heavy.0 > 4.0 * wall_light.0,
-        "the CPU's clock reads {} ms for 640 rounds and {} ms for 40",
+        "the CPU's clock reads {} ms for 5120 rounds and {} ms for 40",
         wall_heavy.0,
         wall_light.0
     );
@@ -109,8 +113,8 @@ fn both_clocks_wait_for_the_gpu_to_finish_the_frame() {
         let (light, heavy) = (gpu_light.unwrap().0, gpu_heavy.unwrap().0);
         // llvmpipe's query brackets the draws faithfully only when each of
         // llvmpipe's draw threads has a CPU of its own. Then the GPU's
-        // clock also reads well over four times as long for sixteen times
-        // the work, and a query that ends before the draws reads about the
+        // clock also reads well over four times as long for the longer
+        // work, and a query that ends before the draws reads about the
         // same for both. With fewer CPUs the ratio says nothing either way:
         // a query ended before the draws passed 20 of 20 runs on 4 CPUs
         // with 32 draw threads, and 10 of 10 on 16 CPUs held by taskset,
@@ -123,7 +127,7 @@ fn both_clocks_wait_for_the_gpu_to_finish_the_frame() {
         if cpus >= 32 {
             assert!(
                 heavy > 4.0 * light,
-                "the GPU's clock reads {heavy} ms for 640 rounds and {light} ms for 40"
+                "the GPU's clock reads {heavy} ms for 5120 rounds and {light} ms for 40"
             );
         }
         // The query lies inside the CPU's clock, between the two glFinish
