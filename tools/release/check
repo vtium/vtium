@@ -14,11 +14,12 @@ moved after the run started therefore fails.
 
 `files` downloads the files the release of TAG carries, whether the release
 is a draft or published. It fails unless they are exactly the files the
-release's SHA256SUMS lists plus SHA256SUMS itself, each listed name carries
-the release's version, each file matches its SHA-256, and each file has a
-build provenance attestation that release-vendor.yml made on a GitHub-hosted
-runner from the tag TAG at COMMIT. An attestation from a dry run on a branch,
-or from another workflow, does not count.
+release's SHA256SUMS lists plus SHA256SUMS itself, each listed name begins
+with the repository's name and the release's version, each file matches its
+SHA-256, and each file has a build provenance attestation that
+release-vendor.yml made on a GitHub-hosted runner from the tag TAG at COMMIT.
+An attestation from a dry run on a branch, or from another workflow, does not
+count.
 
 STAGE is `draft` in the run that attaches the files to a draft release, and
 `published` in the check that runs once the release is published. It changes
@@ -26,9 +27,10 @@ only what the failure messages tell the person to do: a draft can still be
 fixed, and a published release has to go back to a draft first, or, once
 GitHub's immutable releases are on, cannot change at all.
 
-The script reads the repository from GITHUB_REPOSITORY and talks to GitHub
-through gh, which finds a draft release by its tag when gh's token may write
-to the repository. Each failure prints one line; under GitHub Actions the
+The script reads the repository from GITHUB_REPOSITORY, so vtium-config runs
+the same script from its pinned vtium. It talks to GitHub through gh, which
+finds a draft release by its tag when gh's token may write to the
+repository. Each failure prints one line; under GitHub Actions the
 line is an ::error:: annotation, so the run's summary names it.
 """
 
@@ -104,7 +106,7 @@ def check_is_draft(repo, tag):
 
 def check_tag(stage, repo, tag, commit):
     remake = (
-        f"Delete the tag, make it again with the signed git tag command in docs/contributing/steering.md, "
+        f"Delete the tag, make it again with git tag -a -s, as the repository's release steps say, "
         f"and push it with git push --force origin {tag}."
     )
     ref = gh_json("api", f"repos/{repo}/git/ref/tags/{tag}")
@@ -114,7 +116,7 @@ def check_tag(stage, repo, tag, commit):
     obj = ref.get("object") or {}
     if obj.get("type") != "tag":
         say_error(
-            f"The tag {tag} is a lightweight tag. A release tag is an annotated tag signed with the maintainer's PGP key. "
+            f"The tag {tag} is a lightweight tag. A release tag is an annotated tag signed with the maintainer's SSH key. "
             + recovery(stage, tag, remake)
         )
         return 1
@@ -127,7 +129,7 @@ def check_tag(stage, repo, tag, commit):
         reason = verification.get("reason") or "no reason given"
         say_error(
             f"GitHub does not verify the signature of the tag {tag}, and gives the reason {reason}. "
-            "A release tag is signed with the maintainer's PGP key, which GitHub knows from the maintainer's account. "
+            "A release tag is signed with the maintainer's SSH key, which GitHub knows from the maintainer's account. "
             + recovery(stage, tag, remake)
         )
         return 1
@@ -187,8 +189,9 @@ def check_files(stage, repo, tag, commit):
             listed[match.group(2)] = match.group(1)
 
         version = tag[1:] if tag.startswith("v") else tag
+        prefix = f"{repo.rpartition('/')[2]}-{version}"
         for name in sorted(listed):
-            if not (name.startswith(f"vtium-{version}.") or name.startswith(f"vtium-{version}-")):
+            if not name.startswith((f"{prefix}.", f"{prefix}-")):
                 problems.append(f"The {SUMS} of the {what} {tag} lists {name}, which does not carry the release's version {version}.")
 
         missing = sorted(set(listed) - set(carried))
