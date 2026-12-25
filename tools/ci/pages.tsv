@@ -52,7 +52,6 @@ docs/systemd.md	named	crates/vtium/src/	vtium's message names the page, and a te
 docs	named	crates/vtium/src/check/tests.rs	A fixture's folder is named docs.
 docs/contributing/strings.md	named	tools/strings/	The check's message names the page.
 docs/contributing/unused.md	named	tools/unused/	The check's message names the page.
-docs/contributing/steering.md	named	tools/release/	The script's messages name the page.
 docs/vt-review.md	named	tools/vt/	The VT tools' messages and help name the page.
 docs/*	named	crates/vtium-term/src/terminal/modes.rs	The test that writes the generated docs/modes.md and docs/modes.tsv names them by a placeholder.
 docs/guide/**	named	tools/vendor/test_archive.py	The test's fixture writes the page itself.
