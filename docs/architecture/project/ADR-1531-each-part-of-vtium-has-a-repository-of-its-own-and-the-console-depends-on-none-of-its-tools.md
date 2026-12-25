@@ -55,11 +55,15 @@ agent:
 observable:
   - "vtium starts, and check-config explains its file, on a machine where vtium-config is not installed."
   - "cargo tree in vtium's repository lists no crate of vtium-config or vtium-tools, in its tests or anywhere else."
-status: proposed
+status: accepted
 date: 2026-12-24
 deciders:
   - aaronsb
 extends: [ADR-1525]
+considered:
+  - operator: aaronsb
+    said: "I agree with your leans [merge the map of repositories]"
+    via: session chat, 2026-12-24, answering the steering session's table of leans
 related: [ADR-1500, ADR-1510, ADR-1522]
 ---
 
