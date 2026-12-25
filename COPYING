@@ -75,6 +75,11 @@ with the code or data it covers. Each table that a generator writes into
 crates/ is named in a paragraph below, with the source it is made from, and
 docs/scripts/notices fails when one is not.
 
+An installed vtium console carries the copyright and license notices of the
+crates that its programs link, the Rust libraries by other authors, as
+crate-notices.txt beside this file. tools/vendor/notices writes that file when
+vtium is built.
+
 GNU Unifont (crates/vtium-font/data/unifont.hex), the font vtium-font builds
 in: version 17.0.03, by Roman Czyborra, Paul Hardy and the Unifont
 contributors, dual-licensed under the SIL Open Font License 1.1 and the GNU
