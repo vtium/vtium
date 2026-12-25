@@ -574,13 +574,9 @@ fn the_vga_screen_fits_every_cp437_shade_line_and_block() {
         assert_eq!(line.chars().count(), screen.cols);
     }
     // Every shade, line and block of code page 437: its bytes B0 through DF,
-    // 16 to a row, as Unicode's CP437.TXT maps them
+    // 16 to a string, as Unicode's CP437.TXT maps them
     // (https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT).
-    let drawing = [
-        "░▒▓│┤╡╢╖╕╣║╗╝╜╛┐",
-        "└┴┬├─┼╞╟╚╔╩╦╠═╬╧",
-        "╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀",
-    ];
+    let drawing = ["░▒▓│┤╡╢╖╕╣║╗╝╜╛┐", "└┴┬├─┼╞╟╚╔╩╦╠═╬╧", "╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀"];
     for ch in drawing.iter().flat_map(|row| row.chars()) {
         assert!(sample.contains(ch), "missing {ch}");
     }
