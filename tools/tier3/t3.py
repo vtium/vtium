@@ -35,6 +35,12 @@ memory the host has available, each sized for the run's largest variant.
                                           without any. On the last run's tree, they are
                                           read from what that run recorded, and a LIST
                                           that differs is refused
+    t3.py run --vtium-config PATH         the vtium-config that the variant trial runs in
+                                          its guest; without one, trial is refused
+    t3.py check [--vtium-config PATH] [VARIANT ...]
+                                          refuse what a run would refuse of its variants
+                                          and that program, before make fetches or
+                                          provisions the guest image
 
 Paths are relative to the repository root, which is two levels above this file.
 """
@@ -253,6 +259,10 @@ def run(args, log):
         impl["features"] = build_features(variants, impl["tree_features"], log)
         impl["fonts"] = build_fonts(variants, log)
         impl["text_fonts"] = text_fonts(variants, log)
+        if any(t3_scenario.VARIANTS[v].get("vtium_config") for v in variants):
+            impl["vtium_config"] = args.vtium_config
+            log("vtium-config: %(path)s, SHA-256 %(sha256)s"
+                % t3_impl.vtium_config(args.vtium_config))
         log("tree: %s, binary %d B, %s installed"
             % (rel(impl["path"]), impl["binary_bytes"], t3_impl.mib(impl["installed_bytes"])))
         results, interrupted = t3_runner.run_variants(variants, args.jobs, impl,
@@ -481,7 +491,12 @@ def main(argv=None):
                         "minspec tree, which alone the size budget judges); a tree built here "
                         "also gets each feature its variants need; on the last run's tree, "
                         "checked against what that run recorded")
-    r.add_argument("variants", nargs="*", help="any of: " + ", ".join(t3_scenario.VARIANTS))
+    c = sub.add_parser("check")
+    for command in (r, c):
+        command.add_argument("--vtium-config", metavar="PATH",
+                             help="the vtium-config that the variant trial runs in its guest")
+        command.add_argument("variants", nargs="*",
+                             help="any of: " + ", ".join(t3_scenario.VARIANTS))
     args = ap.parse_args(argv)
     unknown = set(getattr(args, "variants", [])) - set(t3_scenario.VARIANTS)
     if unknown:
@@ -496,6 +511,11 @@ def main(argv=None):
         ap.error("--key: the arch guest's image is checked against its signing key")
     if getattr(args, "tree", None) and args.tree_target:
         ap.error("--tree names a tree built already; --tree-target builds %s" % rel(TREE))
+    errors = t3_scenario.check_vtium_config(named, getattr(args, "vtium_config", None))
+    if errors:
+        raise SystemExit("\n".join(errors))
+    if args.cmd == "check":
+        return 0
     return {"provision": provision, "run": run}[args.cmd](args, log)
 
 

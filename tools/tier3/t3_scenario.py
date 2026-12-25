@@ -828,15 +828,23 @@ VARIANTS["split-sessions-survive"] = dict(VARIANTS["split-survive"],
 # trial runs vtium as the packages build it, a console built with
 # session-processes, which builds split too, on heads-survive's machine with
 # the head file trial.conf, under an open policy. The scenario logs in on
-# its first console, and its check (t3_trial) has a program in the shell try
-# a look, which k typed on the console keeps. The variant runs only when
-# named.
+# its first console, and each of its checks (t3_trial) runs one trial on the
+# running vtium. vtium-config apply, run as root, asks for each but the
+# look's, which the agent keeps with k from a keyboard of its own, lets run
+# out, kills, interrupts after a reload, or lets go back by a restart. The
+# variant runs only when named, with the vtium-config that VTIUM_CONFIG_BIN
+# names on make's command line ("vtium_config", check_vtium_config).
+# trial-look is the same guest with the look's check alone, which a program in
+# the shell asks for, so it needs no vtium-config.
 #
 # References:
+# - ADR-1401 D12: the trial of an installed configuration, and its revert.
+# - ADR-1401 D13: the sessions that survive vtium's restart.
 # - ADR-1400 D4: the session process that the look's request crosses from.
-VARIANTS["trial"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
-                         heads="tools/tier3/guest/heads/trial.conf", policy="open",
-                         vt_switch=False, checks=list(t3_trial.CASES))
+VARIANTS["trial-look"] = dict(HEAD_VARIANT, tree_features=["split", "session-processes"],
+                              heads="tools/tier3/guest/heads/trial.conf", policy="open",
+                              vt_switch=False, checks=[t3_trial.LOOK])
+VARIANTS["trial"] = dict(VARIANTS["trial-look"], checks=list(t3_trial.CASES), vtium_config=True)
 VARIANTS["seat-logind-two"] = dict(VARIANTS["seat-logind-survive"],
                                    checks=["seat", "login-session", "two-logins"])
 # seat-logind-survive's checks under the split in seat mode under logind, on
@@ -1002,7 +1010,8 @@ REQUIREMENTS = {
     "split-fallback": "ADR-1400 D4, ADR-1401 D9",
     "split-survive": "ADR-1400 D4, ADR-1401 D13",
     "split-sessions-survive": "ADR-1400 D4, ADR-1401 D13",
-    "trial": "ADR-1400 D4",
+    "trial": "ADR-1401 D12, ADR-1401 D13",
+    "trial-look": "ADR-1400 D4",
     "novt-closed-unmatched": "ADR-1401 D3, ADR-1401 D9",
     "novt-closed-broken": "ADR-1401 D3, ADR-1401 D7",
     "novt-open": "ADR-1401 D3",
@@ -1172,6 +1181,23 @@ def tree_groups(variants, declared=()):
         else:
             groups.append([v])
     return groups
+
+
+def check_vtium_config(variants, program):
+    """Every reason `variants` cannot run with the vtium-config at the path
+    `program`, None or empty for none: a variant with "vtium_config" runs that
+    program in the guest, and nothing here builds it."""
+    needing = [v for v in variants if VARIANTS[v].get("vtium_config")]
+    if not needing:
+        return []
+    if not program:
+        return ["%s runs vtium-config, which has a repository of its own. Build it there and "
+                "name the program on make's command line: make tier3 VARIANTS=%s "
+                "VTIUM_CONFIG_BIN=PATH" % (v, v) for v in needing]
+    if not (os.path.isfile(program) and os.access(program, os.X_OK)):
+        return ["VTIUM_CONFIG_BIN names %s, which is no executable file; %s runs that program in "
+                "the guest as vtium-config" % (program, " ".join(needing))]
+    return []
 
 
 def check_tree_without(variants, features):
@@ -1364,7 +1390,8 @@ def build_disc(variant, work, impl):
     the batch file batch.conf if the variant draws a font beyond the list of a
     fresh install (t3_batch), the screens, its guest's setup, and t3-console on the guest without
     systemd, the variant's sysctl settings if it has any, vtium built with
-    its features if it names any, the test fonts if it draws with them, the
+    its features if it names any, the vtium-config that make's command line
+    names if it runs one, the test fonts if it draws with them, the
     frits it builds, the frits it installs to be generated at run time, the
     fonts of tier 3's text font set that the guest image lacks in text-fonts
     if it draws from that set (TEXT_FONTS), a
@@ -1442,6 +1469,8 @@ def build_disc(variant, work, impl):
         binary = impl["features"][VARIANTS[variant]["features"]]
         if binary is not None:
             shutil.copy(binary, os.path.join(disc, "vtium"))
+    if VARIANTS[variant].get("vtium_config"):
+        shutil.copy(impl["vtium_config"], os.path.join(disc, "vtium-config"))
     if VARIANTS[variant].get("fonts"):
         shutil.copytree(impl["fonts"], os.path.join(disc, "fonts"))
     if VARIANTS[variant].get("frits"):

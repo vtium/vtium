@@ -28,6 +28,7 @@ import pickle
 import re
 import shlex
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -5032,7 +5033,7 @@ class HeadsTest(unittest.TestCase):
                     "chvt 1 && touch pwned-chvt", "chvt $(touch %s/pwned-chvt)" % d.name,
                     "bare now", "Bare", "bare;id", "bare && touch pwned-bare",
                     "planes now", "Planes", "planes;id", "planes && touch pwned-planes",
-                    "apply-root", "trial-start kept nord", "uc-machine", "sessions now", "Sessions",
+                    "apply-root", "uc-machine", "sessions now", "Sessions",
                     "sessions;id", "session-reach 1", "session-reach;id", "Session-reach",
                     "session-restart 9", "session-restart;id",
                     "session-restart && touch pwned-restart"]
@@ -8757,13 +8758,14 @@ esac
 
 
 class TrialTest(unittest.TestCase):
-    """The live trial of a look that a program in the shell asks for
-    (t3_trial): its variant and the check's judges."""
+    """The trial of an installed configuration end to end (t3_trial,
+    ADR-1401 D12): its variant, the agent's trial requests, the verdicts
+    on their answers, and the driver's path through each check."""
 
     def test_the_variant(self):
         # vtium as the packages build it, on heads-survive's machine under
-        # an open policy, logged in, with the look's trial as a check
-        # without a baseline; it runs only when named
+        # an open policy, logged in, with its trials as checks without a
+        # baseline; it runs only when named
         v = t3_scenario.VARIANTS["trial"]
         survive = t3_scenario.VARIANTS["heads-survive"]
         for key in ("device", "cpus", "memory_mb", "renderer", "conf", "fonts", "frits"):
@@ -8775,11 +8777,16 @@ class TrialTest(unittest.TestCase):
             head = f.read().splitlines()
         self.assertIn("policy = open", head)
         self.assertIn("consoles = 2", head)
+        # the closed candidate turns this line of the installed vtium.conf
+        self.assertIn("policy = open", t3_heads.guest_conf(v).splitlines())
         self.assertEqual(t3_scenario.variant_cases("trial"), t3_trial.CASES)
-        self.assertEqual(t3_trial.CASES, ["trial-look"])
-        # the shell types the look's request and its query on the console's
-        # keyboard, and the request carries the look whole
-        for ch in t3_trial.LOOK_ASK + t3_trial.LOOK_QUERY:
+        self.assertEqual(t3_trial.CASES, ["trial-kept", "trial-revert", "trial-killed",
+                                          "trial-reload", "trial-restart", "trial-away",
+                                          "trial-look", "trial-preview"])
+        # the shell types the look's request, its query and the line that
+        # names its session on the console's keyboard, and the request
+        # carries the look whole
+        for ch in t3_trial.LOOK_ASK + t3_trial.LOOK_QUERY + t3_trial.SESSION_ASK:
             t3_qemu.char_qcodes(ch)
         sent = t3_trial.LOOK_ASK.split("trial:look:")[1].split("\\")[0]
         self.assertEqual(base64.b64decode(sent).decode(), t3_trial.LOOK_TEXT)
@@ -8796,9 +8803,235 @@ class TrialTest(unittest.TestCase):
                                             minimal.group(2)).group(1).split())
         with open(os.path.join(t3_common.HERE, "README.md")) as f:
             readme = f.read()
-        self.assertIn("make tier3 VARIANTS=trial", readme)
+        self.assertIn("make tier3 VARIANTS=trial VTIUM_CONFIG_BIN=PATH", readme)
         for case in t3_trial.CASES:
             self.assertIn("`%s`" % case, readme)
+
+    def test_the_look_s_check_runs_alone_with_no_vtium_config(self):
+        # trial-look is trial with that one check, which asks from the shell
+        # and needs no vtium-config
+        v = dict(t3_scenario.VARIANTS["trial-look"])
+        self.assertEqual(v.pop("checks"), ["trial-look"])
+        whole = {k: value for k, value in t3_scenario.VARIANTS["trial"].items()
+                 if k not in ("checks", "vtium_config")}
+        self.assertEqual(v, whole)
+        self.assertEqual([name for name, variant in t3_scenario.VARIANTS.items()
+                          if variant.get("vtium_config")], ["trial"])
+        self.assertEqual(t3_scenario.check_vtium_config(["trial-look", "2d-1280x800"], None), [])
+
+    # The answers of a guest whose trials each ended as their check wants,
+    # as the agent wrote them in tier 3.
+    CONF = ["%s conf palette = nord", "%s conf policy = open"]
+    GOOD = {
+        "kept": {
+            "start": ["kept candidate > palette = nord", "kept before 798",
+                      "kept keyboard made", "kept said trial wait 2",
+                      "kept said trial shown 2", "kept shown"],
+            "key": ["kept keyboard pressed k", "kept kept"],
+            "end": ["kept said trial wait 2", "kept said trial shown 2",
+                    "kept said trial kept 2",
+                    "kept said vtium kept the new configuration on VT 2. Someone pressed [k] at "
+                    "the console.",
+                    "kept said wrote\t/etc/vtium/vtium.conf", "kept said vts reloaded 2 ok",
+                    "kept status 0", "kept etc changed > f 644 root ./vtium.conf.bak",
+                    "kept etc changed < 7149e55c  ./vtium.conf",
+                    "kept etc changed > 261bb136  ./vtium.conf",
+                    "kept etc changed > 7149e55c  ./vtium.conf.bak",
+                    "kept conf palette = nord", "kept conf policy = open", "kept left 0",
+                    "kept staged 0", "kept after 798"]},
+        "revert": {
+            "start": ["revert candidate < palette = nord", "revert candidate > palette = solarized",
+                      "revert before 798", "revert keyboard made",
+                      "revert said trial shown 2", "revert shown"],
+            "end": ["revert said trial shown 2",
+                    "revert said trial timed-out 2",
+                    "revert said vtium-config: vtium restored the previous configuration on "
+                    "VT 2. The countdown ended before anyone pressed [k].",
+                    "revert said vtium-config did not install anything.", "revert status 1", "revert etc same",
+                    "revert conf palette = nord", "revert conf policy = open", "revert left 0",
+                    "revert staged 0", "revert after 798"]},
+        "killed": {
+            "start": ["killed candidate < palette = nord", "killed candidate > palette = solarized",
+                      "killed before 798", "killed keyboard made",
+                      "killed said trial shown 2", "killed shown"],
+            "signal": ["killed sent KILL"],
+            "end": ["killed said trial shown 2", "killed status 137", "killed etc same",
+                    "killed conf palette = nord", "killed conf policy = open", "killed left 0",
+                    "killed staged 2", "killed after 798"]},
+        "reload": {
+            "start": ["reload candidate < palette = nord", "reload candidate > palette = solarized",
+                      "reload before 798", "reload keyboard made",
+                      "reload said trial shown 2", "reload shown"],
+            "reload": ["reload reload said vtium cannot reload on VT 2 during a live trial. "
+                       "Try again when the trial ends.",
+                       "reload reload status 1"],
+            "signal": ["reload sent INT"],
+            "end": ["reload said trial shown 2", "reload said trial stopped 2",
+                    "reload said vtium-config: The live trial on VT 2 ended before you pressed "
+                    "[k]. vtium on VT 2 restored the previous configuration.",
+                    "reload said vtium-config did not install anything.", "reload status 1", "reload etc same",
+                    "reload conf palette = nord", "reload conf policy = open", "reload left 0",
+                    "reload staged 0", "reload after 798"]},
+        "restart": {
+            "start": ["restart candidate < policy = open", "restart candidate > policy = closed",
+                      "restart before 798", "restart keyboard made",
+                      "restart said trial shown 2", "restart shown"],
+            "end": ["restart said trial shown 2", "restart said trial timed-out 2",
+                    "restart said vtium-config did not install anything.", "restart status 1",
+                    "restart etc same", "restart conf palette = nord",
+                    "restart conf policy = open", "restart left 0", "restart staged 0",
+                    "restart after 0"]},
+    }
+    CASE_OF = {"kept": "trial-kept", "revert": "trial-revert", "killed": "trial-killed",
+               "reload": "trial-reload", "restart": "trial-restart"}
+
+    def parsed(self, name, part, lines=None):
+        return t3_trial.parse(self.GOOD[name][part] if lines is None else lines, name)
+
+    def verdict(self, name, end=None, key=None, reload=None, start=None):
+        """end_verdict on trial `name`'s good answers, with any part given
+        in its place."""
+        good = self.GOOD[name]
+        return t3_trial.end_verdict(
+            self.CASE_OF[name], self.parsed(name, "start", start),
+            self.parsed(name, "end", end),
+            key=self.parsed(name, "key", key) if "key" in good else None,
+            reload=self.parsed(name, "reload", reload) if "reload" in good else None)
+
+    @staticmethod
+    def swap(lines, old, new):
+        out = [new if l == old else l for l in lines]
+        assert out != lines, old
+        return out
+
+    def test_the_answers_parse_into_their_parts(self):
+        start = self.parsed("revert", "start")
+        self.assertEqual((start["candidate"], start["before"], start["keyboard"], start["state"],
+                          start["said"]),
+                         (["< palette = nord", "> palette = solarized"], 798, ["made"], "shown",
+                          ["trial shown 2"]))
+        end = self.parsed("kept", "end")
+        self.assertEqual((end["status"], end["left"], end["staged"], end["after"], end["conf"]),
+                         (0, 0, 0, 798, ["palette = nord", "policy = open"]))
+        self.assertEqual(end["etc"][0], "> f 644 root ./vtium.conf.bak")
+        self.assertEqual(self.parsed("kept", "key")["keyboard"], ["pressed k"])
+        self.assertIs(self.parsed("kept", "key")["kept"], True)
+        self.assertIs(t3_trial.parse(["kept keyboard pressed k", "kept not kept"], "kept")["kept"],
+                      False)
+        reload = self.parsed("reload", "reload")
+        self.assertEqual(reload["reload_status"], 1)
+        self.assertIn(t3_trial.RELOAD_REFUSED, reload["reload"][0])
+        self.assertEqual(self.parsed("killed", "signal")["sent"], ["KILL"])
+        ended = t3_trial.parse(["restart said trial refused 2 error no-supervisor",
+                                "restart ended 1"], "restart")
+        self.assertEqual((ended["state"], ended["status"]), ("ended", 1))
+        # another trial's lines, and lines of no trial, are not this one's
+        self.assertEqual(t3_trial.parse(["revert status 0", "refused trial-end x"], "kept"),
+                         t3_trial.parse([], "kept"))
+
+    def test_each_good_answer_passes(self):
+        for name, kind in (("kept", "nord"), ("revert", "solarized"), ("killed", "solarized"),
+                           ("reload", "solarized"), ("restart", "closed")):
+            with self.subTest(name):
+                self.assertIsNone(t3_trial.start_verdict(self.parsed(name, "start"), kind))
+                self.assertIsNone(self.verdict(name))
+
+    def test_a_trial_that_did_not_show_or_tried_the_wrong_candidate_fails(self):
+        start = self.GOOD["kept"]["start"]
+        for lines, kind, want in (
+                (self.swap(start, "kept candidate > palette = nord",
+                           "kept candidate > palette = solarized"), "nord",
+                 "the candidate does not set palette = nord alone"),
+                (start + ["kept candidate > font-name=x"], "nord",
+                 "the candidate does not set palette = nord alone"),
+                (self.GOOD["restart"]["start"][1:], "closed",
+                 "the candidate does not turn policy = open into policy = closed"),
+                (self.swap(start, "kept keyboard made", "kept keyboard none"), "nord",
+                 "the agent made no keyboard"),
+                (self.swap(start, "kept before 798", "kept before 0"), "nord",
+                 "vtium's unit ran no process before the trial"),
+                (start[:-1] + ["kept said trial refused 2 error no-supervisor", "kept ended 1"],
+                 "nord", "apply did not say that the trial shows (exit 1): "),
+                (start[:-1] + ["kept waiting"], "nord",
+                 "apply did not say that the trial shows (waiting)")):
+            with self.subTest(want):
+                got = t3_trial.start_verdict(t3_trial.parse(lines, "kept"), kind)
+                self.assertTrue(got and got.startswith(want), got)
+
+    def test_each_trial_that_ended_otherwise_than_its_check_wants_fails(self):
+        g = self.GOOD
+        cases = [
+            # k was pressed, and /etc changed with the trial kept
+            ("kept", {"key": ["kept not kept"]}, "the agent's keyboard pressed no k"),
+            ("kept", {"key": ["kept keyboard pressed k", "kept not kept"]},
+             "apply did not say the trial was kept"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept status 0", "kept status 1")},
+             "apply exited 1 after the trial was kept"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "trial kept" not in l]},
+             "apply did not say that the trial was kept"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "wrote" not in l]},
+             "apply did not write /etc/vtium/vtium.conf"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if " etc " not in l]
+                      + ["kept etc same"]},
+             "the kept trial left /etc/vtium/vtium.conf as it was"),
+            ("kept", {"end": [l for l in g["kept"]["end"] if "palette" not in l]},
+             "the installed vtium.conf does not set palette = nord"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept after 798", "kept after 812")},
+             "vtium's PID was 798 before the trial and is 812 after"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept left 0", "kept left 1")},
+             "apply left 1 private folders in /run"),
+            ("kept", {"end": self.swap(g["kept"]["end"], "kept staged 0", "kept staged 2")},
+             "apply left 2 files staged"),
+            # no key: nothing installed, /etc as it was
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert status 1", "revert status 0")},
+             "apply installed with no k pressed on the trial (exit 0)"),
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert etc same",
+                                         "revert etc changed > f 644 root ./vtium.conf.bak")},
+             "the trial that went back changed /etc/vtium: > f 644 root ./vtium.conf.bak"),
+            ("revert", {"end": [l for l in g["revert"]["end"] if "trial timed-out" not in l]},
+             "apply did not say that the trial no key answered timed out"),
+            ("revert", {"end": [l for l in g["revert"]["end"] if t3_trial.NOTHING_INSTALLED not in l]},
+             "the trial that went back does not say that nothing was installed"),
+            ("revert", {"end": self.swap(g["revert"]["end"], "revert after 798",
+                                         "revert after 0")},
+             "vtium's PID was 798 before the trial and is None after"),
+            # apply killed: it says nothing more, and vtium goes back alone
+            ("killed", {"end": self.swap(g["killed"]["end"], "killed status 137",
+                                         "killed status 1")},
+             "apply was not ended by SIGKILL: it exited 1"),
+            ("killed", {"end": g["killed"]["end"] + ["killed said trial reverted 2"]},
+             "apply, killed, still said how the trial ended"),
+            ("killed", {"end": self.swap(g["killed"]["end"], "killed etc same",
+                                         "killed etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+            # a reload during the trial is refused; Ctrl-C ends the trial
+            ("reload", {"reload": ["reload reload said vtium reloaded", "reload reload status 0"]},
+             "vtium reload during the trial exited 0"),
+            ("reload", {"reload": ["reload reload said no", "reload reload status 1"]},
+             "vtium reload during the trial did not say that a trial runs"),
+            ("reload", {"end": [l for l in g["reload"]["end"] if "trial stopped" not in l]},
+             "apply did not say that Ctrl-C stopped the trial"),
+            ("reload", {"end": self.swap(g["reload"]["end"], "reload etc same",
+                                         "reload etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+            # the closed candidate: nothing installed, policy = open kept
+            ("restart", {"end": [l for l in g["restart"]["end"] if "trial timed-out" not in l]},
+             "apply did not say that the trial no key answered timed out"),
+            ("restart", {"end": self.swap(g["restart"]["end"], "restart conf policy = open",
+                                          "restart conf policy = closed")},
+             "the installed vtium.conf does not keep policy = open"),
+            ("restart", {"end": self.swap(g["restart"]["end"], "restart etc same",
+                                          "restart etc changed > x  ./vtium.conf")},
+             "the trial that went back changed /etc/vtium"),
+        ]
+        for name, parts, want in cases:
+            with self.subTest(want):
+                got = self.verdict(name, **parts)
+                self.assertTrue(got and got.startswith(want), got)
+
+    # The agent's answer to `sessions` for vtium on tty2 as the packages
+    # build it: its root process, its drawing process and a session process.
+    SESSIONS = ["unit tty2 vtium@tty2.service %d", "drawer tty2 %d", "session tty2 %d parent %d"]
 
     def sessions(self, pid=798, drawer=True, session=True, parent=None):
         lines = ["unit tty2 vtium@tty2.service %d" % pid]
@@ -8817,10 +9050,659 @@ class TrialTest(unittest.TestCase):
         self.assertIn("no session process", judge(self.sessions(parent=5)))
         self.assertIn("runs no process", judge(["unit tty2 vtium@tty2.service 0"]))
 
+    # The journal's words once systemd restarted vtium's unit after the
+    # trial: the boot's start, then the restart and the new start.
+    RESTARTED = ("started", "restart:1", "started")
+
+    def state(self, pid=798, restarts=0, marker=False, journal=("started",)):
+        """The agent's answer to `state`, parsed; with `journal` None the
+        answer has no journal line."""
+        return t3_heads.parse_state([
+            "unit vtium@tty2.service active success - 0",
+            "restarts vtium@tty2.service running %d" % restarts,
+            "vtium %d 5.0" % pid, "fgconsole 2", "marker %s" % ("yes" if marker else "no")]
+            + ([] if journal is None else ["journal " + " ".join(journal)]))
+
+    def test_the_restart_is_one_systemd_made_and_counts_no_failure(self):
+        first = self.state()
+        self.assertIsNone(t3_trial.judge_restart(first, self.state(812, 1, journal=self.RESTARTED)))
+        self.assertIn("counted 0 restarts", t3_trial.judge_restart(first, self.state(812, 0)))
+        self.assertIn("counted 2 restarts", t3_trial.judge_restart(first, self.state(812, 2)))
+        self.assertIn("logged a failure of vtium's unit after the trial: failed:exit-code",
+                      t3_trial.judge_restart(first, self.state(
+                          812, 1, journal=("started", "failed:exit-code", "restart:1"))))
+
+    def test_no_failure_counts_only_where_the_journal_shows_the_restart(self):
+        # a journal that reads empty, or not at all, or shows nothing new
+        # since the trial, names no failure because it names nothing
+        for was, now in (((), ()), (None, None), (("started",), ("started",))):
+            with self.subTest(was=was, now=now):
+                got = t3_trial.judge_restart(self.state(journal=was),
+                                             self.state(812, 1, journal=now))
+                self.assertTrue(got and got.startswith(
+                    "the journal of vtium's unit shows no restart or start after the trial"), got)
+        # one that lost the words it read before the trial
+        got = t3_trial.judge_restart(self.state(), self.state(812, 1, journal=()))
+        self.assertTrue(got and got.startswith(
+            "the journal of vtium's unit after the trial does not begin with its journal "
+            "before"), got)
+        # a restart or a start logged since the trial is enough
+        for now in (("started", "restart:1"), ("started", "started")):
+            with self.subTest(now=now):
+                self.assertIsNone(t3_trial.judge_restart(self.state(),
+                                                         self.state(812, 1, journal=now)))
+
+    def test_the_trial_lines_are_the_ones_vtium_logs(self):
+        # Each line the trial checks read in the console log is a string of
+        # vtium's words, the root process's under the privilege split too,
+        # so a reworded line fails here and not in a VM.
+        def words(*path):
+            with open(os.path.join(t3_common.ROOT, "crates", "vtium", "src", *path,
+                                   "words.rs")) as f:
+                return " ".join(f.read().split())
+        app, broker = words("app"), words("broker")
+        for line in (self.BACK_LOGGED, t3_trial.CLOSED_LOGGED, t3_trial.TIMED_OUT_LOGGED,
+                     t3_trial.BY_RESTART):
+            self.assertIn(line, app)
+        for line in (t3_trial.CLOSED_LOGGED, t3_trial.BY_RESTART):
+            self.assertIn(line, broker)
+
     def test_the_background_is_the_color_most_of_the_screen_shows(self):
         img = types.SimpleNamespace(data=bytes((46, 52, 64)) * 5 + bytes((255, 255, 255)) * 2)
         self.assertEqual(t3_trial.background(img), (46, 52, 64))
 
+    class TrialVm:
+        """A guest that runs one trial for the driver: the agent answers
+        each request from `answers`, the screen's background is
+        `backgrounds`[phase], "before", "trial" or "after" the trial, and a
+        line typed in the shell (900) answers it. vtium's root process, 798,
+        and its drawing process, 799, log `ended` once the trial ends. With
+        `restart` a new vtium, 812, runs once the trial ends, which logs that
+        it went back by a restart and took back the session."""
+
+        def __init__(self, work, answers, backgrounds, restart=False, answering=True,
+                     ended=""):
+            self.serial = os.path.join(work, "serial.log")
+            with open(self.serial, "wb") as f:
+                f.write(b"[    7.0] vtium[798]: vt: using tty /dev/tty2\n")
+            self.answers, self.backgrounds, self.restart = answers, backgrounds, restart
+            self.answering, self.ended = answering, ended
+            self.phase, self.pid, self.restarts = "before", 798, 0
+            self.asked, self.typed, self.answered = [], [], {}
+
+        def ask(self, request, timeout=30):
+            self.asked.append(request)
+            if request.startswith("trial-start "):
+                self.phase = "trial"
+            elif request.startswith("trial-end ") and self.phase == "trial":
+                self.phase = "after"
+                with open(self.serial, "ab") as f:
+                    f.write(self.ended.encode())
+                if self.restart:
+                    self.pid, self.restarts = 812, 1
+                    with open(self.serial, "ab") as f:
+                        f.write(("[   30.0] vtium[799]: %s, and a closed policy stays closed "
+                                 "while vtium runs.\n"
+                                 "[   31.0] vtium[812]: display-group console: console 1 takes back the "
+                                 "session\n" % t3_trial.BY_RESTART).encode())
+            if request == "trial-logout 901":
+                return ["logout 901 sent"]
+            if request == "ptys":
+                prompt = 902 if "trial-logout 901" in self.asked else 901
+                rows = 29 if self.asked[-2:-1] == ["trial-logout 901"] else 30
+                return (["pty 900 pts/0 80x30 bash", "pty %d pts/1 80x%d login" % (prompt, rows),
+                         "masters %d 2" % self.pid]
+                        + ["answer %s %d" % a for a in self.answered.items()])
+            if request == "state":
+                return ["unit vtium@tty2.service active success - 0",
+                        "restarts vtium@tty2.service running %d" % self.restarts,
+                        "vtium %d 5.0" % self.pid, "fgconsole 2",
+                        "marker %s" % ("yes" if self.restart and self.phase == "trial" else "no"),
+                        "journal " + " ".join(TrialTest.RESTARTED if self.restarts
+                                              else ("started",))]
+            if request == "sessions":
+                return TrialTest.sessions(None, self.pid)
+            return self.answers.get(request, [])
+
+        def screendump(self, path, output=None):
+            return types.SimpleNamespace(
+                data=bytes(self.backgrounds[self.phase]) * 8 + bytes((255, 255, 255)))
+
+        def wait_serial(self, marker, timeout, since=0, fail=None):
+            # as the driver's does, escape sequences left out
+            with open(self.serial, "rb") as f:
+                f.seek(since)
+                if marker not in t3_qemu._ESCAPES.sub("", f.read().decode()):
+                    raise RuntimeError("no %r within %d s" % (marker, timeout))
+            return marker
+
+        def type(self, text):
+            self.typed.append(text)
+            m = re.fullmatch(r"echo \$\$ > /tmp/t3-answer-(\w+)\n", text)
+            if m and self.answering:
+                self.answered[m.group(1)] = 900
+
+    BLACK, NORD, SOLARIZED = (0, 0, 0), (46, 52, 64), (7, 54, 66)
+
+    # The line vtium logs when a trial goes back (crates/vtium/src/app/words.rs,
+    # WENT_BACK).
+    BACK_LOGGED = "vtium restored the configuration that was active before the live trial."
+    # What vtium logs as each trial ends the way its check wants: its root
+    # process why the trial goes back, and its drawing process that it went
+    # back, as in tier 3's console log.
+    WENT_BACK = "[   20.1] vtium[799]: %s\n" % BACK_LOGGED
+    ENDED = {"kept": "[   20.0] vtium[799]: vtium kept the configuration from the live trial.\n",
+             "revert": "[   20.0] vtium[799]: %s\n" % t3_trial.TIMED_OUT_LOGGED + WENT_BACK,
+             "killed": "[   20.0] vtium[798]: broker: %s\r\n" % t3_trial.CLOSED_LOGGED + WENT_BACK,
+             "reload": "[   20.0] vtium[798]: broker: %s\r\n" % t3_trial.CLOSED_LOGGED + WENT_BACK,
+             "restart": "[   20.0] vtium[799]: %s\n" % t3_trial.TIMED_OUT_LOGGED}
+    # What vtium's drawing process logs when the trial's own count ends.
+    TIMED_OUT = "[   41.0] vtium[799]: %s\n" % t3_trial.TIMED_OUT_LOGGED + WENT_BACK
+
+    def drive(self, name, answers=None, backgrounds=None, answering=True, ended=None):
+        """The check of trial `name` on a TrialVm with its good answers, or
+        `answers` in their place, whose vtium logs `ended` in place of
+        ENDED[name] once the trial ends: (caps, errors, the vm, the work
+        folder)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        good = self.GOOD[name]
+        case = self.CASE_OF[name]
+        kind = t3_trial.TRIALS[case][1]
+        answers = dict({"trial-start %s %s" % (name, kind): good["start"],
+                        "trial-key " + name: good.get("key", []),
+                        "trial-reload " + name: good.get("reload", []),
+                        "trial-signal %s KILL" % name: good.get("signal", []),
+                        "trial-signal %s INT" % name: good.get("signal", []),
+                        "trial-end " + name: good["end"]}, **(answers or {}))
+        if backgrounds is None:
+            during = {"nord": self.NORD, "solarized": self.SOLARIZED, "closed": self.BLACK}[kind]
+            backgrounds = {"before": self.BLACK, "trial": during,
+                           "after": during if name == "kept" else self.BLACK}
+        vm = self.TrialVm(d.name, answers, backgrounds, restart=name == "restart",
+                          answering=answering,
+                          ended=self.ENDED[name] if ended is None else ended)
+
+        def stable(vm_, path, settle=1.0, timeout=60, want=None, output=None):
+            img = vm_.screendump(path)
+            if want is not None and not want(img):
+                raise RuntimeError("screen settled but not in the expected state")
+            return img
+        caps, errors = {}, {}
+        with mock.patch.object(t3_trial, "wait_stable", side_effect=stable), \
+                mock.patch.object(t3_trial, "SHOWN_TIMEOUT", 0.3), \
+                mock.patch.object(t3_trial, "BACK_TIMEOUT", 0.3), \
+                mock.patch.object(t3_trial, "ANSWER_TIMEOUT", 0.5), \
+                mock.patch.object(t3_trial, "RESTART_TIMEOUT", 0.5), \
+                mock.patch.object(t3_trial, "LOG_TIMEOUT", 0.3), \
+                mock.patch.object(t3_heads, "STATE_TIMEOUT", 0.5):
+            t3_trial.CHECK_RUNS[case]({}, vm, d.name, caps, errors, LOG)
+        return caps, errors, vm, d.name
+
+    def test_each_check_runs_its_trial_and_the_shell_answers_after(self):
+        for name, middle in (("kept", ["trial-key kept"]), ("revert", []),
+                             ("killed", ["trial-signal killed KILL"]),
+                             ("reload", ["trial-reload reload", "trial-signal reload INT"]),
+                             ("restart", [])):
+            with self.subTest(name):
+                caps, errors, vm, work = self.drive(name)
+                case = self.CASE_OF[name]
+                self.assertEqual(errors, {})
+                self.assertEqual(caps, {case: os.path.join(work, case + ".ppm")})
+                kind = t3_trial.TRIALS[case][1]
+                start, end = "trial-start %s %s" % (name, kind), "trial-end " + name
+                before = ["trial-logout 901"] if name == "restart" else []
+                self.assertEqual([r for r in vm.asked if r.startswith("trial-")],
+                                 before + [start] + middle + [end])
+                # the closed policy's marker is read while the trial runs
+                during = vm.asked[vm.asked.index(start) + 1:vm.asked.index(end)]
+                self.assertEqual("state" in during, name == "restart")
+                # the line typed after the trial reached the shell
+                self.assertEqual(vm.typed, ["echo $$ > /tmp/t3-answer-%s\n" % name])
+                # the packaged shape is checked before the trial, and again
+                # once a new vtium runs
+                self.assertEqual(vm.asked.count("sessions"), 2 if name == "restart" else 1)
+
+    def test_a_screen_that_does_not_show_the_trials_palette_fails(self):
+        # the candidate's palette never shows while the trial runs
+        caps, errors, vm, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.BLACK, "after": self.NORD})
+        self.assertEqual(caps, {})
+        self.assertEqual(errors["trial-kept"],
+                         "the screen's background is #000000, not #2e3440, while the trial of "
+                         "palette = nord shows")
+        self.assertNotIn("trial-key kept", vm.asked)
+        # the old palette never comes back after a trial that went back
+        caps, errors, _, _ = self.drive("revert", backgrounds={
+            "before": self.BLACK, "trial": self.SOLARIZED, "after": self.SOLARIZED})
+        self.assertEqual(caps, {})
+        self.assertIn("not #000000, the background before the trial", errors["trial-revert"])
+        # a palette kept with k that does not stay
+        caps, errors, _, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.NORD, "after": self.BLACK})
+        self.assertIn("not #2e3440, once the trial was kept", errors["trial-kept"])
+        # a palette that a reload during the trial changed
+        caps, errors, _, _ = self.drive("killed", backgrounds={
+            "before": self.SOLARIZED, "trial": self.SOLARIZED, "after": self.BLACK})
+        self.assertIn("before the trial, so the trial's palette cannot be told from it",
+                      errors["trial-killed"])
+
+    def test_a_trial_that_went_back_by_its_own_time_limit_fails(self):
+        # vtium goes back at the end of its count whatever apply did, and
+        # the screen shows the old palette again in time for the check
+        for name in ("killed", "reload"):
+            case = self.CASE_OF[name]
+            want = "vtium did not log that the connection closed"
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+                # the drawing process's line is not the root process's
+                drawer = self.ENDED[name].replace("vtium[798]: broker: ", "vtium[799]: ")
+                caps, errors, _, _ = self.drive(name, ended=drawer)
+                self.assertTrue(errors.get(case, "").startswith(want), errors)
+        # the line apply's way back asks for, then the count's as well
+        for name in ("kept", "killed", "reload"):
+            case = self.CASE_OF[name]
+            with self.subTest(name):
+                caps, errors, _, _ = self.drive(name, ended=self.ENDED[name] + self.TIMED_OUT)
+                self.assertEqual(caps, {})
+                self.assertTrue(errors.get(case, "").startswith(
+                    "vtium logged that the trial's time ran out"), errors)
+        # the trial no key answers: vtium's own count ends it, and vtium
+        # must log so
+        case = self.CASE_OF["revert"]
+        caps, errors, _, _ = self.drive("revert", ended=self.WENT_BACK)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors.get(case, "").startswith(
+            "vtium did not log that the trial's count ended"), errors)
+        caps, errors, _, _ = self.drive("revert", ended=self.TIMED_OUT)
+        self.assertEqual(errors, {})
+        self.assertIn(case, caps)
+
+    def test_a_check_that_fails_while_the_trial_runs_still_ends_it(self):
+        # the trial's palette never shows, so the check stops before its
+        # own trial-end
+        caps, errors, vm, _ = self.drive("kept", backgrounds={
+            "before": self.BLACK, "trial": self.BLACK, "after": self.BLACK})
+        self.assertEqual(caps, {})
+        self.assertIn("while the trial of palette = nord shows", errors["trial-kept"])
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # the reload changed the palette while the trial runs
+        backgrounds = {"before": self.BLACK, "trial": self.SOLARIZED, "after": self.BLACK}
+        original = self.TrialVm.screendump
+
+        def reloaded(self_, path, output=None):
+            if os.path.basename(path) == "trial-reload-reload.ppm":
+                return types.SimpleNamespace(data=bytes(TrialTest.BLACK) * 9)
+            return original(self_, path, output)
+        with mock.patch.object(self.TrialVm, "screendump", reloaded):
+            caps, errors, vm, _ = self.drive("reload", backgrounds=backgrounds)
+        self.assertIn("after a reload during the trial", errors["trial-reload"])
+        self.assertEqual(vm.asked[-1], "trial-end reload")
+        # the agent's port fails during the trial
+        ask = self.TrialVm.ask
+
+        def broken(self_, request, timeout=30):
+            if request == "trial-key kept":
+                raise OSError("the agent's port closed")
+            return ask(self_, request, timeout)
+        with mock.patch.object(self.TrialVm, "ask", broken):
+            caps, errors, vm, _ = self.drive("kept")
+        self.assertEqual(errors["trial-kept"], "the agent's port closed")
+        self.assertEqual(vm.asked[-1], "trial-end kept")
+        # apply that had already ended when the signal was to be sent: the
+        # trial is ended once, and the check fails
+        caps, errors, vm, _ = self.drive("killed", {"trial-signal killed KILL": []})
+        self.assertIn("could not send apply SIGKILL", errors["trial-killed"])
+        self.assertEqual(vm.asked.count("trial-end killed"), 1)
+
+    def test_a_shell_that_does_not_answer_or_a_failed_verdict_fails(self):
+        caps, errors, vm, _ = self.drive("revert", answering=False)
+        self.assertEqual(caps, {})
+        self.assertTrue(errors["trial-revert"].startswith(
+            "the shell 900 did not answer a line typed after the trial"), errors)
+        # a verdict that fails: nothing is typed, nothing captured
+        end = self.swap(self.GOOD["revert"]["end"], "revert status 1", "revert status 0")
+        caps, errors, vm, _ = self.drive("revert", {"trial-end revert": end})
+        self.assertEqual((caps, vm.typed), ({}, []))
+        self.assertTrue(errors["trial-revert"].startswith("apply installed with no k pressed"))
+        # a trial that did not show is ended before the check fails, so the
+        # next check finds no trial running
+        refused = self.GOOD["restart"]["start"][:4] + [
+            "restart said trial refused 2 error no-supervisor", "restart ended 1"]
+        caps, errors, vm, _ = self.drive("restart", {"trial-start restart closed": refused})
+        self.assertEqual(caps, {})
+        self.assertTrue(errors["trial-restart"].startswith(
+            "apply did not say that the trial shows (exit 1): trial refused 2 error "
+            "no-supervisor"), errors)
+        self.assertEqual(vm.asked[-1], "trial-end restart")
+
+    def test_the_restart_must_keep_the_sessions_and_run_the_open_policy(self):
+        # a vtium that never logged the restart
+        name = "restart"
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        caps, errors, vm, _ = self.drive(name)
+        self.assertEqual(errors, {})
+        # each later step fails the check when its own condition fails
+        original = self.TrialVm.ask
+        for broken, want in (
+                (lambda r, lines: [l.replace("marker yes", "marker no") for l in lines]
+                 if r == "state" else lines,
+                 "the closed policy's marker /run/vtium/tty2.closed is missing while"),
+                (lambda r, lines: [l.replace("vtium 812", "vtium 798") for l in lines]
+                 if r == "state" else lines,
+                 "a new vtium on tty2 after the trial went back not within"),
+                (lambda r, lines: [l.replace("running 1", "running 0") for l in lines]
+                 if r == "state" else lines,
+                 "systemd counted 0 restarts of vtium's unit after the trial"),
+                (lambda r, lines: [l.replace("marker no", "marker yes") for l in lines]
+                 if r == "state" and any("vtium 812" in l for l in lines) else lines,
+                 "the new vtium runs the closed policy"),
+                (lambda r, lines: TrialTest.sessions(None, 812, session=False)
+                 if r == "sessions" and any("812" in l for l in lines) else lines,
+                 "after the restart: vtium on tty2 runs no session process"),
+                (lambda r, lines: [l for l in lines if not l.startswith("pty 902")]
+                 if r == "ptys" and any("masters 812" in l for l in lines) else lines,
+                 "after the restart: the login prompt 902 is gone"),
+                (lambda r, lines: [l.replace("masters 812", "masters 798") for l in lines]
+                 if r == "ptys" else lines,
+                 "after the restart: the new vtium 812 holds no pty master")):
+            def ask(self_, request, timeout=30, broken=broken):
+                return broken(request, original(self_, request, timeout))
+            with self.subTest(want), mock.patch.object(self.TrialVm, "ask", ask):
+                caps, errors, _, _ = self.drive(name)
+                self.assertEqual(caps, {})
+                self.assertIn(want, errors.get("trial-restart", ""))
+
+    # vtium-config apply as a fake below T3_AGENT_ROOT: it checks the
+    # bundle's MANIFEST against the installed vtium.conf, stages the
+    # candidate in vtium's run directory and says the trial shows. With a
+    # k on the agent's keyboard within 2 s it installs vtium.conf; without
+    # one it installs nothing; SIGINT stops it as Ctrl-C does. Either way
+    # it takes the staged candidate away, but SIGKILL leaves it.
+    FAKE_APPLY = r"""#!/bin/bash
+r=$T3_AGENT_ROOT
+[ "$1" = apply ] || exit 2
+d=$2
+want=$(printf 'write\tvtium.conf\t%s' "$(sha256sum < "$r/etc/vtium/vtium.conf" | cut -d' ' -f1)")
+grep -qxF "$want" "$d/MANIFEST" || { echo "vtium-config: changed"; exit 1; }
+staged=$r/run/vtium/tty2/trial
+mkdir -p "$staged" && cp "$d/vtium.conf" "$staged/vtium.conf"
+trap 'rm -r "$staged"; printf "trial stopped 2\nvtium-config did not install anything.\n"; exit 1' INT
+echo "trial wait 2"
+echo "trial shown 2"
+for _ in $(seq 20); do
+    grep -qsx k "$r/dev/uinput" && break
+    sleep 0.1
+done
+rm -r "$staged"
+if ! grep -qsx k "$r/dev/uinput"; then
+    printf 'trial timed-out 2\nvtium-config did not install anything.\n'
+    exit 1
+fi
+echo "trial kept 2"
+cp "$r/etc/vtium/vtium.conf" "$r/etc/vtium/vtium.conf.bak"
+cp "$d/vtium.conf" "$r/etc/vtium/vtium.conf"
+printf 'wrote\t/etc/vtium/vtium.conf\n'
+"""
+
+    # vtium reload during a trial, as a fake console below T3_AGENT_ROOT.
+    FAKE_RELOAD = """#!/bin/bash
+[ "$1 $2" = "reload --vt=tty2" ] || exit 2
+echo "vtium cannot reload on VT 2 during a live trial. Try again when the trial ends."
+exit 1
+"""
+
+    # The agent's keyboard, as a fake python3 on PATH: run as
+    # python3 -I -c PROGRAM DEVICE with the agent's keyboard program, it
+    # says "made", and for each line it reads writes a k to DEVICE and says
+    # "pressed k".
+    FAKE_KEYBOARD = r"""#!/bin/bash
+[ "$1 $2" = "-I -c" ] && [[ $3 == *UI_DEV_CREATE* ]] || exit 2
+echo made
+while read -r _; do
+    echo k >> "$4"
+    echo "pressed k"
+done
+"""
+
+    def trial_guest(self):
+        """A guest below a T3_AGENT_ROOT for the trial requests: the fakes
+        of vtium-config, the console, systemctl and the keyboard, and a
+        vtium.conf with a head file's lines. Returns (ask, root)."""
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        bin_dir, unit, root = (os.path.join(d.name, n) for n in ("bin", "unit", "root"))
+        for path in (bin_dir, unit, os.path.join(root, "etc/vtium/fonts"),
+                     os.path.join(root, "usr/bin"), os.path.join(root, "run"),
+                     os.path.join(root, "root"), os.path.join(root, "dev")):
+            os.makedirs(path)
+        with open(os.path.join(root, "etc/vtium/vtium.conf"), "w") as f:
+            f.write("no-blink\npalette = vga\nversion = 1\npolicy = open\n[display-group console]\n")
+        for path, text in ((os.path.join(bin_dir, "systemctl"), BuiltinFontTest.FAKE_SYSTEMCTL),
+                           (os.path.join(bin_dir, "python3"), self.FAKE_KEYBOARD),
+                           (os.path.join(root, "usr/bin/vtium-config"), self.FAKE_APPLY),
+                           (os.path.join(root, "usr/bin/vtium"), self.FAKE_RELOAD)):
+            with open(path, "w") as f:
+                f.write(text)
+            os.chmod(path, 0o755)
+        with open(os.path.join(unit, "pid"), "w") as f:
+            f.write("765\n")
+        ask = HeadsTest.start_agent(self, d.name, {
+            "PATH": bin_dir + os.pathsep + os.environ["PATH"], "T3_FAKE_UNIT": unit,
+            "T3_AGENT_ROOT": root, "T3_AGENT_TEMPLATE": os.path.join(d.name, "none")})
+
+        def stop_keyboards():
+            # a keyboard whose trial-end never came, as when a test fails
+            for pid in glob.glob(os.path.join(root, "root", "t3-trial-*", "keyboard.pid")):
+                with open(pid) as f:
+                    try:
+                        os.kill(int(f.read()), signal.SIGTERM)
+                    except (OSError, ValueError):
+                        pass
+        self.addCleanup(stop_keyboards)
+        return ask, root
+
+    def conf(self, root):
+        with open(os.path.join(root, "etc/vtium/vtium.conf")) as f:
+            return f.read()
+
+    def test_the_agent_keeps_a_trial_with_k_from_its_keyboard(self):
+        ask, root = self.trial_guest()
+        start = t3_trial.parse(ask(1, "trial-start kept nord"), "kept")
+        # the candidate drops the installed palette and puts its own at the
+        # top, above the head file's sections
+        self.assertEqual(start["candidate"], ["> palette = nord", "< palette = vga"])
+        self.assertEqual((start["before"], start["keyboard"], start["state"], start["said"]),
+                         (765, ["made"], "shown", ["trial wait 2", "trial shown 2"]))
+        self.assertIsNone(t3_trial.start_verdict(start, "nord"))
+        key = t3_trial.parse(ask(2, "trial-key kept"), "kept")
+        self.assertEqual((key["keyboard"], key["kept"]), (["pressed k"], True))
+        end = t3_trial.parse(ask(3, "trial-end kept"), "kept")
+        self.assertEqual((end["status"], end["conf"], end["left"], end["staged"], end["after"]),
+                         (0, ["palette = nord", "policy = open"], 0, 0, 765))
+        self.assertTrue(any("./vtium.conf.bak" in l for l in end["etc"]), end["etc"])
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.KEPT, start, end, key=key))
+        self.assertEqual(self.conf(root), "palette = nord\nno-blink\nversion = 1\n"
+                                          "policy = open\n[display-group console]\n")
+        # the trial's folder is gone
+        self.assertEqual(os.listdir(os.path.join(root, "root")), [])
+
+    def test_the_agent_lets_a_trial_run_out_kills_it_or_stops_it_after_a_reload(self):
+        ask, root = self.trial_guest()
+        conf = self.conf(root)
+        # no key: the trial goes back and /etc/vtium is as it was
+        start = t3_trial.parse(ask(1, "trial-start revert solarized"), "revert")
+        end = t3_trial.parse(ask(2, "trial-end revert", timeout=20), "revert")
+        self.assertEqual((end["status"], end["etc"], end["staged"]), (1, "same", 0))
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.REVERT, start, end))
+        # SIGKILL: apply says nothing more, and leaves the candidate staged
+        start = t3_trial.parse(ask(3, "trial-start killed solarized"), "killed")
+        self.assertEqual(t3_trial.parse(ask(4, "trial-signal killed KILL"), "killed")["sent"],
+                         ["KILL"])
+        end = t3_trial.parse(ask(5, "trial-end killed"), "killed")
+        self.assertEqual((end["status"], end["etc"], end["staged"]), (137, "same", 1))
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.KILLED, start, end))
+        # a signal once apply has ended is refused
+        self.assertEqual(ask(6, "trial-signal killed KILL"), ["killed refused: apply does not run"])
+        # a reload during the trial, then Ctrl-C
+        start = t3_trial.parse(ask(7, "trial-start reload solarized"), "reload")
+        reload = t3_trial.parse(ask(8, "trial-reload reload"), "reload")
+        self.assertEqual(reload["reload_status"], 1)
+        self.assertEqual(t3_trial.parse(ask(9, "trial-signal reload INT"), "reload")["sent"],
+                         ["INT"])
+        end = t3_trial.parse(ask(10, "trial-end reload"), "reload")
+        self.assertEqual(end["said"][-2:], ["trial stopped 2", "vtium-config did not install anything."])
+        self.assertIsNone(t3_trial.end_verdict(t3_trial.RELOAD, start, end, reload=reload))
+        self.assertEqual(self.conf(root), conf)
+        # the closed candidate turns the policy line alone
+        start = t3_trial.parse(ask(11, "trial-start restart closed"), "restart")
+        self.assertEqual(start["candidate"], ["< policy = open", "> policy = closed"])
+        self.assertIsNone(t3_trial.start_verdict(start, "closed"))
+        ask(12, "trial-end restart", timeout=20)
+
+    def test_the_agent_refuses_a_trial_request_it_does_not_know(self):
+        ask, _ = self.trial_guest()
+        for n, request in enumerate(("trial-start other nord", "trial-start kept red",
+                                     "trial-start kept nord extra", "trial-key ../kept",
+                                     "trial-end", "trial-signal kept TERM",
+                                     "trial-reload kept; reboot"), 1):
+            with self.subTest(request):
+                self.assertEqual(ask(n, request), ["refused " + request])
+
+class VtiumConfigTest(unittest.TestCase):
+    """The vtium-config that the variant trial runs: make's command line names
+    it (VTIUM_CONFIG_BIN), a run without it is refused before anything is
+    built or booted, and it lands in the guest at /usr/bin/vtium-config."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.program = os.path.join(self.dir.name, "built vtium-config")
+        with open(self.program, "w") as f:
+            f.write("#!/bin/sh\necho 7\n")
+        os.chmod(self.program, 0o755)
+
+    def refused(self, *argv):
+        """What t3.py `argv` is refused with, with nothing run."""
+        with mock.patch.object(t3, "run") as run, self.assertRaises(SystemExit) as e:
+            t3.main(list(argv))
+        run.assert_not_called()
+        return str(e.exception)
+
+    def test_trial_is_refused_without_the_program(self):
+        # `check` is what make runs before it fetches or provisions the image
+        for argv in (["check", "trial"], ["check", "2d-1280x800", "trial"],
+                     ["check", "--vtium-config", "", "trial"], ["run", "trial"],
+                     ["run", "--tree-target", "install-tree", "trial"]):
+            with self.subTest(argv):
+                why = self.refused(*argv)
+                self.assertIn("trial runs vtium-config", why)
+                self.assertIn("make tier3 VARIANTS=trial VTIUM_CONFIG_BIN=PATH", why)
+
+    def test_a_path_that_is_no_executable_file_is_refused(self):
+        plain = os.path.join(self.dir.name, "plain")
+        write_tree(self.dir.name, {"plain": "x"})
+        os.chmod(plain, 0o644)
+        for path in (plain, self.dir.name, os.path.join(self.dir.name, "missing"), "none"):
+            for command in ("check", "run"):
+                with self.subTest(path=path, command=command):
+                    self.assertIn("VTIUM_CONFIG_BIN names %s, which is no executable file" % path,
+                                  self.refused(command, "--vtium-config", path, "trial"))
+
+    def test_the_program_is_taken_and_other_variants_need_none(self):
+        self.assertEqual(t3.main(["check", "--vtium-config", self.program, "trial"]), 0)
+        for argv in (["check"], ["check", "2d-1280x800", "trial-look"]):
+            self.assertEqual(t3.main(argv), 0)
+        with mock.patch.object(t3, "run", side_effect=lambda args, log: args):
+            self.assertEqual(t3.main(["run", "--vtium-config", self.program,
+                                      "trial"]).vtium_config, self.program)
+
+    def make_n(self, *argv, env=None):
+        """Each t3.py command make -n shows for `argv`, as its arguments."""
+        bare = {k: v for k, v in os.environ.items()
+                if k not in ("MAKEFLAGS", "MFLAGS", "VTIUM_CONFIG_BIN")}
+        r = subprocess.run(["make", "-n", "--no-print-directory", *argv], cwd=t3_common.ROOT,
+                           capture_output=True, text=True, check=True, env=dict(bare, **(env or {})))
+        return [shlex.split(line.split("/t3.py ", 1)[1])
+                for line in r.stdout.replace("\\\n", " ").splitlines() if "/t3.py " in line]
+
+    def test_make_checks_before_the_image_and_hands_the_program_on(self):
+        for target in ("tier3", "tier3-minimal", "tier3-images"):
+            with self.subTest(target):
+                check, provision, run = self.make_n(target, "VARIANTS=trial",
+                                                    "VTIUM_CONFIG_BIN=" + self.program)
+                self.assertEqual(check, ["check", "--vtium-config", self.program, "trial"])
+                self.assertEqual(provision[0], "provision")
+                self.assertEqual(run[0], "run")
+                self.assertEqual(run[run.index("--vtium-config") + 1], self.program)
+        check, run = self.make_n("tier3-run", "VARIANTS=trial", "VTIUM_CONFIG_BIN=" + self.program)
+        self.assertEqual((check[0], run[run.index("--vtium-config") + 1]), ("check", self.program))
+        # a stale export in the shell names no program
+        for args in self.make_n("tier3", "VARIANTS=trial", env={"VTIUM_CONFIG_BIN": self.program}):
+            self.assertNotIn("--vtium-config", args)
+
+    def test_make_stops_at_the_check(self):
+        # make itself, not -n: the check fails first, so no image is fetched
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("MAKEFLAGS", "MFLAGS", "VTIUM_CONFIG_BIN")}
+        # python3 stands in for whatever make would run after the check
+        fakes = os.path.join(self.dir.name, "bin")
+        os.mkdir(fakes)
+        ran = os.path.join(self.dir.name, "ran")
+        with open(os.path.join(fakes, "python3"), "w") as f:
+            f.write('#!/bin/bash\nfor a in "$@"; do\n    if [ "$a" = check ]; then exec %s "$@"; fi\n'
+                    'done\necho "$@" >> "%s"\n' % (sys.executable, ran))
+        os.chmod(os.path.join(fakes, "python3"), 0o755)
+        env["PATH"] = fakes + os.pathsep + env["PATH"]
+        argv = ["make", "--no-print-directory", "-j4", "tier3", "VARIANTS=trial"]
+        r = subprocess.run(argv, cwd=t3_common.ROOT, capture_output=True, text=True, env=env)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("make tier3 VARIANTS=trial VTIUM_CONFIG_BIN=PATH", r.stderr)
+        self.assertFalse(os.path.exists(ran), r.stdout)
+        r = subprocess.run(argv + ["VTIUM_CONFIG_BIN=" + self.program], cwd=t3_common.ROOT,
+                           capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        with open(ran) as f:
+            self.assertEqual(len(f.read().splitlines()), 2)
+
+    def test_the_program_lands_in_the_guest(self):
+        tree = os.path.join(self.dir.name, "tree")
+        write_tree(tree, ImplementationTest.TREE)
+        impl = t3_impl.tree(tree, os.path.join(self.dir.name, "vtium-tree.tar"))
+        impl.update(vtium_config=self.program, fonts=os.path.join(self.dir.name, "fonts"))
+        os.mkdir(impl["fonts"])
+        disc = os.path.join(self.dir.name, "disc")
+        with mock.patch.object(t3_scenario, "make_iso"):
+            t3_scenario.build_disc("trial-look", self.dir.name, impl)
+            self.assertNotIn("vtium-config", os.listdir(disc))
+            t3_scenario.build_disc("trial", self.dir.name, impl)
+        # guest/setup's own lines, over a stand-in root
+        with open(os.path.join(t3_common.GUEST, "setup")) as f:
+            setup = f.read()
+        start = setup.index('if [ -f "$disc"/vtium-config ]; then')
+        block = setup[start:setup.index("\nfi\n", start) + 4]
+        self.assertGreater(start, setup.index("tar -xpf"))
+        root = os.path.join(self.dir.name, "root")
+        os.makedirs(os.path.join(root, "usr/bin"))
+        subprocess.run(["bash", "-euc", block.replace(" /usr/", " %s/usr/" % root)], check=True,
+                       env=dict(os.environ, disc=disc))
+        landed = os.path.join(root, "usr/bin/vtium-config")
+        self.assertEqual(subprocess.run([landed], capture_output=True, text=True).stdout, "7\n")
+        self.assertEqual(os.stat(landed).st_mode & 0o777, 0o755)
+
+    def test_the_report_names_the_program(self):
+        with open(self.program, "rb") as f:
+            digest = hashlib.sha256(f.read()).hexdigest()
+        self.assertEqual(t3_impl.vtium_config(self.program), {"path": self.program, "sha256": digest})
+        tree = os.path.join(self.dir.name, "tree")
+        write_tree(tree, ImplementationTest.TREE)
+        impl = t3_impl.tree(tree, os.path.join(self.dir.name, "vtium-tree.tar"))
+        self.assertNotIn("vtium_config", t3_impl.describe(impl))
+        impl["vtium_config"] = self.program
+        self.assertEqual(t3_impl.describe(impl)["vtium_config"]["sha256"], digest)
 
 
 class HandOverTest(unittest.TestCase):

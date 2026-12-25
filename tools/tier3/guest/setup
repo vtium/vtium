@@ -23,6 +23,11 @@ tree=$(sha256sum "$disc"/tree.tar | cut -d' ' -f1)
 if [ -f "$disc"/vtium ]; then
     install -m755 "$disc"/vtium /usr/bin/vtium
 fi
+# The trial variant runs vtium-config, which has a repository of its own, so
+# the tree holds none. The disc carries the one that make's command line names.
+if [ -f "$disc"/vtium-config ]; then
+    install -m755 "$disc"/vtium-config /usr/bin/vtium-config
+fi
 # vtium.conf holds the variant's whole configuration, a head variant's
 # heads, rules and looks among it, installed as an administrator would:
 # root's and written by no one else, which the start's ownership check

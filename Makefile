@@ -96,6 +96,8 @@ endef
 # pass's pages that walk vtium-config's TUI. vtium-config has a repository of
 # its own, so nothing here builds it and the default is none: the run then
 # copies no vtium-config, and those pages say so and are recorded as skip.
+# Tier 3's variant trial runs the one it names in its guest, and is refused
+# without one.
 # With images in FEATURES, make vt-install's console also starts its image
 # helper at VTIUM_DEV_IMAGE, and the helper make vt-install installs there,
 # VTIUM_IMAGE_BIN, is the release build of vtium-image unless named.
@@ -1804,12 +1806,22 @@ T3_REV = $(shell git rev-parse --short HEAD 2>/dev/null)$(if $(shell git status 
 # last run's tree takes them from that run's record and refuses a FEATURES
 # that differs.
 T3_FEATURES = $(if $(filter command line,$(origin FEATURES)),--features '$(strip $(FEATURES))')
+# The vtium-config that the variant trial runs in its guest: the one that
+# VTIUM_CONFIG_BIN names on make's command line, never a stale export.
+T3_CONFIG = $(if $(filter command line,$(origin VTIUM_CONFIG_BIN)),--vtium-config '$(VTIUM_CONFIG_BIN)')
 T3_RUN = T3_VTIUM_REV=$(T3_REV) T3_IMAGE=$(T3_IMAGE) T3_IMAGE_SHA256=$(T3_IMAGE_SHA256) \
 	T3_ARCHIVE=$(T3_ARCHIVE) $(T3_PY) $(T3_DIR)/t3.py run --jobs $(JOBS) \
-	--deadline $(T3_DEADLINE) $(T3_FEATURES)
+	--deadline $(T3_DEADLINE) $(T3_FEATURES) $(T3_CONFIG)
+
+# Refuses VARIANTS that cannot run as named, such as trial with no
+# vtium-config, before tier3-image fetches an image or boots a VM to
+# provision one.
+.PHONY: tier3-check
+tier3-check:
+	@$(T3_PY) $(T3_DIR)/t3.py check $(T3_CONFIG) $(VARIANTS)
 
 .PHONY: tier3-image
-tier3-image: ## Fetch, verify and provision tier 3's guest image, unless the cache holds one built from the same inputs (T3_IMAGES=DIR)
+tier3-image: | tier3-check ## Fetch, verify and provision tier 3's guest image, unless the cache holds one built from the same inputs (T3_IMAGES=DIR)
 	$(T3_PY) $(T3_DIR)/t3.py provision --image $(T3_IMAGE) --archive $(T3_ARCHIVE) \
 		--url $(T3_IMAGE_URL) --sha256 $(T3_IMAGE_SHA256) --key $(T3_IMAGE_KEY) \
 		--images $(T3_IMAGES)
@@ -1818,7 +1830,7 @@ tier3-image: ## Fetch, verify and provision tier 3's guest image, unless the cac
 # under the run lock, so a second run cannot rebuild the tree under a running
 # one. The recipes hold no $(MAKE), so `make -n` runs nothing.
 .PHONY: tier3
-tier3: tier3-image ## Run the five default KVM variants. Select other variants with VARIANTS="...". JOBS=N sets concurrency and FEATURES="..." selects build features.
+tier3: tier3-image ## Run the five default KVM variants. Select other variants with VARIANTS="...". JOBS=N sets concurrency and FEATURES="..." selects build features. VARIANTS=trial needs VTIUM_CONFIG_BIN=PATH, a build of vtium-config from its own repository.
 	$(T3_RUN) --tree-target install-tree $(VARIANTS)
 
 .PHONY: tier3-minimal
@@ -1843,7 +1855,7 @@ tier3-rootchecks: tier3-image ## Measure ADR-1400 D4's checks in the tier 3 gues
 	$(T3_PY) $(T3_DIR)/t3_rootchecks.py $(if $(SEATD_SRC),--seatd-source $(SEATD_SRC))
 
 .PHONY: tier3-run
-tier3-run: ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIANTS=, JOBS= as for tier3; FEATURES= the TREE was built with)
+tier3-run: tier3-check ## Tier 3 on a tree built already: the last run's, or TREE=DIR (VARIANTS=, JOBS= as for tier3; FEATURES= the TREE was built with)
 	$(T3_RUN) $(if $(TREE),--tree $(TREE)) $(VARIANTS)
 
 # Tier 3 on the guest without systemd (tools/tier3/README.md, docs/systemd.md):
