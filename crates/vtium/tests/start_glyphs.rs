@@ -6,9 +6,8 @@
 //! The TUI is `vtium-config tui`'s first screen, the Flow tab, at 100 by
 //! 30 cells: `tests/fixtures/tui-first-screen-100x30.bin` holds every byte
 //! the TUI wrote to reach it. The bytes were captured on a pty at 100x30,
-//! as `crates/vtium-config/tests/tui_pty.rs` runs the TUI against its
-//! fixture's configuration, until the screen showed the action bar's
-//! `[q] Quit`; the host's name in the top row was replaced by `host1`.
+//! on the configuration of a test fixture, until the screen showed the action
+//! bar's `[q] Quit`; the host's name in the top row was replaced by `host1`.
 //! The test writes them into the console's terminal, as the pty's output
 //! does, and counts the glyphs the frame that shows them draws from the
 //! font, as the render timer counts them.

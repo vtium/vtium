@@ -96,7 +96,7 @@ fn root() -> Result<PathBuf, String> {
         .output()
         .map_err(|e| format!("cannot run git: {e}"))?;
     if !out.status.success() {
-        return Err("make bless runs in a git checkout of vtium".to_owned());
+        return Err("make bless runs in a git checkout".to_owned());
     }
     Ok(PathBuf::from(
         String::from_utf8_lossy(&out.stdout).trim().to_owned(),

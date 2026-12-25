@@ -10,7 +10,7 @@ Tier 3's Python harness reads the same format through `tools/tier3/t3_unapproved
 
 ## The declared stores
 
-A file named `baseline-stores.conf` declares stores: a section for each, with its unapproved list, the patterns of its baselines' paths, how a row names a baseline, and the step that writes the baselines again. The module comment of `src/stores.rs` lists the keys. `make picture-sheet` and `make bless` find every file of that name in the tree and name no store in their code, so a repository with stores of its own needs only its declaration to use both.
+A file named `baseline-stores.conf` declares stores: a section for each, with its unapproved list, the patterns of its baselines' paths, how a row names a baseline, and the step that writes the baselines again. The module comment of `src/stores.rs` lists the keys. `make picture-sheet` and `make bless` find every file of that name in the tree and name no store in their code, so a repository with stores of its own needs only its declaration to use both. vtium-config's repository uses both this way. `bless` works on the git checkout it runs in, and the program `picture-sheet` on the one that `--root` names, the current folder by default.
 
 Each owner declares its own stores. `tools/baseline-stores.conf` holds those of vtium's tools and crates, and `crates/vtium-config/baseline-stores.conf` those of vtium-config, which leave with vtium-config's folders.
 

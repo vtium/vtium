@@ -63,17 +63,19 @@ pub struct Stamp {
     pub source: String,
 }
 
-/// The stamp of this version's pages.
-pub fn stamp() -> Stamp {
+/// The stamp of the pages of `version`, released on `date`, which is
+/// written as `YYYY-MM-DD`. A program that writes a page of its own gives its
+/// own version and date.
+pub fn stamp(version: &str, date: &str) -> Stamp {
     Stamp {
-        date: release_date(RELEASES, VERSION),
-        source: format!("vtium {VERSION}"),
+        date: date.to_owned(),
+        source: format!("vtium {version}"),
     }
 }
 
 /// Every page of the console, in the order `man/` lists them.
 pub fn pages() -> Vec<Page> {
-    let stamp = stamp();
+    let stamp = stamp(VERSION, &release_date(RELEASES, VERSION));
     vec![
         Page {
             file: "vtium.8",
@@ -109,6 +111,13 @@ mod tests {
 
     #[test]
     fn this_version_has_a_date() {
-        assert_eq!(stamp().date.len(), 10);
+        assert_eq!(release_date(RELEASES, VERSION).len(), 10);
+    }
+
+    #[test]
+    fn a_stamp_carries_the_version_and_the_date_of_its_caller() {
+        let stamp = stamp("9.8.7", "2031-02-03");
+        assert_eq!(stamp.source, "vtium 9.8.7");
+        assert_eq!(stamp.date, "2031-02-03");
     }
 }

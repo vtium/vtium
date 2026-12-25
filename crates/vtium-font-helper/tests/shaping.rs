@@ -1,22 +1,17 @@
-//! Clusters shaped by HarfRust in the parser's child (vtium/vtium#144):
+//! Clusters shaped by HarfRust (vtium/vtium#144):
 //! an emoji ZWJ sequence and a flag each become one glyph two cells wide,
 //! a decomposed letter draws as its precomposed glyph, a sequence the font
 //! does not ligate is left out, the answer's clusters are checked, and a
 //! built set draws them whole.
 
-#[path = "common/parser.rs"]
-mod parser;
 use vtium_testfont::ttf;
 
 use std::path::Path;
 
-use parser::Parser;
 use ttf::{FAMILY, FLAG};
-use vtium_config::frit::Hinting;
-use vtium_config::outline::{Outline, OutlineRequest, Placed, mark_fixed_pitch, rasterise};
-use vtium_config::shaping::{Ask, Kind};
-
-const BIN: &str = env!("CARGO_BIN_EXE_vtium-config");
+use vtium_font_helper::frit::Hinting;
+use vtium_font_helper::outline::{Outline, OutlineRequest, Placed, mark_fixed_pitch, rasterise};
+use vtium_font_helper::shaping::{Ask, Kind};
 
 fn key(cs: &[char]) -> Vec<u32> {
     cs.iter().map(|&c| u32::from(c)).collect()
@@ -122,16 +117,6 @@ fn a_decomposed_letter_draws_as_its_precomposed_glyph() {
     let composed = cluster(&o, &['e', '\u{301}']).expect("shaped");
     assert!(!composed.wide && !composed.color);
     assert_eq!(composed.pixels, codepoint(&o, '\u{e9}').pixels);
-}
-
-// The child shapes what the library does
-#[test]
-fn the_parsers_child_shapes() {
-    let parser = Parser::with_program(Path::new(BIN), &["--parse"]);
-    let req = request(vec![ask(&FAMILY, Kind::Emoji), ask(&FLAG, Kind::Emoji)]);
-    let o = parser.rasterise(&req).expect("rasterised");
-    assert_eq!(o, rasterise(&req).expect("rasterised"));
-    assert_eq!(o.strikes[0].clusters.len(), 2);
 }
 
 #[test]
@@ -686,7 +671,7 @@ fn a_stack_past_the_reach_is_fitted_to_the_reach() {
 #[test]
 fn a_letter_with_a_joiner_draws_one_cell_wide_against_its_right_edge() {
     let key = [BEH, ZWJ];
-    let asked = vtium_config::shaping::ask(&key.map(u32::from));
+    let asked = vtium_font_helper::shaping::ask(&key.map(u32::from));
     let o = rasterise(&request(vec![asked])).expect("rasterised");
     let init = cluster(&o, &key).expect("the initial beh");
     assert!(!init.wide, "one cell");
@@ -702,9 +687,9 @@ fn a_letter_with_a_joiner_draws_one_cell_wide_against_its_right_edge() {
 #[test]
 fn a_letter_with_vs16_and_a_joiner_is_a_joining_form_one_cell_wide() {
     let key = [BEH, '\u{fe0f}', ZWJ];
-    let asked = vtium_config::shaping::ask(&key.map(u32::from));
+    let asked = vtium_font_helper::shaping::ask(&key.map(u32::from));
     assert_eq!(asked.kind, Kind::Joining);
-    let bare = vtium_config::shaping::ask(&[BEH, ZWJ].map(u32::from));
+    let bare = vtium_font_helper::shaping::ask(&[BEH, ZWJ].map(u32::from));
     let o = rasterise(&request(vec![asked, bare])).expect("rasterised");
     let g = cluster(&o, &key).expect("the beh with U+FE0F and a joiner");
     assert!(!g.wide && !g.color, "one cell, a mask");
@@ -733,7 +718,7 @@ fn a_vocalised_letter_with_a_joiner_draws_as_a_joining_form() {
         .iter()
         .map(|k| k.as_slice())
         .chain(bare.iter().map(|k| k.as_slice()))
-        .map(|k| vtium_config::shaping::ask(&key(k)))
+        .map(|k| vtium_font_helper::shaping::ask(&key(k)))
         .collect();
     let o = rasterise(&OutlineRequest {
         cluster_width: Default::default(),
@@ -1109,7 +1094,7 @@ fn an_unplaced_mark_in_right_to_left_text_is_placed_over_its_letter() {
         cells: vec![(0, 20)],
         clusters: [accent, hamza]
             .iter()
-            .map(|k| vtium_config::shaping::ask(&key(k)))
+            .map(|k| vtium_font_helper::shaping::ask(&key(k)))
             .collect(),
         ..OutlineRequest::default()
     })
@@ -1243,14 +1228,18 @@ fn a_joining_form_the_font_draws_as_several_glyphs_is_kept() {
         cells: vec![(12, 24)],
         clusters: forms
             .iter()
-            .map(|k| vtium_config::shaping::ask(&key(k)))
+            .map(|k| vtium_font_helper::shaping::ask(&key(k)))
             .collect(),
         ..OutlineRequest::default()
     })
     .expect("rasterised");
     let mut drawn = vec![codepoint(&o, BEH).pixels.clone()];
     for k in forms {
-        assert_eq!(vtium_config::shaping::kind(&key(k)), Kind::Joining, "{k:?}");
+        assert_eq!(
+            vtium_font_helper::shaping::kind(&key(k)),
+            Kind::Joining,
+            "{k:?}"
+        );
         let g = cluster(&o, k).unwrap_or_else(|| panic!("{k:?} kept"));
         assert!(!g.wide && !g.color, "{k:?}: one cell, a mask");
         drawn.push(g.pixels.clone());
@@ -1288,7 +1277,7 @@ fn a_joining_cluster_drawn_as_its_letter_alone_is_left_out() {
         cells: vec![(0, 20)],
         clusters: keys
             .iter()
-            .map(|k| vtium_config::shaping::ask(&key(k)))
+            .map(|k| vtium_font_helper::shaping::ask(&key(k)))
             .collect(),
         ..OutlineRequest::default()
     })
@@ -1327,7 +1316,7 @@ fn a_letter_composed_with_its_mark_and_not_joined_is_left_out() {
         cells: vec![(0, 20)],
         clusters: [after, before]
             .iter()
-            .map(|k| vtium_config::shaping::ask(&key(k)))
+            .map(|k| vtium_font_helper::shaping::ask(&key(k)))
             .collect(),
         ..OutlineRequest::default()
     })
@@ -1344,10 +1333,13 @@ fn a_letter_composed_with_its_mark_and_not_joined_is_left_out() {
 
 /// HarfBuzz's subset of Noto Sans Kannada UI, which holds ka, ra and the
 /// virama, and ra's below-base form, at a 32-pixel cell, asked for `asks`.
-/// The font is one of HarfBuzz's shaping cases, which vtium-font-helper
-/// keeps in its `tests/harfbuzz/` for both crates.
+/// The font is one of HarfBuzz's shaping cases, in `tests/harfbuzz/`.
 fn kannada(asks: Vec<Ask>) -> OutlineRequest {
-    let font = std::fs::read(vtium_settings::tree::KANNADA).expect("the font");
+    let font = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/harfbuzz/fonts/3c96e7a303c58475a8c750bf4289bbe73784f37d.ttf"),
+    )
+    .expect("the font");
     OutlineRequest {
         cluster_width: Default::default(),
         font: font.into(),
