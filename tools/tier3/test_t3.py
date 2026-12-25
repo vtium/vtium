@@ -1757,7 +1757,7 @@ class UnapprovedListTest(unittest.TestCase):
         root = os.path.join(t3_common.HERE, "..", "..")
         found = subprocess.run(["git", "-C", root, "ls-files", "*" + t3_unapproved.FILE],
                                capture_output=True, text=True, check=True).stdout.split()
-        self.assertGreater(len(found), 10)
+        self.assertIn("tools/tier3/unapproved.tsv", found)
         for rel in found:
             with self.subTest(rel):
                 t3_unapproved.read(os.path.join(root, rel), rel)
