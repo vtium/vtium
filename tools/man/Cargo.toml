@@ -1,7 +1,6 @@
-# The generator of vtium's man pages: vtium(8), vtium.conf(5),
-# vtium-clipboard(1) and vtium-gallery(1), written in roff from the key
-# table, each command's own option list and the templates in templates/. Its
-# library writes the roff, which vtium-config shares for its own page.
+# The generator of vtium's man pages: vtium(8), vtium.conf(5) and
+# vtium-gallery(1), written in roff from the key table, each command's own
+# option list and the templates in templates/. Its library writes the roff, which vtium-config shares for its own page.
 # `make man` writes them into man/, and `make man-check` fails when a
 # committed page differs from what the generator writes.
 [package]
@@ -25,8 +24,6 @@ vtium-settings.workspace = true
 vtium-term.workspace = true
 # The console's own usage texts and its subcommands, for vtium(8).
 vtium = { path = "../../crates/vtium" }
-# vtium-clipboard's help, for vtium-clipboard(1).
-vtium-clipboard = { path = "../../crates/vtium-clipboard" }
 # The documentation site's address and its rule for a page's address, so
 # that a relative link in a text becomes the full address a man page shows.
 vtium-site = { path = "../site" }

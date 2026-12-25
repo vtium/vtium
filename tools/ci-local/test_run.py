@@ -50,13 +50,13 @@ class Scope(unittest.TestCase):
         )
 
     def test_a_crate_named_in_the_arguments_takes_the_workspace_s_place(self):
-        out = commands("-p", "vtium-clipboard")
+        out = commands("-p", "vtium-devices")
         for build, flags in (("all-features", ["--all-features"]), ("default", [])):
             self.assertEqual(
                 out[build],
                 [
-                    ["cargo", "nextest", "run", "--no-fail-fast", *flags, "-p", "vtium-clipboard"],
-                    ["cargo", "test", "--doc", *flags, "-p", "vtium-clipboard"],
+                    ["cargo", "nextest", "run", "--no-fail-fast", *flags, "-p", "vtium-devices"],
+                    ["cargo", "test", "--doc", *flags, "-p", "vtium-devices"],
                 ],
             )
 

@@ -4620,9 +4620,7 @@ class Package(Case):
         "etc/vtium/fonts/small/unifont-icons.vtfrit",
         "etc/vtium/fonts/small/unscii-icons.vtfrit",
         "etc/vtium/vtium.conf.example",
-        "usr/bin/vticlip",
         "usr/bin/vtium",
-        "usr/bin/vtium-clipboard",
         "usr/bin/vtium-font-helper",
         "usr/lib/systemd/system/vtium@.service",
         "usr/lib/systemd/system/vtium-getty@.service",
@@ -4633,8 +4631,6 @@ class Package(Case):
         "usr/share/licenses/vtium/OFL-1.1.txt",
         "usr/share/licenses/vtium/rgb-license.txt",
         "usr/share/licenses/vtium/tiny-skia-LICENSE",
-        "usr/share/man/man1/vticlip.1",
-        "usr/share/man/man1/vtium-clipboard.1",
         "usr/share/man/man5/vtium.conf.5",
         "usr/share/man/man8/vtium.8",
         "usr/share/vtium/pointers.svg",
@@ -4669,7 +4665,6 @@ class Package(Case):
         "usr/share/licenses/vtium/rgb-license.txt": "crates/vtium-term/gen-color-names/src/rgb-license.txt",
         "usr/share/licenses/vtium/tiny-skia-LICENSE": "crates/vtium-font-helper/licenses/tiny-skia-LICENSE",
         "usr/share/vtium/pointers.svg": "crates/vtium/install/pointers.svg",
-        "usr/share/man/man1/vtium-clipboard.1": "man/vtium-clipboard.1",
         "usr/share/man/man1/vtium-gallery.1": "man/vtium-gallery.1",
         "usr/share/man/man5/vtium.conf.5": "man/vtium.conf.5",
         "usr/share/man/man8/vtium.8": "man/vtium.8",
@@ -4712,13 +4707,12 @@ class Package(Case):
 
     def built(self, helper, image=None):
         """The stand-in builds in INSTALL_TARGET_DIR: a console that starts
-        its font helper at helper and runs vtium-config beside it, the helper
-        and vtium-clipboard; with image, a console that also starts
-        its image helper there, and the image helper."""
+        its font helper at helper and runs vtium-config beside it, and the
+        helper; with image, a console that also starts its image helper there,
+        and the image helper."""
         tool = os.path.join(os.path.dirname(helper), "vtium-config")
         files = [("minspec/vtium", f"#!/bin/sh\n# starts {helper}\n# runs {tool}\n" + (f"# and {image}\n" if image else "")),
-                 ("release/vtium-font-helper", "#!/bin/sh\n# the font helper\n"),
-                 ("release/vtium-clipboard", "#!/bin/sh\n# the clipboard tool\n")]
+                 ("release/vtium-font-helper", "#!/bin/sh\n# the font helper\n")]
         if image:
             files.append(("release/vtium-image", "#!/bin/sh\n# the image helper\n"))
         for path, text in files:
@@ -4770,7 +4764,7 @@ class Package(Case):
         self.assertEqual(builds, [
             f"VTIUM_FONT_HELPER=/usr/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/usr/bin/vtium-config VTIUM_IMAGE=unset rustc --profile minspec -p vtium --bin vtium "
             f"--target-dir {self.build} -- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --release -p vtium-font-helper -p vtium-clipboard --target-dir {self.build}"])
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --release -p vtium-font-helper --target-dir {self.build}"])
 
     def test_install_tree_stages_the_consoles_programs_and_no_vtium_config(self):
         # make install-tree builds the font helper with the target that
@@ -4802,7 +4796,7 @@ class Package(Case):
             f"VTIUM_FONT_HELPER=/opt/vt/bin/vtium-font-helper VTIUM_CONFIG_TOOL=/opt/vt/bin/vtium-config VTIUM_IMAGE=/opt/vt/bin/vtium-image rustc --frozen "
             f"--profile minspec -p vtium --bin vtium --target-dir {self.build} --features images "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
-            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-font-helper -p vtium-clipboard -p vtium-image-helper "
+            f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-font-helper -p vtium-image-helper "
             f"--target-dir {self.build}"])
 
     def test_install_finds_images_in_features_separated_by_commas(self):
@@ -4911,7 +4905,7 @@ class Package(Case):
             f"--target-dir {self.build} --features images logind gpu "
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
             "VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset VTIUM_HWACCEL=on VTIUM_DISPLAY_BUFFERS=3 build --release "
-            f"-p vtium-font-helper -p vtium-clipboard -p vtium-image-helper --target-dir {self.build}"])
+            f"-p vtium-font-helper -p vtium-image-helper --target-dir {self.build}"])
 
     def test_a_minspec_install_stages_the_frits_it_names_and_no_gallery(self):
         # ADR-1204 D9: a minspec package ships terminus and the small panels'

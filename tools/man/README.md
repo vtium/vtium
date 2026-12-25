@@ -8,7 +8,6 @@
 |---|---|
 | `vtium(8)` | The synopsis, the subcommands and their help come from the console's usage table, `notice::usage` in the vtium crate. The options that only the command line takes come from the key table. |
 | `vtium.conf(5)` | Every setting comes from the key table in vtium-settings, sorted into its sections. The sections of the file come from the text that vtium compiles in as its built-in sections. |
-| `vtium-clipboard(1)` | The page comes from the help that `vtium-clipboard --help` prints. |
 | `vtium-gallery(1)` | The page comes from the usage in the gallery script, `tools/gallery/gallery`. |
 
 The prose that no table holds, such as the units, the kernel command line and the files, lives in the templates in `templates/`. Each page carries vtium's version, and the date of that version's row in `docs/releases/index.md`.
