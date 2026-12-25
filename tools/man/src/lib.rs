@@ -1,20 +1,25 @@
 //! vtium's man pages, generated in roff from code and from the templates in
 //! `templates/`. Each page takes its facts from the code that defines them:
-//! vtium.conf(5) its keys from the key table, vtium(8) its subcommands from
-//! the console's usage table, and vtium-config(1) its commands, options and
-//! exit statuses from vtium-config's own lists. The templates hold the
-//! prose that no table holds, such as the units and the files.
+//! vtium.conf(5) its keys from the key table, and vtium(8) its subcommands
+//! from the console's usage table. The templates hold the prose that no
+//! table holds, such as the units and the files.
 //!
-//! [`pages`] writes every page; `make man` saves them in `man/`, and
-//! `make man-check` fails when a committed page differs.
+//! [`pages`] writes every page of the console; `make man` saves them in
+//! `man/`, and `make man-check` fails when a committed page differs.
+//!
+//! A tool with a man page of its own writes it with [`roff`], [`stamp`] and
+//! [`run`], in a program beside its source, as vtium-config does. This crate
+//! then builds without that tool.
 
 pub mod roff;
 
 mod clipboard;
+mod command;
 mod conf;
-mod config;
 mod console;
 mod gallery;
+
+pub use command::run;
 
 /// One page: its file name, such as `vtium.conf.5`, and its roff.
 pub struct Page {
@@ -53,29 +58,26 @@ fn release_date(index: &str, version: &str) -> String {
 }
 
 /// What each page's title line carries: its date and its source.
-pub(crate) struct Stamp {
+pub struct Stamp {
     pub date: String,
     pub source: String,
 }
 
-fn stamp() -> Stamp {
+/// The stamp of this version's pages.
+pub fn stamp() -> Stamp {
     Stamp {
         date: release_date(RELEASES, VERSION),
         source: format!("vtium {VERSION}"),
     }
 }
 
-/// Every page, in the order `man/` lists them.
+/// Every page of the console, in the order `man/` lists them.
 pub fn pages() -> Vec<Page> {
     let stamp = stamp();
     vec![
         Page {
             file: "vtium.8",
             text: console::page(&stamp),
-        },
-        Page {
-            file: "vtium-config.1",
-            text: config::page(&stamp),
         },
         Page {
             file: "vtium.conf.5",

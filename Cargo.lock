@@ -1814,6 +1814,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "vtium-config-man"
+version = "0.1.0-alpha.18"
+dependencies = [
+ "vtium-config-core",
+ "vtium-man",
+]
+
+[[package]]
 name = "vtium-config-tab-effects"
 version = "0.1.0-alpha.18"
 dependencies = [
@@ -2043,7 +2051,6 @@ version = "0.1.0-alpha.18"
 dependencies = [
  "vtium",
  "vtium-clipboard",
- "vtium-config-core",
  "vtium-settings",
  "vtium-site",
  "vtium-term",

@@ -2,10 +2,11 @@
 
 `tools/man` holds vtium-man, the program that writes vtium's man pages in roff. The pages are committed in `man/` at the root of the repository, and `make install` installs them in `PREFIX/share/man`.
 
+`vtium-config(1)` comes from a program of its own, beside vtium-config's source: [vtium-config-man](../../crates/vtium-config-man/README.md). It takes its roff writer and its commands from vtium-man's library. `make man` and `make man-check` run both programs.
+
 | Page | Where its facts come from |
 |---|---|
 | `vtium(8)` | The synopsis, the subcommands and their help come from the console's usage table, `notice::usage` in the vtium crate. The options that only the command line takes come from the key table. |
-| `vtium-config(1)` | The commands come from vtium-config's help topics. The options come from `VALUE_OPTIONS`, the table its parser reads, and the exit statuses from `EXIT_STATUS`. |
 | `vtium.conf(5)` | Every setting comes from the key table in vtium-settings, sorted into its sections. The sections of the file come from the text that vtium compiles in as its built-in sections. |
 | `vtium-clipboard(1)` | The page comes from the help that `vtium-clipboard --help` prints. |
 | `vtium-gallery(1)` | The page comes from the usage in the gallery script, `tools/gallery/gallery`. |
