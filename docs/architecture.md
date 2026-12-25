@@ -28,37 +28,19 @@ vtium (binary)
 │   └── vtium-font   glyphs: the built-in font, the glyph chunk format, sprites
 └── vtium-image      (feature `images`): the image helper's requests and replies, the `auto` budget, animation
 
-vtium-config (binary)   the editor and CLI for configuration drafts, previews, and installation
-├── vtium-font-helper   font decoders, rasterization, shaping, and pointer previews
-│   ├── vtium-font
-│   ├── vtium-platform
-│   ├── vtium-render     the pointer's bounds (constants only)
-│   ├── vtium-sandbox    the kernel probes and the landlock domain the helpers share (rustix and landlock only)
-│   ├── vtium-settings
-│   └── vtium-term       the terminal's cluster width rule
-├── vtium-config-terminal  terminal input, output, and session setup
-├── vtium-config-tui       menus, editing, previews, and the save flow
-├── vtium-config-tab-*     Fonts, Effects, Looks, Flow, Settings, and Help
-├── vtium-config-macro     reads and writes editor macros
-├── vtium-config-widgets   the frame, tabs, color roles, interface tree and key table
-│   └── vtium-widgets      drawing, keys, menus, lists and search
-│       ├── vtium-config-terminal   terminal replies and color preferences
-│       └── vtium-term              cluster widths, script positions and printable text
-├── vtium-config-core   the configuration and the commands: the drafts, the store, the installs, the flow, the font scan and the specimens
-│   ├── vtium-font-helper
-│   ├── vtium-config-widgets
-│   ├── vtium-devices
-│   ├── vtium-font
-│   ├── vtium-gpu        the console's GPU pipeline, which the Effects tab's picture of a vtlook's spatial filters draws through
-│   ├── vtium-platform
-│   ├── vtium-render     (feature `filters`) the frame filters' color tables for a look's specimen
-│   ├── vtium-settings
-│   └── vtium-term       the console's named palettes
-├── vtium-devices
+vtium-font-helper (binary)   the sandboxed program that reads font files and draws glyphs: decoders, rasterization, shaping, and pointer pictures
 ├── vtium-font
 ├── vtium-platform
+├── vtium-render     the pointer's bounds (constants only)
+├── vtium-sandbox    the kernel probes and the landlock domain the helpers share (rustix and landlock only)
 ├── vtium-settings
-└── vtium-term       the terminal's cluster width rule and its palettes
+└── vtium-term       the terminal's cluster width rule
+
+vtium-widgets     drawing, keys, menus, lists and search, for terminal programs in other repositories
+├── vtium-config-terminal   terminal input, output, session setup and color preferences; vtium-ansi uses it too
+└── vtium-term              cluster widths, script positions and printable text
+
+vtium-script-samples   the sentences that vtium-config's script sample cards show
 
 vtium-image-helper (binary, `vtium-image`)   the sandboxed program that reads and decodes pictures (feature `images`)
 ├── vtium-image
@@ -71,9 +53,9 @@ vtium-clipboard (binary, `vticlip`)   copies text to the console's clipboard fro
 
 The tree shows the workspace as it is built today. vtium-term takes vtium-image as an optional dependency, behind vtium-term's `images` feature. vtium-image depends on vtium-parse alone. It names a line of the screen by an opaque key, so it never needs vtium-term (ADR-1100 D1, D10). vtium-render, vtium-platform and the binary also take vtium-image, each behind its own `images` feature. vtium-render reads from it the placements of the images a frame draws. The binary uses it to send the image helper its requests and to check the helper's replies. It also uses it to work out the `auto` budget for image storage, and to pick the frame each animated image shows. The minspec build, the default and smallest build, links none of the image code.
 
-`vtium config` replaces the console process with the separate `vtium-config` executable (ADR-1201 D12). Its size falls outside the minspec console budget. The console starts `vtium-font-helper` to read the fonts in a font set and return rendered glyphs (ADR-1200). The editor uses the same helper for previews. The console binary contains neither the font decoders nor the outline rasterizer.
+`vtium config` replaces the console process with the separate `vtium-config` executable (ADR-1201 D12), which has [a repository of its own](https://github.com/vtium/vtium-config) (ADR-1531). It takes the crates it shares with the console from this repository. The console starts `vtium-font-helper` to read the fonts in a font set and return rendered glyphs (ADR-1200). The editor uses the same helper for previews. The console binary contains neither the font decoders nor the outline rasterizer.
 
-The console's tests take vtium-font-helper as a dev-dependency and run the font helper in a process of their own. They link none of vtium-config's crates. vtium-config's tests hold the checks that vtium-config agrees with the console, on font files and on the problems that `vtium check-config` reports.
+The console's tests take vtium-font-helper as a dev-dependency and run the font helper in a process of their own. No crate here depends on vtium-config. vtium-config's own tests hold the checks that vtium-config agrees with the console, on font files and on the problems that `vtium check-config` reports.
 
 Two crates use `unsafe`:
 
