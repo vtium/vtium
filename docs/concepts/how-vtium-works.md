@@ -34,7 +34,6 @@ The table lists the crates and where each one runs. [The architecture page](../a
 | vtium-font-helper | the font helper | Loads fonts and renders glyphs in a sandbox |
 | vtium-config | the configuration tool | Edits drafts, previews changes, and installs the configuration |
 | vtium-image-helper | the image helper | Opens the files a program names and decodes pictures |
-| vtium-clipboard | the user's session | `vtium-clipboard`, also `vticlip`, which copies its input to the console's selection through OSC 52 |
 
 ### The kernel's devices
 

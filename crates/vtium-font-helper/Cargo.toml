@@ -98,11 +98,10 @@ seccompiler = "=0.5.0"
 libc = "=0.2.191"
 
 [features]
-# What the tests and the fuzz targets use of the helper and nothing else
-# does: the parent's wall-clock bound on the parser, the family search
-# with no gate, and the encoders of the requests the console writes
-# itself. Only [dev-dependencies] lines and the fuzz targets' manifest turn
-# it on, so no shipped binary carries it.
+# Integration tests and fuzz targets can read and write the helper's
+# frames, run the parser's parent and search for families with no gate.
+# Only dev-dependencies and fuzz targets turn this on. Applications
+# use the client, which speaks the protocol for them.
 test-hooks = []
 
 [dev-dependencies]

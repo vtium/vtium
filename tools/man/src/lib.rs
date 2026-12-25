@@ -13,7 +13,6 @@
 
 pub mod roff;
 
-mod clipboard;
 mod command;
 mod conf;
 mod console;
@@ -84,10 +83,6 @@ pub fn pages() -> Vec<Page> {
         Page {
             file: "vtium.conf.5",
             text: conf::page(&stamp),
-        },
-        Page {
-            file: "vtium-clipboard.1",
-            text: clipboard::page(&stamp),
         },
         Page {
             file: "vtium-gallery.1",

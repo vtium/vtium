@@ -7,7 +7,7 @@
 //! console started it as, and answers in the strike chunk format the
 //! console already reads.
 //!
-//! A client that gives `--protocol N` first reads a [`FRAME_GREETING`]
+//! A client that gives `--protocol N` first reads a `FRAME_GREETING`
 //! before it sends a request. The helper names its [`PROTOCOL`], its
 //! [`DESCRIPTION_REVISION`] and its release version. The console starts
 //! the helper without that option and sends its first request at once.
@@ -23,7 +23,7 @@
 //! cell's coverage in order: the codepoints it names (the screen's), then
 //! printable Latin, punctuation, arrows, box drawing and geometric shapes
 //! ([`LATIN_AND_BOX`]), then the rest of
-//! the frit's coverage, skipping what the console holds, one [`BATCH`] at
+//! the frit's coverage, skipping what the console holds, one `BATCH` at
 //! a time; between batches the helper takes any waiting request, so a
 //! request waits at most one batch. A stop ends a cell's fill, as when the
 //! console's store is full or no display draws at the cell, and is answered
@@ -42,7 +42,7 @@
 //! keeps what it sent only for the request that sent it, so it sends a
 //! glyph once within one ask or one fill; the console's store is the one
 //! record of what the console holds (ADR-1200 D18). The helper exits once
-//! it has no request and no fill for [`HELPER_IDLE_MS`], or when the
+//! it has no request and no fill for `HELPER_IDLE_MS`, or when the
 //! console closes its end and its work is done.
 //!
 //! A fifth request, a sources query, is vtium-config's own and the console
@@ -53,12 +53,12 @@
 //!
 //! The console sends one more request first to each helper it starts: the
 //! active fonts, which the helper's sources read alone from then on
-//! ([`ActiveAsk`]). It names the paths the batch lists and the account
+//! (`ActiveAsk`). It names the paths the batch lists and the account
 //! whose files pass the trust rule beside root's. vtium-config's own
 //! previews send none, so they read any font a frit names, in
 //! vtium-config's window, through the same sandbox.
 //!
-//! A description is vtium-config's own as well ([`DescribeAsk`]). It names
+//! A description is vtium-config's own as well (`DescribeAsk`). It names
 //! one font file, which the helper reads through its gate and answers at
 //! once with what the file holds: its faces, their names, sizes and
 //! coverage. The Fonts tab, `fonts --files` and `apply` learn what a font
@@ -128,9 +128,9 @@
 //!          kind 12 a sources query's answer for a frit the helper draws
 //!          nothing from (UTF-8 reason); kind 13 how an ask of kind 7
 //!          made its superscript and subscript glyphs, once before its
-//!          done frame ([`Made::encode_all`]); kind 14 the parts of the
+//!          done frame (`Made::encode_frame`); kind 14 the parts of the
 //!          helper's sandbox in force, once before its first answer
-//!          ([`FRAME_SANDBOX`], a u32 of bits and reasons); kind 15 a coverage
+//!          (`FRAME_SANDBOX`, a u32 of bits and reasons); kind 15 a coverage
 //!          query's answer, the count u32 and each codepoint u32 of the
 //!          letters asked that the frit covers, then the family of an
 //!          installed font that covers the most of the rest (UTF-8, empty
@@ -193,7 +193,7 @@
 //! - ADR-1309 D5: the pointer ask, its answer frames and the console's checks of them.
 //!
 //! Little-endian throughout. The console checks every frame before it
-//! trusts it: the length against [`FRAME_BYTES_MAX`] before it allocates,
+//! trusts it: the length against `FRAME_BYTES_MAX` before it allocates,
 //! a set through vtium-font's reader, every strike at the cell and in the
 //! style asked for, an ask's glyphs and clusters among those it asked for,
 //! and a fill's among those it does not hold, with no cluster.
@@ -218,7 +218,7 @@
 //! script glyph from another source than that. An outline source's glyph
 //! is rasterised at two thirds of the size its normal glyph is drawn at,
 //! never scaled from a full-size raster, and stands on the script baseline
-//! ([`script_baseline`], ADR-1202 D2). A color glyph is scaled once from
+//! (`script_baseline`, ADR-1202 D2). A color glyph is scaled once from
 //! its source to two thirds of its cells and placed against the cell's top
 //! or bottom (ADR-1202 D5). A bitmap source's glyph is drawn upright and
 //! unstyled in the text band and made small by vtium-font's script rule
@@ -268,6 +268,9 @@ use vtium_platform::vt::font::ConsoleFont;
 use vtium_render::POINTER_SIDE_MAX;
 
 pub use crate::made::Made;
+/// For tests that check why the helper could not apply a filter.
+#[cfg(any(test, feature = "test-hooks"))]
+#[doc(inline)]
 pub use crate::seccomp::Missing;
 use crate::sources::Gate;
 
@@ -279,35 +282,42 @@ mod sandbox;
 mod wire;
 mod words;
 
-pub use args::{Asked, parse, run};
+pub use args::run;
+/// For tests that check the command line without starting the helper.
+#[cfg(any(test, feature = "test-hooks"))]
+pub use args::{Asked, parse};
 use engine::REGULAR;
 pub use engine::{
     DrawsNothing, Engine, Found, LeftOut, MadeSet, OwnCell, Paths, Step, default_fit,
     outline_version, steps,
 };
-pub(crate) use sandbox::status_ids;
-pub use sandbox::{NoDomain, SHED_VAR, command};
-pub use wire::{
-    ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_MADE, ASK_PARTS, ActiveAsk, BATCH,
-    COVERAGE, DESCRIBE, DescribeAsk, FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE,
-    FRAME_DESCRIPTION, FRAME_DONE, FRAME_DRAWS_NOTHING, FRAME_FAILED, FRAME_FILL, FRAME_FILLED,
-    FRAME_GLYPHS, FRAME_GREETING, FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL,
-    FRAME_NO_POINTER, FRAME_NO_TEXT_FONT, FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER,
-    FRAME_READ, FRAME_READING, FRAME_SANDBOX, FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING,
-    FritText, HELD_RANGES_MAX, LATIN_AND_BOX, LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING,
-    NO_POINTER_REFUSED, OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG,
-    POINTER_XCURSOR, PointerAsk, PointerFile, PointerPicture, READING, REASON_BYTES_MAX,
-    REQUEST_MAGIC, Request, SANDBOX_DOMAIN, SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK,
-    SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP, Sandboxed, ServeRequest,
-    cluster_width_code, doubled_code, read_request, script_baseline, script_code, script_of,
-    shape_code, shape_of, style_code, style_of, write_frame,
-};
-use wire::{FRAME_SET, cell_payload, failed, glyph_payload, len32, put32, reason, spaced_payload};
+/// For tests that compare the sandbox report with the kernel's answer.
 #[cfg(any(test, feature = "test-hooks"))]
-pub use wire::{leave_out_request, reading_request};
+pub use sandbox::NoDomain;
+pub(crate) use sandbox::status_ids;
+
+// The client reads the same frames the helper writes. Only tests and
+// fuzz targets outside this crate need to speak the protocol themselves.
+pub(crate) use wire::*;
+/// For tests and fuzz targets that exchange frames directly with the helper.
+#[cfg(any(test, feature = "test-hooks"))]
+pub use wire::{
+    ACTIVE, ACTIVE_BYTES_MAX, ACTIVE_PATH_MAX, ASK, ASK_PARTS, ActiveAsk, COVERAGE, DescribeAsk,
+    FILL, FIRST_MAX, FRAME_BYTES_MAX, FRAME_COVERAGE, FRAME_DESCRIPTION, FRAME_DONE,
+    FRAME_DRAWS_NOTHING, FRAME_FAILED, FRAME_FILL, FRAME_FILLED, FRAME_GLYPHS, FRAME_GREETING,
+    FRAME_MADE, FRAME_NO_DESCRIPTION, FRAME_NO_OWN_CELL, FRAME_NO_POINTER, FRAME_NO_TEXT_FONT,
+    FRAME_OUTLINE_CELL, FRAME_OWN_CELL, FRAME_POINTER, FRAME_READ, FRAME_READING, FRAME_SANDBOX,
+    FRAME_SOURCES, FRAME_STOPPED, FRAME_WARNING, LEAVE_OUT, NAME_BYTES_MAX, NO_POINTER_MISSING,
+    OTHER_BUILD, OWN_CELL, POINTER, POINTER_HEIGHTS_MAX, POINTER_SVG, POINTER_XCURSOR, PointerAsk,
+    PointerFile, READING, REASON_BYTES_MAX, REQUEST_MAGIC, Request, SANDBOX_DOMAIN,
+    SANDBOX_DOMAIN_SHIFT, SANDBOX_FALLBACK, SANDBOX_SECCOMP_SHIFT, SANDBOX_SOCKETS, SOURCES, STOP,
+    ServeRequest, leave_out_request, read_request, reading_request, script_baseline, script_of,
+    shape_code, write_frame,
+};
+pub use wire::{FritText, LATIN_AND_BOX, PointerPicture};
 
 /// The layout and meaning of requests and replies. Raise this number
-/// and change [`REQUEST_MAGIC`] together, so that clients which start the
+/// and change `REQUEST_MAGIC` together, so that clients which start the
 /// helper without a greeting also refuse a different layout. The console
 /// keeps copies in `vtium/src/helper/wire.rs` and `vtium/src/pointer_file.rs`.
 pub const PROTOCOL: u32 = 1;
@@ -320,11 +330,11 @@ const _: () = assert!(PROTOCOL > 0 && DESCRIPTION_REVISION > 0);
 
 /// How long the helper waits for a request before it exits (the operator,
 /// 2026-10-28; ADR-1301 D2).
-pub const HELPER_IDLE_MS: u64 = 60_000;
+const HELPER_IDLE_MS: u64 = 60_000;
 /// The helper's CPU time over its life, in seconds: the kernel ends it
 /// past this, and the console's next request starts another, a bounded
 /// number of times a boot (the console's `RESTARTS_MAX`).
-pub const HELPER_SECONDS: u64 = 300;
+const HELPER_SECONDS: u64 = 300;
 
 /// A coverage query's answer ([`FRAME_COVERAGE`]): which of `letters` the
 /// frit's sorted `coverage` holds, and the family of an installed font
@@ -516,6 +526,8 @@ fn start_reader<R: Read>(open: impl FnOnce() -> Option<R> + Send + 'static) -> R
 /// or until `idle` passes with no request and no fill, writing the
 /// answers to `out`. Returns the exit status: 0 at the input's end or the
 /// idle exit, 1 on a malformed request or a write that fails.
+/// For tests that run the helper on their own streams.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn serve(
     input: impl Read + Send + 'static,
     out: &mut dyn Write,
@@ -529,7 +541,7 @@ pub fn serve(
 struct Work<'p> {
     paths: &'p Paths,
     /// Which font files the frits' sources may read: those the console's
-    /// last [`ActiveAsk`] names.
+    /// last `ActiveAsk` names.
     gate: Gate,
     /// Each frit's engine, by its name and text, so a frit whose text
     /// changes is read again.
@@ -690,7 +702,7 @@ impl Work<'_> {
                         },
                     ) => {
                         let lines: Vec<String> = std::iter::once(nothing.line_text())
-                            .chain(found.left_out.iter().map(LeftOut::line_text))
+                            .chain(found.left_out.iter().map(LeftOut::source_line))
                             .chain(found.differs.iter().map(crate::needs::Differs::line_text))
                             .collect();
                         write_frame(out, FRAME_SOURCES, lines.join("\n").as_bytes())
@@ -709,7 +721,7 @@ impl Work<'_> {
                         let lines: Vec<String> = engine
                             .left_out()
                             .iter()
-                            .map(LeftOut::line_text)
+                            .map(LeftOut::source_line)
                             .chain(
                                 engine
                                     .differs()
@@ -780,7 +792,7 @@ impl Work<'_> {
         }
         match result {
             Ok(()) if request.kind == ASK_MADE => {
-                write_frame(out, FRAME_MADE, &Made::encode_all(&made))?;
+                write_frame(out, FRAME_MADE, &Made::encode_frame(&made))?;
                 write_frame(out, FRAME_DONE, &[])
             }
             Ok(()) => write_frame(out, FRAME_DONE, &[]),

@@ -71,8 +71,9 @@ fn text(bytes: Vec<u8>, max: usize) -> Option<String> {
 /// count saturates at `usize::MAX`, which passes every bound.
 ///
 /// vtium drops a copy whose length then passes [`CLIPBOARD_MAX`].
-/// vtium-clipboard counts a text's length with this function too, so it
-/// refuses exactly the texts that vtium would drop.
+/// `vt copy`, the tool in vtium-tools that copies text for a script, refuses
+/// exactly the texts that vtium would drop, and its tests compare its count
+/// with this function's.
 pub fn clipboard_len(bytes: &[u8]) -> usize {
     bytes.utf8_chunks().fold(0, |len, chunk| {
         let replaced = if chunk.invalid().is_empty() { 0 } else { 3 };

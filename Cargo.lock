@@ -292,12 +292,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fastrand"
-version = "2.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
-
-[[package]]
 name = "fdeflate"
 version = "0.3.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -359,17 +353,6 @@ dependencies = [
  "futures-task",
  "pin-project-lite",
  "slab",
-]
-
-[[package]]
-name = "getrandom"
-version = "0.4.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "300e883d756b2e4ec94e02791f39b04b522276138852cfc41d9fb7e904106099"
-dependencies = [
- "cfg-if",
- "libc",
- "r-efi",
 ]
 
 [[package]]
@@ -789,12 +772,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "r-efi"
-version = "6.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
-
-[[package]]
 name = "ratatui-core"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1113,19 +1090,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tempfile"
-version = "3.27.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
-dependencies = [
- "fastrand",
- "getrandom",
- "once_cell",
- "rustix",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "thiserror"
 version = "2.0.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1338,30 +1302,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "vtium-ansi"
-version = "0.1.0-alpha.18"
-dependencies = [
- "nix",
- "rustix",
- "tempfile",
- "vtium-config-terminal",
- "vtium-term",
-]
-
-[[package]]
 name = "vtium-broker-protocol"
 version = "0.1.0-alpha.18"
 dependencies = [
  "libc",
  "rustix",
-]
-
-[[package]]
-name = "vtium-clipboard"
-version = "0.1.0-alpha.18"
-dependencies = [
- "rustix",
- "vtium-term",
 ]
 
 [[package]]
@@ -1478,7 +1423,6 @@ name = "vtium-man"
 version = "0.1.0-alpha.18"
 dependencies = [
  "vtium",
- "vtium-clipboard",
  "vtium-settings",
  "vtium-site",
  "vtium-term",

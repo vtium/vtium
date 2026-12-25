@@ -20,7 +20,7 @@ use crate::serve::words;
 
 /// The variable the helper sets when it starts itself again without the
 /// descriptors it inherited, so it does so once.
-pub const SHED_VAR: &str = "VTIUM_FONT_HELPER_SHED";
+const SHED_VAR: &str = "VTIUM_FONT_HELPER_SHED";
 
 /// The descriptors above standard error this process holds: each number
 /// `/proc/self/fd` lists that still names a file once the listing's own
@@ -293,10 +293,6 @@ pub(super) fn sandbox(on: bool) -> Result<Sandboxed, String> {
 /// for, the helper installs no seccomp filter and enters no landlock
 /// domain. A failure to sandbox is written as a failed
 /// frame, so the console logs it.
-pub fn command(paths: &Paths, sandboxed: bool) -> u8 {
-    start(paths, sandboxed, None)
-}
-
 pub(super) fn start(paths: &Paths, sandboxed: bool, protocol: Option<u32>) -> u8 {
     let mut out = io::stdout().lock();
     if let Some(why) = shed_inherited() {

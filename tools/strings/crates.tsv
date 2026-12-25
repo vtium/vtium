@@ -19,8 +19,6 @@ vtium-settings
 # the bounds' table, whose text only the crate's README shows
 !vtium-settings/src/bounds.rs
 vtium
-vtium-clipboard
-vtium-ansi
 vtium-devices
 vtium-session-protocol
 vtium-broker-protocol

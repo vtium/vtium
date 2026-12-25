@@ -231,12 +231,12 @@ pub(super) const fn scripts(
     }
 }
 
-/// Single and double lines cross in each combination. The viewer's VGA
+/// Single and double lines cross in each combination. The VGA
 /// face repeats the eighth pixel in the ninth column of horizontal lines.
 ///
 /// References:
 /// - ADR-1010 D8: the picture of VGA shades and line drawing.
-/// - ADR-1011 D1: the viewer's Classic font sets.
+/// - ADR-1011 D1: the font sets of ANSI art.
 const VGA: &[u8] = concat!(
     "┌───┬───┐ ╔═══╦═══╗ ╒═══╤═══╕ ╓───╥───╖\r\n",
     "│░░░│▒▒▒│ ║░░░║▒▒▒║ │░░░│▒▒▒│ ║░░░║▒▒▒║\r\n",
@@ -567,15 +567,17 @@ fn the_vga_screen_fits_every_cp437_shade_line_and_block() {
         .iter()
         .map(|case| &case.screen)
         .find(|s| s.name == "ansi-ibm-vga-9x16")
-        .expect("a screen for the viewer's VGA font set");
+        .expect("a screen for the VGA font set of ANSI art");
     let sample = std::str::from_utf8(screen.bytes).expect("UTF-8");
     assert_eq!(sample.lines().count(), screen.rows);
     for line in sample.lines() {
         assert_eq!(line.chars().count(), screen.cols);
     }
-    // The three rows from B0 through DF contain the whole set.
-    let table = include_str!("../../../../crates/vtium-ansi/src/cp437.txt");
-    for ch in table.lines().skip(11).take(3).flat_map(str::chars) {
+    // Every shade, line and block of code page 437: its bytes B0 through DF,
+    // 16 to a string, as Unicode's CP437.TXT maps them
+    // (https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/PC/CP437.TXT).
+    let drawing = ["░▒▓│┤╡╢╖╕╣║╗╝╜╛┐", "└┴┬├─┼╞╟╚╔╩╦╠═╬╧", "╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀"];
+    for ch in drawing.iter().flat_map(|row| row.chars()) {
         assert!(sample.contains(ch), "missing {ch}");
     }
 }

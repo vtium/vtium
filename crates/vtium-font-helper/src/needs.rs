@@ -55,7 +55,7 @@ impl Differs {
     /// the character as `U+XXXX`, the font's version or the file's
     /// SHA-256. A reader of the answer that knows only the `missing` and
     /// `refused` lines skips these.
-    pub fn line_text(&self) -> String {
+    pub(crate) fn line_text(&self) -> String {
         let (kind, value) = match &self.what {
             Differ::Lacks(c) => ("lacks", format!("U+{c:04X}")),
             Differ::Older(found) => ("older", found.clone()),
@@ -72,7 +72,7 @@ impl Differs {
 
     /// The font a sources query's line `text` names, `None` for a line
     /// that is not one.
-    pub fn parse(text: &str) -> Option<Differs> {
+    pub(crate) fn parse(text: &str) -> Option<Differs> {
         let mut f = text.splitn(4, '\t');
         let kind = f.next()?;
         let line = f.next()?.parse().ok()?;
@@ -118,7 +118,7 @@ impl Shared {
     /// and a tab before each other file. A tab or a line break in a path
     /// becomes a blank. A reader of the answer that knows only the other
     /// kinds of line skips it.
-    pub fn line_text(&self) -> String {
+    pub(crate) fn line_text(&self) -> String {
         let clean = |t: &str| t.replace(['\t', '\n'], " ");
         let mut text = format!(
             "shares\t{}\t{}\t{}",
@@ -135,7 +135,7 @@ impl Shared {
 
     /// The source a sources query's line `text` names, `None` for a line
     /// that is not one.
-    pub fn parse(text: &str) -> Option<Shared> {
+    pub(crate) fn parse(text: &str) -> Option<Shared> {
         let mut f = text.split('\t');
         if f.next()? != "shares" {
             return None;

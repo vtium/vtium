@@ -23,7 +23,9 @@
 //!
 //! The crate's binary, `vtium-font-helper`, is the helper's own program,
 //! which the console and vtium-config start ([`serve::run`]); it links none
-//! of vtium-config's TUI. vtium-config re-exports each module at its root.
+//! of vtium-config's TUI. Other programs ask the helper questions through
+//! [`client`]. The `test-hooks` feature lets integration tests and fuzz
+//! targets work with the frames directly.
 
 /// A message made once from `format!`'s arguments and kept for the rest of
 /// the run, for a reader whose errors are `&'static str` and whose message
