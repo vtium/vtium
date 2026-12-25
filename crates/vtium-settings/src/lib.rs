@@ -54,7 +54,8 @@
 //! Fonts tab share: the folders the console searches, the paths it
 //! takes, and the source each file's extension names. [`trial`] holds the
 //! text of OSC 50's trial of a look: the look's section, and the font set
-//! it carries where that set exists only in a client's draft.
+//! it carries where that set exists only in a client's draft. [`features`]
+//! names the features a build of the console can have.
 //!
 //! References:
 //! - ADR-1201 D1: the key table that vtium-config shows.
@@ -77,6 +78,7 @@ mod config;
 pub mod control;
 pub mod cullet;
 mod error;
+pub mod features;
 mod file;
 mod findings;
 pub mod fit;
@@ -101,6 +103,8 @@ mod scratch;
 mod split;
 pub mod state;
 pub mod translation;
+#[cfg(any(test, feature = "test-hooks"))]
+pub mod tree;
 pub mod trial;
 pub mod vtlook;
 pub mod words;
@@ -115,7 +119,8 @@ pub use conf::{ConfEdit, Edit, KeyLine, edit_conf, key_line, setting, switch};
 #[cfg(any(test, feature = "test-hooks"))]
 pub use config::value_for;
 pub use config::{
-    Config, Drawn, Head, LABEL_MAX, Label, Look, Rule, Setting, TEMPLATE, Target, WhenDisplayLost,
+    Config, Drawn, EXAMPLE, Head, LABEL_MAX, Label, Look, Rule, Setting, TEMPLATE, Target,
+    WhenDisplayLost,
 };
 pub use error::{
     At, AtStart, Drops, Error, Fate, Mend, Note, PolicyFault, Problem, Quoted, Reason, Refusal,

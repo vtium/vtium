@@ -662,7 +662,7 @@ install-tree: font-files-check minspec config-release clipboard-release $(if $(I
 	install -dm755 $(DESTDIR)/usr/share/terminfo
 	tic -x -o $(DESTDIR)/usr/share/terminfo $(VTIUM_INSTALL)/xterm-vtium.ti
 	tic -x -o $(DESTDIR)/usr/share/terminfo $(VTIUM_INSTALL)/kmscon.ti
-	install -Dm644 $(VTIUM_INSTALL)/vtium.conf.example $(DESTDIR)/etc/vtium/vtium.conf.example
+	install -Dm644 crates/vtium-settings/templates/vtium.conf.example $(DESTDIR)/etc/vtium/vtium.conf.example
 	$(call install_frits,$(frit_files),$(call layer_paths,$(FRIT_LAYERS)))
 	install -Dm644 -t $(DESTDIR)/usr/share/doc/vtium/examples $(VTIUM_INSTALL)/examples/71-vtium-local.rules $(VTIUM_INSTALL)/examples/vtium.hwdb
 	install -Dm644 $(VTIUM_INSTALL)/pointers.svg $(DESTDIR)/usr/share/vtium/pointers.svg
@@ -866,7 +866,7 @@ endif
 ifneq ($(SPLIT),)
 	install -Dm644 $(VTIUM_INSTALL)/vtium-split.conf $(DESTDIR)$(PREFIX)/lib/sysusers.d/vtium-split.conf
 endif
-	install -Dm644 $(VTIUM_INSTALL)/vtium.conf.example $(DESTDIR)/etc/vtium/vtium.conf.example
+	install -Dm644 crates/vtium-settings/templates/vtium.conf.example $(DESTDIR)/etc/vtium/vtium.conf.example
 	$(call install_frits,$(frit_files),$(call layer_paths,$(FRIT_LAYERS)))
 # The sets and layers name the font files by their path under /usr, so for
 # another PREFIX make install rewrites that path in each one it staged. With

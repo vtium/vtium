@@ -84,7 +84,7 @@ An error in a section never drops a top-level key. vtium drops the section or th
 
 vtium accepts these older names: `grab-paste` is `key-paste`, `grab-reboot` is `key-reboot`, `grab-power-off` is `key-power-off`, `grab-suspend` is `key-suspend`, and `head-consoles-max` is `display-group-consoles-max`. It reports the lines to update. If both names appear in one source, the current name wins.
 
-`install/vtium.conf.example` in `crates/vtium` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.
+`templates/vtium.conf.example` in `crates/vtium-settings` lists the same keys at their defaults, under the same sections. After the keys, it lists the compiled-in looks, heads and rules. The Source column names the GitHub issue, the specification or the released program that each key comes from.
 
 ## Fonts and text
 
@@ -315,7 +315,7 @@ Where vtium finds its configuration, its log, the font helper that draws a font'
 
 ## Other color schemes for the notices and the on-screen display
 
-`install/vtium.conf.example` carries these schemes for the six color keys, commented out, for color blindness and personal preference. vtium draws whatever colors are set and checks no contrast between a text and its box.
+`templates/vtium.conf.example` carries these schemes for the six color keys, commented out, for color blindness and personal preference. vtium draws whatever colors are set and checks no contrast between a text and its box.
 
 | Scheme | What it is | `notice-foreground` | `notice-background` | `notice-border` | `osd-foreground` | `osd-background` | `osd-border` |
 |---|---|---|---|---|---|---|---|

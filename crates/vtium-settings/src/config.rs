@@ -16,6 +16,12 @@ use crate::parse::parse;
 /// (ADR-1401 D6).
 pub const TEMPLATE: &str = include_str!("../templates/heads.conf");
 
+/// The example vtium.conf: each setting at its default, commented out, and
+/// then the sections of [`TEMPLATE`]. A package installs it as
+/// `/etc/vtium/vtium.conf.example`. The vtium crate generates the file from
+/// the key table, and its test fails when the two differ.
+pub const EXAMPLE: &str = include_str!("../templates/vtium.conf.example");
+
 /// What a head does when it loses its last display, its
 /// `when-display-lost` (D8).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

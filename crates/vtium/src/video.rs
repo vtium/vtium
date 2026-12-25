@@ -707,12 +707,30 @@ mod tests {
         let mut named: Vec<&str> = FEATURES_ON_TOP.iter().map(|(name, _)| *name).collect();
         named.sort_unstable();
         assert_eq!(features, named);
+        // vtium-config's report names the features by this list
+        assert_eq!(features, vtium_settings::features::FEATURES);
         let any = FEATURES_ON_TOP.iter().any(|(_, on)| *on);
         assert_eq!(
             FEATURE_BUFFERS == Buffers::Three,
             any,
             "{FEATURES_ON_TOP:?}"
         );
+    }
+
+    // vtium-config's report tells a feature in a console whose
+    // `--version` prints none by a line that only the feature's code
+    // carries. A change to that line fails here first.
+    #[test]
+    fn each_marker_is_text_its_feature_s_code_carries() {
+        use vtium_settings::features::{MARKERS, marker};
+        let image = include_str!("../../vtium-platform/src/image_helper/words.rs");
+        let logind = include_str!("../../vtium-platform/src/logind/words.rs");
+        let sources = [("images", image), ("logind", logind)];
+        assert_eq!(MARKERS.map(|(f, _)| f), sources.map(|(f, _)| f));
+        for ((feature, cut), (_, source)) in MARKERS.iter().zip(sources) {
+            let marker = marker(cut);
+            assert!(source.contains(&marker), "{feature}: {marker:?}");
+        }
     }
 
     // Each flag of FEATURES_ON_TOP reads its own feature, checked against
