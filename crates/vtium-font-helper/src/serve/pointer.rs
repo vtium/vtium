@@ -32,7 +32,7 @@ impl PointerAsk {
                 heights.dedup();
                 for h in heights {
                     match crate::pointer_svg::draw(&self.bytes, self.shape.name(), h) {
-                        Ok(p) => write_frame(out, FRAME_POINTER, &p.payload(self.shape))?,
+                        Ok(p) => write_frame(out, FRAME_POINTER, &p.frame_payload(self.shape))?,
                         Err(crate::pointer_svg::NoPicture::Missing) => {
                             none(out, NO_POINTER_MISSING, "")?;
                             break;
@@ -47,7 +47,7 @@ impl PointerAsk {
             PointerFile::Xcursor => match crate::xcursor::read(&self.bytes, self.size) {
                 Ok(pictures) => {
                     for p in pictures {
-                        write_frame(out, FRAME_POINTER, &p.payload(self.shape))?;
+                        write_frame(out, FRAME_POINTER, &p.frame_payload(self.shape))?;
                     }
                 }
                 Err(why) => none(out, NO_POINTER_REFUSED, &why)?,

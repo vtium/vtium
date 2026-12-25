@@ -112,6 +112,8 @@ use vtium_font::{
 pub const OUTLINE_BYTES_MAX: u64 = 64 << 20;
 /// The most bytes an outline answer holds: a strike of GB 2312's 7,445
 /// ideographs at 48 pixels is about 34 MB.
+/// For tests that limit the size of a reply from the parser.
+#[cfg(any(test, feature = "test-hooks"))]
 pub const OUTLINE_ANSWER_BYTES_MAX: usize = 128 << 20;
 /// The most cells one request draws at: a frit's `size=` lines.
 pub const OUTLINE_CELLS_MAX: usize = 3;
@@ -122,8 +124,10 @@ const NAME_MAX: usize = 256;
 /// The most bytes of a font's licence description kept.
 const LICENSE_MAX: usize = 1024;
 /// The most codepoints a strike's map names: every Unicode codepoint.
+#[cfg(any(test, feature = "test-hooks"))]
 const MAP_MAX: usize = 0x11_0000;
 /// The most glyphs a strike holds: a font's glyph ids are 16 bits.
+#[cfg(any(test, feature = "test-hooks"))]
 const GLYPHS_MAX: usize = 65536;
 /// The most clusters one request asks for. The console asks for at most
 /// 4096 clusters at a time (`CLUSTERS_WAITING_MAX` in the vtium crate), so
@@ -372,6 +376,8 @@ impl<'a> Reader<'a> {
 }
 
 impl OutlineRequest {
+    /// For tests that send an outline font to the parser.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode(&self) -> Vec<u8> {
         self.pieces()
             .iter()
@@ -381,6 +387,7 @@ impl OutlineRequest {
 
     /// The request as written to the parser: its head, the font itself,
     /// not copied, and the rest.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn pieces(&self) -> [Arc<[u8]>; 3] {
         let mut head = REQUEST_MAGIC.to_vec();
         put32(&mut head, len32(self.font.len()));
@@ -437,7 +444,13 @@ impl OutlineRequest {
         [head.into(), Arc::clone(&self.font), out.into()]
     }
 
+    /// For tests that check how the parser reads a request.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn decode(bytes: &[u8]) -> Result<OutlineRequest, &'static str> {
+        Self::from_request(bytes)
+    }
+
+    pub(crate) fn from_request(bytes: &[u8]) -> Result<OutlineRequest, &'static str> {
         let mut r = Reader(bytes);
         if r.take(8)? != REQUEST_MAGIC {
             return Err(words::OUTLINE_REQUEST);
@@ -590,6 +603,7 @@ impl OutlineRequest {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Placed {
     /// The bytes a glyph of `cells` cells takes at `width` by `height`.
     fn bytes(wide: bool, color: bool, width: u32, height: u32) -> Option<usize> {
@@ -602,7 +616,13 @@ impl Placed {
 }
 
 impl Outline {
+    /// For tests that supply the parser's reply for an outline font.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn encode(&self) -> Vec<u8> {
+        self.answer()
+    }
+
+    pub(crate) fn answer(&self) -> Vec<u8> {
         let mut out = ANSWER_MAGIC.to_vec();
         for name in [&self.family, &self.format, &self.license] {
             put32(&mut out, len32(name.len()));
@@ -658,6 +678,8 @@ impl Outline {
     /// request covers, and every glyph one the strike holds; every cluster
     /// one the request asked for, in order, its glyph one the strike holds;
     /// nothing after the last strike.
+    /// For tests that check the parser's reply against its request.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub fn decode(bytes: &[u8], request: &OutlineRequest) -> Result<Outline, &'static str> {
         if bytes.len() > OUTLINE_ANSWER_BYTES_MAX {
             return Err(static_message!(

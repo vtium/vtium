@@ -9,6 +9,18 @@
 //! answers. [`Failure::NotSent`] leaves the client ready for another question.
 //! Every other failure ends it so a late reply cannot answer the next one.
 //!
+//! The client owns the request kinds and reply decoders. Even a caller
+//! that asks for the source of each glyph works with `Made` values.
+//!
+//! ```compile_fail
+//! use vtium_font_helper::serve::ASK_MADE;
+//! ```
+//!
+//! ```compile_fail
+//! use vtium_font_helper::made::Made;
+//! let _ = Made::decode_all(&[]);
+//! ```
+//!
 //! References:
 //! - ADR-1210 D2 and D3: the greeting and the client's responsibilities.
 //! - ADR-1210 D5: the pair that every helper in a scan must match.

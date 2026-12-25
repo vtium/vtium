@@ -28,8 +28,6 @@ use crate::serve::bitmap::{
     script_bitmap, stretched,
 };
 use crate::serve::wire::script_baseline;
-#[cfg(doc)]
-use crate::serve::wire::{ASK_PARTS, ServeRequest};
 
 impl Engine {
     /// The regular glyphs at `cell` for `want`, sorted codepoints, as
@@ -49,7 +47,7 @@ impl Engine {
     /// The glyphs of `style` at `at`, a cell and the rows its line spacing
     /// adds (a plain cell adds none), for `want`, sorted codepoints, and
     /// `clusters`, sorted, as `Engine::glyphs` draws them, with the parts
-    /// of clusters where `parts` says, as an [`ASK_PARTS`] gets them.
+    /// of clusters where `parts` says, as an `ASK_PARTS` gets them.
     pub fn draw_style(
         &self,
         at: impl Into<SpacedCell>,
@@ -101,7 +99,7 @@ impl Engine {
 
     /// The glyphs of `variant` at `at` for `want`, sorted codepoints, and
     /// for `clusters`, sorted, drawn at the double size `doubled`, as a
-    /// double ask's answer ([`ServeRequest::doubled`]): a set whose strikes
+    /// double ask's answer (`ServeRequest::doubled`): a set whose strikes
     /// are at the cell [`Doubled::cell`] gives for `at`'s cell, each
     /// cluster shaped whole at the double size, its color glyphs among
     /// them.
@@ -347,7 +345,7 @@ impl Engine {
     /// order, from the first source that gives it a color glyph, and only
     /// when none does from the first that gives it any (ADR-1200 D21). A source that
     /// fails as it draws is left out, and the next one gives its glyphs.
-    /// Where `parts_asked`, as for an [`ASK_PARTS`], the set also holds the
+    /// Where `parts_asked`, as for an `ASK_PARTS`, the set also holds the
     /// part of a cluster asked for that a source draws only without some of
     /// its marks, under the part's own key (ADR-1200 D22 step 3). Each
     /// superscript or subscript glyph of a codepoint goes into `made` with

@@ -4,7 +4,7 @@
 //! its bitmap strikes, and the well-known groups it belongs to, such as a
 //! Nerd Fonts build or a color emoji font. vtium-config never parses a
 //! font in its own process. It asks the helper for this description
-//! ([`crate::serve::DescribeAsk`]) and shows what comes back, so the Fonts
+//! ([`crate::client::Client::describe`]) and shows what comes back, so the Fonts
 //! tab can sort the fonts it finds and the Looks tab can list the sizes a
 //! bitmap font supplies.
 //!
@@ -786,8 +786,8 @@ impl Fields<'_> {
 }
 
 impl Description {
-    /// The description's bytes, as [`crate::serve::FRAME_DESCRIPTION`]
-    /// carries them.
+    /// The bytes the font cache stores for this description. Check the
+    /// helper's [pair](crate::client::Pair) before using a cached entry.
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::new();
         put32(&mut out, self.format.code());
