@@ -67,6 +67,9 @@
 # /run/vtium-vt/vtium-config. vtium never starts it: the acceptance pass's
 # pages that walk vtium-config's TUI run that copy, as the user, with the
 # staged vtium and frits (tools/vt/sections/common.inc's looks_tui).
+# --config-tool=none says that the build has no vtium-config, so those pages
+# are a skip. A run given no --config-tool at all lost it on the way, and the
+# pages are then a regression.
 # --image names the image helper vtium-image built with a binary that has
 # pictures, held to the same rules and copied beside it, and the run gives
 # vtium --image-helper naming the copy, so the acceptance pass's helper pages
@@ -497,6 +500,12 @@ if [ -n "$helper" ]; then
 	[ "$fkind" = file ] || die "$helper is a symlink; the run copies only the file it checked"
 	check_file "$helper" "vtium, as root, would start it"
 	helper_src=$fetched
+fi
+# none in place of vtium-config's path: the pages that need it are told so.
+no_config_tool=
+if [ "$config_tool" = none ]; then
+	config_tool=
+	no_config_tool=1
 fi
 # So is vtium-config, which the acceptance pass's pages run as the user from
 # the copy in root's directory.
@@ -989,6 +998,7 @@ accept=(ACCEPT_LABEL="vtium $label" ACCEPT_VT="$vt" ACCEPT_BINARY="$bin" ACCEPT_
 [ -z "$pages" ] || accept+=(ACCEPT_ONLY="$pages")
 [ -z "$shots" ] || accept+=(ACCEPT_SHOTS="$shots")
 [ -z "$specimens" ] || accept+=(ACCEPT_SPECIMENS="$stage/specimens")
+[ -z "$no_config_tool" ] || accept+=(ACCEPT_NO_CONFIG_TOOL=1)
 # The pages that blink text name the style vtium draws it in (blink.inc): from
 # the config this run gives vtium, the copy --configdir names, and from the
 # blink options given to vtium, the last of each winning as it does in vtium.

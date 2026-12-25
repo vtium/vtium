@@ -15,7 +15,9 @@
 #                     into /run/vtium-vt/ and names with --font-helper
 #   VTIUM_VT_CONFIG_TOOL  vtium-config built with it, which run-vt.sh copies
 #                     beside the glyph helper for the acceptance pass's
-#                     pages that walk vtium-config's TUI
+#                     pages that walk vtium-config's TUI; none when the
+#                     checkout holds no vtium-config, and those pages then
+#                     say so and are recorded as skip
 #   VTIUM_VT_IMAGE    with a binary that has pictures, the image helper built
 #                     with it, which run-vt.sh copies beside the glyph helper
 #                     and names with --image-helper
@@ -186,7 +188,9 @@ if [ -n "$helper" ]; then
 	helper_arg=(--helper="$helper")
 fi
 config_tool=${VTIUM_VT_CONFIG_TOOL:-}
-if [ -n "$config_tool" ]; then
+if [ "$config_tool" = none ]; then
+	helper_arg+=(--config-tool=none)
+elif [ -n "$config_tool" ]; then
 	config_tool=$(readlink -m -- "$config_tool")
 	[ -f "$config_tool" ] && [ -x "$config_tool" ] || die "no vtium-config at $config_tool: build it first (make config-release)"
 	helper_arg+=(--config-tool="$config_tool")
