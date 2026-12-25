@@ -22,16 +22,24 @@ would hide the folder the name starts with. When any of them lies
 outside the pages, the change reaches the code, so the gates judge it in
 full. The script says so and exits 0.
 
-Otherwise it matches each file against the rows of tools/ci/pages.tsv. Each
-row names a pattern, a kind, a command and why the row exists:
+Otherwise it matches each file against the rows of tools/ci/pages.tsv, and
+then of each table crates/NAME/pages.tsv, which holds the rows of the tests
+that go with that crate: a crate that moves to another repository takes its
+rows with its folder. Each row names a pattern, a kind, a command and why
+the row exists:
 
 - generated: the file is written from the code by the command. A change to
   pages alone must not edit it, so the script fails and names the command
   that writes the file again.
 - test: the command runs a test that reads the file. The script runs each
-  such command once, in the order of the table, and fails if any fails.
+  such command once, in the order of the tables, and fails if any fails.
 - later: a test reads the file, but this script cannot run that test yet.
   The script prints the row's reason and goes on.
+- named: the code names the page, and no test that a change to pages alone
+  could break reads it. The command's place holds the file or the folder
+  whose code names it. The row changes nothing in this script. It is there
+  for tools/ci/test_pages.py, which fails when the code names a page that no
+  row matches.
 
 A file that no row matches is a page that no code reads, and passes. A
 pattern is a path from the repository's root, in which `*` matches within
@@ -48,11 +56,12 @@ setting up Rust for a change that the gates judge in full.
 
 The script exits 0 when the change reaches the code, or when every test it
 runs passes and no generated file changed. It exits 1 when a generated file
-changed or a test failed, and 2 when it cannot read the table or git
+changed or a test failed, and 2 when it cannot read a table or git
 cannot list the change.
 """
 
 import argparse
+import glob
 import os
 import re
 import subprocess
@@ -60,16 +69,18 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-TABLE = os.path.join(ROOT, "tools", "ci", "pages.tsv")
+TABLE = "tools/ci/pages.tsv"
+# The tables of the crates whose tests read pages.
+CRATE_TABLES = "crates/*/pages.tsv"
 COLUMNS = ["pattern", "kind", "command", "why"]
-KINDS = ("test", "generated", "later")
+KINDS = ("test", "generated", "later", "named")
 
 
 class Row:
-    """One row of pages.tsv, with the line it is on."""
+    """One row of a table, with the place it is at, as TABLE:LINE."""
 
-    def __init__(self, line, pattern, kind, command, why):
-        self.line = line
+    def __init__(self, at, pattern, kind, command, why):
+        self.at = at
         self.pattern = pattern
         self.kind = kind
         self.command = command
@@ -106,12 +117,24 @@ def glob_regex(pattern):
     return re.compile("".join(out))
 
 
-def read_table(path=TABLE):
-    """The rows of the table at `path`. Raises ValueError with a sentence
-    that names the line when the table is malformed."""
-    with open(path, encoding="utf-8") as f:
+def tables(root=ROOT):
+    """The tables of the checkout at `root`, by their paths from it:
+    tools/ci/pages.tsv, then each crate's own, in the order of their
+    names."""
+    return [TABLE, *sorted(glob.glob(CRATE_TABLES, root_dir=root))]
+
+
+def read_tables(root=ROOT):
+    """The rows of every table of the checkout at `root`."""
+    return [row for name in tables(root) for row in read_table(name, root)]
+
+
+def read_table(name, root=ROOT):
+    """The rows of the table `name` of the checkout at `root`. Raises
+    ValueError with a sentence that names the line when the table is
+    malformed."""
+    with open(os.path.join(root, name), encoding="utf-8") as f:
         lines = f.read().splitlines()
-    name = "tools/ci/pages.tsv"
     if not lines or lines[0].split("\t") != COLUMNS:
         raise ValueError(f"{name}: the first line must be the header {chr(9).join(COLUMNS)!r}")
     rows = []
@@ -128,7 +151,7 @@ def read_table(path=TABLE):
             raise ValueError(f"{name}:{n}: the row has no pattern or no reason")
         if kind != "later" and not command:
             raise ValueError(f"{name}:{n}: a {kind} row names its command")
-        rows.append(Row(n, pattern, kind, command, why))
+        rows.append(Row(f"{name}:{n}", pattern, kind, command, why))
     return rows
 
 
@@ -140,9 +163,9 @@ def in_pages(path):
 
 def rows_for(path, rows):
     """The rows that apply to `path`: every row whose pattern matches it,
-    apart from a generated row with a wildcard when a row names `path`
-    exactly."""
-    found = [r for r in rows if r.matches(path)]
+    apart from the named rows, which ask for nothing, and from a generated
+    row with a wildcard when a row names `path` exactly."""
+    found = [r for r in rows if r.kind != "named" and r.matches(path)]
     if any(r.exact for r in found):
         found = [r for r in found if r.exact or r.kind != "generated"]
     return found
@@ -153,7 +176,7 @@ class Plan:
 
     def __init__(self):
         self.generated = []  # (path, row)
-        self.commands = []  # commands in the table's order, each once
+        self.commands = []  # commands in the tables' order, each once
         self.later = []  # (path, row)
         self.tested = []  # (path, [rows])
         self.unread = []  # paths no row matches
@@ -215,7 +238,7 @@ def main(argv=None, root=ROOT):
     return its exit status."""
     parser = argparse.ArgumentParser(
         description="Run the tests that read the pages a change to pages alone touches.",
-        epilog="The module's docstring, at the top of tools/ci/pages, explains the table and its kinds.")
+        epilog="The module's docstring, at the top of tools/ci/pages, explains the tables and their kinds.")
     parser.add_argument("--base", required=True, help="the commit the change starts from")
     parser.add_argument("--head", default="HEAD", help="the commit the change ends at (default HEAD)")
     mode = parser.add_mutually_exclusive_group()
@@ -225,7 +248,7 @@ def main(argv=None, root=ROOT):
     args = parser.parse_args(argv)
 
     try:
-        rows = read_table(os.path.join(root, "tools", "ci", "pages.tsv"))
+        rows = read_tables(root)
         files = changed(args.base, args.head, root)
     except (OSError, ValueError, RuntimeError) as e:
         print(f"pages: {e}", file=sys.stderr)
