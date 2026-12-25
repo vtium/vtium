@@ -67,12 +67,9 @@ pub fn put(row: &mut Row, x: usize, text: &str, style: Style) -> usize {
     end
 }
 
-// `text` with each control character and each format character shown as
-// `?`, so a name read from a file never carries a control or a direction
-// override onto the screen, and ratatui, which cannot measure a control,
-// never meets one. vtium-settings holds it, so the TUI and `vtium status`
-// filter a name with one function.
-pub use vtium_settings::state::printable;
+// Filter names before ratatui measures them. The status command uses
+// the same rule when it shows a name from a state file.
+pub use vtium_term::printable;
 
 /// One character as the console shows it: a base character and the marks
 /// that join it, which the console keeps in one cell of one or two cells'

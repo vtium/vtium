@@ -14,27 +14,37 @@ use ratatui_core::text::Span;
 use crate::canvas::printable;
 use crate::color::{Color, Style};
 
-pub(crate) const MENU: Style = Style::PLAIN;
-pub(crate) const MENU_HIGHLIGHT: Style = MENU.reversed();
-pub(crate) const MENU_GREYED: Style = Style::text(Color::Grey);
-pub(crate) const LETTER: Style = Style {
+/// A menu entry.
+pub const MENU: Style = Style::PLAIN;
+/// The selected menu entry.
+pub const MENU_HIGHLIGHT: Style = MENU.reversed();
+/// An unavailable menu entry.
+pub const MENU_GREYED: Style = Style::text(Color::Grey);
+/// The letter that opens a menu or picks an entry.
+pub const LETTER: Style = Style {
     bold: true,
     underline: true,
     ..Style::PLAIN
 };
-pub(crate) const ROW: Style = Style::PLAIN;
-pub(crate) const ROW_HIGHLIGHT: Style = ROW.reversed();
-pub(crate) const DIM: Style = Style::text(Color::Grey);
-pub(crate) const SEARCH: Style = Style::PLAIN;
-pub(crate) const SEARCH_HELP: Style = Style::text(Color::Grey);
-pub(crate) const HEADING: Style = Style {
+/// A list row.
+pub const ROW: Style = Style::PLAIN;
+/// The selected list row.
+pub const ROW_HIGHLIGHT: Style = ROW.reversed();
+/// Secondary text, such as the count of hidden rows.
+pub const DIM: Style = Style::text(Color::Grey);
+/// The search prompt and pattern.
+pub const SEARCH: Style = Style::PLAIN;
+/// The hint beside the search pattern.
+pub const SEARCH_HELP: Style = Style::text(Color::Grey);
+/// A heading above a group of entries.
+pub const HEADING: Style = Style {
     bold: true,
     ..Style::text(Color::BrightWhite)
 };
 
 /// A span at a fixed position with its style already resolved.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Run {
+pub struct Run {
     pub x: u16,
     y: u16,
     pub text: String,
@@ -42,7 +52,8 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    pub(crate) fn new(x: u16, y: u16, text: impl Into<String>, style: Style) -> Run {
+    /// Place `text` at column `x` on row `y`.
+    pub fn new(x: u16, y: u16, text: impl Into<String>, style: Style) -> Run {
         Run {
             x,
             y,
@@ -52,19 +63,19 @@ impl Run {
     }
 
     /// The cells the run takes.
-    pub(crate) fn width(&self) -> u16 {
+    pub fn width(&self) -> u16 {
         width(&self.text)
     }
 
     /// The run's place on its row.
-    pub(crate) fn rect(&self) -> Rect {
+    pub fn rect(&self) -> Rect {
         Rect::new(self.x, self.y, self.width(), 1)
     }
 }
 
 /// `text` at `x` in the style `base`, with the first character that matches
 /// `letter`, in either case, bold and underlined.
-pub(crate) fn lettered(x: u16, y: u16, text: &str, letter: char, base: Style) -> Vec<Run> {
+pub fn lettered(x: u16, y: u16, text: &str, letter: char, base: Style) -> Vec<Run> {
     let at = text
         .char_indices()
         .find(|(_, c)| c.to_lowercase().eq(letter.to_lowercase()));
@@ -100,7 +111,7 @@ pub(crate) fn overlay(base: Style, top: Style) -> Style {
 
 /// Writes each run into `buf`, cut at the buffer's edge, so a run never
 /// reaches past the screen.
-pub(crate) fn paint(buf: &mut Buffer, runs: &[Run], color: bool) {
+pub fn paint(buf: &mut Buffer, runs: &[Run], color: bool) {
     let area = buf.area;
     for run in runs {
         if run.y < area.y || run.y >= area.bottom() || run.x < area.x || run.x >= area.right() {
@@ -119,7 +130,7 @@ pub(crate) fn paint(buf: &mut Buffer, runs: &[Run], color: bool) {
 /// Blanks every cell of `area` that lies in `buf`, as ratatui-widgets'
 /// `Clear` does under a popup, so nothing of what was drawn before shows
 /// through.
-pub(crate) fn clear(buf: &mut Buffer, area: Rect) {
+pub fn clear(buf: &mut Buffer, area: Rect) {
     let area = area.intersection(buf.area);
     for y in area.top()..area.bottom() {
         for x in area.left()..area.right() {
@@ -144,7 +155,7 @@ pub(crate) fn cover(buf: &mut Buffer, area: Rect) {
 
 /// The cells `text` takes, as ratatui measures it when it fills the
 /// buffer, so a place covers the cells its text was written to.
-pub(crate) fn width(text: &str) -> u16 {
+pub fn width(text: &str) -> u16 {
     u16::try_from(Span::raw(printable(text)).width()).unwrap_or(u16::MAX)
 }
 

@@ -16,10 +16,9 @@ workspace = true
 # blocking and without taking a tty as the controlling one, as the console
 # opens vtium.conf; vtium links it already
 rustix = { version = "=1.1.6", default-features = false, features = ["std", "fs", "process"] }
-# The bounds and defaults the key table states: the cell's largest side,
-# and the scrollback's sizes. Constants only; both crates are vtium's own,
-# and vtium links them already.
+# The largest cell side the key table allows.
 vtium-font.workspace = true
+# Scrollback sizes, palettes and the filter for names in the state file.
 vtium-term.workspace = true
 # The frame filters' declarations, which the vtlook reader checks a vtlook
 # against: constants only, and only with `filters` (ADR-1304 D10).

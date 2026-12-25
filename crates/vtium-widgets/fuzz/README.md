@@ -1,8 +1,8 @@
-# vtium-config-widgets fuzz target
+# vtium-widgets fuzz target
 
 A cargo-fuzz target in its own workspace, so the main workspace and CI never build it or pull `libfuzzer-sys`. The terminal's bytes are untrusted, and the rebuilt TUI's key decoder reads every one of them, so the decoder runs under fuzzing (ADR-1206 D2). The target depends on this crate. Run it on nightly from this directory: `cargo +nightly fuzz run keys corpus/keys seeds/keys`. Your own corpus directory comes first and the seeds after it.
 
-From the repository's root, `make fuzz FUZZ_TARGETS=vtium-config-widgets:keys` runs the target from a fresh corpus outside the repository, with the seeds copied in. It appends a row to `runs.tsv`, which records how long each run lasted, against which commit, and what it found.
+From the repository's root, `make fuzz FUZZ_TARGETS=vtium-widgets:keys` runs the target from a fresh corpus outside the repository, with the seeds copied in. It appends a row to `runs.tsv`, which records how long each run lasted, against which commit, and what it found.
 
 | Path | What it is |
 |---|---|

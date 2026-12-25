@@ -44,6 +44,8 @@ use std::path::{Path, PathBuf};
 
 use crate::identity::{Class, Identity, Kind};
 
+pub use vtium_term::printable;
+
 /// The state file's name in a VT's run directory.
 pub const FILE: &str = "state";
 
@@ -504,7 +506,7 @@ fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             '\n' => f.write_str("\\n")?,
             '\r' => f.write_str("\\r")?,
             '\t' => f.write_str("\\t")?,
-            c if c.is_control() || format(c) => {
+            c if !vtium_term::is_printable(c) => {
                 for unit in c.encode_utf16(&mut [0; 2]) {
                     write!(f, "\\u{unit:04x}")?;
                 }
@@ -513,59 +515,6 @@ fn quote(s: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         }
     }
     f.write_char('"')
-}
-
-/// `text` with each control character and each format character shown as
-/// `?`, so a name read from a file never carries a control or a direction
-/// override onto a terminal: the TUI's screens and `vtium status` show
-/// every name through it.
-pub fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() || format(c) { '?' } else { c })
-        .collect()
-}
-
-/// The format characters, Unicode's general category Cf, as of Unicode
-/// 16.0, each range from its first to its last code point. They include
-/// the direction marks, embeddings, overrides and isolates, which make a
-/// terminal draw the text around them in another order. The table holds
-/// numbers, not characters: vtium-font's scan of vtium's own text reads
-/// each character literal as text vtium may draw, and vtium never draws
-/// these.
-const FORMAT: [(u32, u32); 21] = [
-    (0x00ad, 0x00ad),
-    (0x0600, 0x0605),
-    (0x061c, 0x061c),
-    (0x06dd, 0x06dd),
-    (0x070f, 0x070f),
-    (0x0890, 0x0891),
-    (0x08e2, 0x08e2),
-    (0x180e, 0x180e),
-    (0x200b, 0x200f),
-    (0x202a, 0x202e),
-    (0x2060, 0x2064),
-    (0x2066, 0x206f),
-    (0xfeff, 0xfeff),
-    (0xfff9, 0xfffb),
-    (0x110bd, 0x110bd),
-    (0x110cd, 0x110cd),
-    (0x13430, 0x1343f),
-    (0x1bca0, 0x1bca3),
-    (0x1d173, 0x1d17a),
-    (0xe0001, 0xe0001),
-    (0xe0020, 0xe007f),
-];
-
-/// Whether `c` is a format character that [`printable`] shows as `?`. The
-/// zero-width joiner and non-joiner stay: they join or part the
-/// characters on either side, as in an emoji sequence or a Persian word,
-/// and change no order. No ASCII character is one, so most text costs
-/// one comparison a character.
-fn format(c: char) -> bool {
-    let c = u32::from(c);
-    c >= 0x80
-        && !matches!(c, 0x200c | 0x200d)
-        && FORMAT.iter().any(|(from, to)| (*from..=*to).contains(&c))
 }
 
 /// A JSON reader over `bytes`, at `at`.

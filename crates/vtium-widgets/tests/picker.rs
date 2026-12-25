@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use ratatui_core::buffer::Buffer;
 use ratatui_core::layout::{Position, Rect};
 use ratatui_core::style::Modifier;
-use vtium_config_widgets::keys::{Code, Key};
-use vtium_config_widgets::list_box::{Choices, ListBox, Outcome};
-use vtium_config_widgets::menu::{self, Entry, Item, MenuHit, Open, Opens, Pick, Pull};
-use vtium_config_widgets::search;
+use vtium_widgets::keys::{Code, Key};
+use vtium_widgets::list_box::{Choices, ListBox, Outcome};
+use vtium_widgets::menu::{self, Entry, Item, MenuHit, Open, Opens, Pick, Pull};
+use vtium_widgets::search;
 
 struct Folders(&'static [&'static str]);
 
