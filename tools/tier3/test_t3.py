@@ -4468,8 +4468,9 @@ class DevicesTest(unittest.TestCase):
         # SIL Open Font License, asks that its text go with the font. The
         # font helper builds in tiny-skia, whose BSD-3-Clause license asks
         # that its text go with the binary. The license text of each color
-        # scheme's family goes in its palettes folder (ADR-1205 D10).
-        r = subprocess.run(["make", "-n", "--no-print-directory", "install-tree", "DESTDIR=/D"],
+        # scheme's family goes in its palettes folder (ADR-1205 D10). The
+        # notices of the crates that the programs link come from the build.
+        r = subprocess.run(["make", "-n", "--no-print-directory", "install-tree", "DESTDIR=/D", "CARGO_TARGET_DIR=/T"],
                            cwd=t3_common.ROOT, capture_output=True, text=True, check=True)
         lines = [l for l in r.stdout.splitlines() if "/D/usr/share/licenses" in l]
         notices = sorted(os.listdir(os.path.join(t3_common.ROOT, "tools", "cullet-mono", "notices")))
@@ -4481,7 +4482,10 @@ class DevicesTest(unittest.TestCase):
                                  "install -Dm644 -t /D/usr/share/licenses/vtium LICENSE COPYING "
                                  "crates/vtium-font/data/OFL-1.1.txt "
                                  "crates/vtium-term/gen-color-names/src/rgb-license.txt "
-                                 "crates/vtium-font-helper/licenses/tiny-skia-LICENSE"])
+                                 "crates/vtium-font-helper/licenses/tiny-skia-LICENSE "
+                                 "/T/x86_64-unknown-linux-gnu/crate-notices.txt"])
+        self.assertIn("tools/vendor/notices write . /T/x86_64-unknown-linux-gnu/crate-notices.txt "
+                      "--target x86_64-unknown-linux-gnu 'vtium' vtium-font-helper", r.stdout)
 
     def test_the_tree_installs_vtiums_own_units(self):
         # make install-tree generates vtium@.service and vtium-getty@.service

@@ -4629,6 +4629,7 @@ class Package(Case):
         "usr/share/licenses/vtium/COPYING",
         "usr/share/licenses/vtium/LICENSE",
         "usr/share/licenses/vtium/OFL-1.1.txt",
+        "usr/share/licenses/vtium/crate-notices.txt",
         "usr/share/licenses/vtium/rgb-license.txt",
         "usr/share/licenses/vtium/tiny-skia-LICENSE",
         "usr/share/man/man5/vtium.conf.5",
@@ -4674,8 +4675,9 @@ class Package(Case):
 
     # A stand-in cargo that records the helper paths each build bakes in,
     # and the build settings for hwaccel and display-buffers when it is
-    # given them.
-    CARGO = "#!/bin/bash\n" + ('printf "%s\\n" "cargo VTIUM_FONT_HELPER=${VTIUM_FONT_HELPER-unset} '
+    # given them. A fetch is no build, so it goes on the record as fetch.
+    CARGO = "#!/bin/bash\n" + ('[ "$1" != fetch ] || { printf "%s\\n" "$*" >>"$CALLS"; exit 0; }\n'
+                               'printf "%s\\n" "cargo VTIUM_FONT_HELPER=${VTIUM_FONT_HELPER-unset} '
                                'VTIUM_CONFIG_TOOL=${VTIUM_CONFIG_TOOL-unset} '
                                'VTIUM_IMAGE=${VTIUM_IMAGE-unset} '
                                '${VTIUM_HWACCEL+VTIUM_HWACCEL=$VTIUM_HWACCEL }'
@@ -4687,6 +4689,12 @@ class Package(Case):
     # pinned font files, which make font-files and make cullet-mono stage.
     FONTS = "#!/bin/bash\n" + ('printf "%s\\n" "fonts $*" >>"$CALLS"\n'
                                '[ -z "${FONTS_CHECK_FAILS-}" ] || { echo "fonts: a file is missing" >&2; exit 1; }\n')
+
+    # A stand-in for tools/vendor/notices, which records each call and writes
+    # a file that names it, unless NOTICES_WRITES_NONE is set. The real one
+    # reads the crates' sources, and tools/vendor/test_notices.py tests it.
+    NOTICES = "#!/bin/bash\n" + ('printf "%s\\n" "notices $*" >>"$CALLS"\n'
+                                 '[ -n "${NOTICES_WRITES_NONE-}" ] || echo "notices" >"$3"\n')
 
     def setUp(self):
         super().setUp()
@@ -4704,6 +4712,9 @@ class Package(Case):
         self.fonts_tool = os.path.join(self.s.tmp, "fonts-files")
         write(self.fonts_tool, self.FONTS)
         os.chmod(self.fonts_tool, 0o755)
+        self.notices_tool = os.path.join(self.s.tmp, "crate-notices")
+        write(self.notices_tool, self.NOTICES)
+        os.chmod(self.notices_tool, 0o755)
 
     def built(self, helper, image=None):
         """The stand-in builds in INSTALL_TARGET_DIR: a console that starts
@@ -4720,7 +4731,8 @@ class Package(Case):
             write(os.path.join(self.build, path), text)
 
     def make(self, *args, **env):
-        fonts = [f"FONT_FILES={self.fonts}", f"CULLET_MONO_OUT={self.cullet}", f"FONT_FILES_TOOL={self.fonts_tool}"]
+        fonts = [f"FONT_FILES={self.fonts}", f"CULLET_MONO_OUT={self.cullet}", f"FONT_FILES_TOOL={self.fonts_tool}",
+                 f"NOTICES_TOOL={self.notices_tool}"]
         return subprocess.run(["make", "--no-print-directory", "-C", ROOT, *fonts, *args], env=self.s.env(**env),
                               capture_output=True, text=True, timeout=BUILD_BOUND, start_new_session=True)
 
@@ -4798,6 +4810,31 @@ class Package(Case):
             "-- -C link-arg=-Wl,-z,pack-relative-relocs",
             f"VTIUM_FONT_HELPER=unset VTIUM_CONFIG_TOOL=unset VTIUM_IMAGE=unset build --frozen --release -p vtium-font-helper -p vtium-image-helper "
             f"--target-dir {self.build}"])
+
+    def test_the_build_writes_the_crates_notices_and_the_install_stages_them(self):
+        # Most crates' licenses ask that their notice goes with each copy of
+        # the program. The build writes the notices of the programs it
+        # built, with the console's features, and the install stages them
+        # beside COPYING.
+        host = subprocess.run(["rustc", "--print", "host-tuple"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+        for features, programs in (("", "vtium vtium-font-helper"),
+                                   ("images logind gpu", "vtium:images logind gpu vtium-font-helper+vtium-image-helper")):
+            with self.subTest(features=features):
+                self.built("/usr/bin/vtium-font-helper", "/usr/bin/vtium-image" if features else None)
+                open(self.s.calls, "w").close()
+                p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}",
+                              "PKGNAME=vtium-git", f"FEATURES={features}", "CARGO_BUILD_FLAGS=--frozen")
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual(self.s.calls_of("fetch"), [f"--quiet --locked --frozen --target {host}"])
+                self.assertEqual(self.s.calls_of("notices"), [f"write . {self.build}/crate-notices.txt --target {host} {programs}"])
+                self.assertEqual(read(os.path.join(self.dest, "usr/share/licenses/vtium-git/crate-notices.txt")), "notices\n")
+
+    def test_install_without_the_crates_notices_stops_before_it_stages_anything(self):
+        self.built("/usr/bin/vtium-font-helper")
+        p = self.make("install", f"DESTDIR={self.dest}", "PREFIX=/usr", f"INSTALL_TARGET_DIR={self.build}", NOTICES_WRITES_NONE="1")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertIn(f"install: no {self.build}/crate-notices.txt, the notices of the crates that vtium links", p.stderr)
+        self.assertEqual(self.staged(), [])
 
     def test_install_finds_images_in_features_separated_by_commas(self):
         # cargo takes --features images,logind as it takes "images logind",
@@ -5076,7 +5113,7 @@ class Package(Case):
         self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
         self.assertEqual([f for f in self.staged() if f.startswith("usr/share/licenses/")],
                          ["usr/share/licenses/vtium-git/COPYING", "usr/share/licenses/vtium-git/LICENSE",
-                          "usr/share/licenses/vtium-git/OFL-1.1.txt"]
+                          "usr/share/licenses/vtium-git/OFL-1.1.txt", "usr/share/licenses/vtium-git/crate-notices.txt"]
                          + [f"usr/share/licenses/vtium-git/cullet-mono/{n}" for n in CULLET_MONO_NOTICES]
                          + [f"usr/share/licenses/vtium-git/palettes/{n}" for n in PALETTE_LICENSES]
                          + ["usr/share/licenses/vtium-git/rgb-license.txt",
