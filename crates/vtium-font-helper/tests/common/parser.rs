@@ -8,7 +8,7 @@
 //! own sandbox), so the parent's side lives with the tests.
 
 // tests/parser.rs includes this file and calls only some of its methods.
-// vtium-config's tests/outline.rs and tests/shaping.rs include its own copy.
+// vtium-config's tests/parser_child.rs includes its own copy.
 #![allow(dead_code)]
 
 use std::ffi::OsString;

@@ -1,22 +1,18 @@
 //! Outline fonts rasterised by swash (ADR-1200 D13, D14), on a TrueType
 //! font written here: the cell an outline font sets, each glyph placed in
 //! it as R8 coverage or premultiplied RGBA, one or two cells wide, the
-//! answer's check, and the same through the parser's child.
+//! answer's check. vtium-config's tests/parser_child.rs draws the same
+//! through the parser's child.
 
-#[path = "common/parser.rs"]
-mod parser;
 use vtium_testfont::ttf;
 
 use std::path::Path;
 
-use parser::Parser;
-use vtium_config::frit::Hinting;
-use vtium_config::outline::{
+use vtium_font_helper::frit::Hinting;
+use vtium_font_helper::outline::{
     Outline, OutlineRequest, baseline, cell_width, decorations, mark_fixed_pitch, rasterise,
 };
-use vtium_config::resample::{self, METHOD};
-
-const BIN: &str = env!("CARGO_BIN_EXE_vtium-config");
+use vtium_font_helper::resample::{self, METHOD};
 
 fn request(cells: &[(u32, u32)], cover: &[(u32, u32)]) -> OutlineRequest {
     OutlineRequest {
@@ -38,7 +34,7 @@ fn request(cells: &[(u32, u32)], cover: &[(u32, u32)]) -> OutlineRequest {
     }
 }
 
-fn glyph(o: &Outline, strike: usize, c: u32) -> &vtium_config::outline::Placed {
+fn glyph(o: &Outline, strike: usize, c: u32) -> &vtium_font_helper::outline::Placed {
     let s = &o.strikes[strike];
     let (_, g) = s.map.iter().find(|(cp, _)| *cp == c).expect("mapped");
     &s.glyphs[*g as usize]
@@ -417,7 +413,7 @@ fn a_glyph_is_placed_by_its_rounded_advance() {
         ..request(&[(0, 20)], &[])
     })
     .expect("rasterised");
-    let column = |g: &vtium_config::outline::Placed, w: usize, x: usize| {
+    let column = |g: &vtium_font_helper::outline::Placed, w: usize, x: usize| {
         (0..20).map(|y| g.pixels[y * w + x]).max().unwrap_or(0)
     };
     let wide = glyph(&o, 0, 0x4e00);
@@ -954,26 +950,9 @@ fn the_request_reads_back() {
     assert!(OutlineRequest::decode(&long).is_err());
 }
 
-// The child rasterises what the library does, and a font that is no font
-// fails its source with the child's message
-#[test]
-fn the_parsers_child_rasterises() {
-    let parser = Parser::with_program(Path::new(BIN), &["--parse"]);
-    let req = request(&[(0, 10)], &[]);
-    let o = parser.rasterise(&req).expect("rasterised");
-    assert_eq!(o, rasterise(&req).expect("rasterised"));
-    let mut bad = req.clone();
-    bad.font = vec![0; 64].into();
-    let e = parser.rasterise(&bad).expect_err("not a font");
-    assert!(
-        e.contains(vtium_font_helper::words::TRUETYPE_OPENTYPE_FONT),
-        "{e}"
-    );
-}
-
-// A color bitmap is scaled down by vtium-config itself, in premultiplied color,
-// with the method this build chose (the operator's Lanczos and sharpen by
-// default), from the font's largest strike
+// A color bitmap is scaled down by the font helper itself, in premultiplied
+// color, with the method this build chose (the operator's Lanczos and
+// sharpen by default), from the font's largest strike
 #[test]
 fn a_color_bitmap_is_scaled_from_its_strike_by_the_chosen_method() {
     let req = OutlineRequest {

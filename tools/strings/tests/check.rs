@@ -778,10 +778,7 @@ fn the_tables_start_as_the_record_says() {
     let crates = vtium_strings::check::Cover::read(&dir.join("crates.tsv"))
         .expect("crates.tsv")
         .crates;
-    assert!(
-        crates.contains(&"vtium-settings".to_owned()),
-        "{crates:?}"
-    );
+    assert!(crates.contains(&"vtium-settings".to_owned()), "{crates:?}");
     let text = fs::read_to_string(dir.join("forbidden.tsv")).expect("forbidden.tsv");
     let rows = vtium_strings::rules::read_forbidden(&text).expect("its rows");
     let words: Vec<&str> = rows.iter().map(|r| r.word.as_str()).collect();
