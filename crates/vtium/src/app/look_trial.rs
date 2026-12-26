@@ -57,8 +57,8 @@
 //! program that has quit would see it typed at its shell's prompt.
 //!
 //! References:
-//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use applies a change to the person's own display group with no sudo, and a confirmed Use lasts until the person logs out of that VT, through a reload and not through a restart.
-//! - The UI spec's fonts and looks page, decision 1 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws a font that is installed for everyone and trusted but not active yet.
+//! - The UI spec's rules on every screen, rule 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): Use applies a change to the person's own display group with no sudo, and a confirmed Use lasts until the person logs out of that VT, through a reload and not through a restart.
+//! - The UI spec's fonts and looks page, decision 1 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): Use draws a font that is installed for everyone and trusted but not active yet.
 //! - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4: the console draws the look at once when the person presses u, though the pick made the look's font set in the draft.
 //! - The UI spec's rules on every screen, rule 5: one trial whichever program asks, and its outcome, which any program in the session reads and vtium never sends unasked.
 //! - ADR-1205 D4: the batch lists the active resources, and the gate opens a file only under the trust rule.

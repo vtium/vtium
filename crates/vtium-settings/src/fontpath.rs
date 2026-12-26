@@ -174,7 +174,7 @@ fn console_stem(name: &str) -> &str {
 ///
 /// References:
 /// - ADR-1500 D8: how a `font:` source finds its file, the files named for the family first.
-/// - The UI spec's fonts and looks page, decision 1 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws a font that is installed for everyone and trusted but not active yet.
+/// - The UI spec's fonts and looks page, decision 1 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): Use draws a font that is installed for everyone and trusted but not active yet.
 pub fn named_for(file: &str, family: &str, console: bool) -> bool {
     if console {
         let key = family_key(family, false);

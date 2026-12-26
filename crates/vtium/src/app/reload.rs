@@ -51,7 +51,7 @@
 //! - ADR-1406 D5: a font a program switched stays until its session ends.
 //! - ADR-1406 D6: a change that would end sessions waits for them to end.
 //! - ADR-1406 D8: under the split the drawing process ignores SIGHUP.
-//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
+//! - The UI spec's Fonts and looks, decision 2 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
 
 use std::path::Path;
 use std::time::Instant;

@@ -199,7 +199,7 @@ pub fn find_with(
 ///
 /// References:
 /// - ADR-1205 D4: the batch lists the active resources.
-/// - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use draws only active resources.
+/// - The UI spec's rules on every screen, rule 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): Use draws only active resources.
 pub fn inactive_shaders(
     name: &str,
     folders: &[&Path],

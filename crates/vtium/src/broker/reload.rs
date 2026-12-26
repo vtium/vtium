@@ -48,7 +48,7 @@
 //! - ADR-1406 D2, D7: during a trial a reload answers `trial-running` and changes nothing.
 //! - ADR-1401 D12: `head active NAME` and its answer.
 //! - ADR-1401 D12, "The request in code": the root process passes `identify` to the drawing process, which answers.
-//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
+//! - The UI spec's Fonts and looks, decision 2 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): a Save away from the console leaves the running sessions, and the next login on a VT takes the change.
 
 mod state;
 mod trial;

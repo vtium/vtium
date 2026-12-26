@@ -33,8 +33,7 @@
 //! names no break, so the list only shrinks.
 //!
 //! References:
-//! - docs/design-notes/vtium-config/ui-spec/every-screen.md, rules 15 to
-//!   18: the layout of every screen.
+//! - The UI spec's rules on every screen, rules 15 to 18 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): the layout of every screen.
 
 use std::collections::BTreeSet;
 use std::fs;

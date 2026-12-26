@@ -46,7 +46,7 @@
 //! - ADR-1406 D7: the answer to `reload`, its codes, and that a code keeps its meaning.
 //! - ADR-1401 D5: which head can be the active head.
 //! - ADR-1401 D12, "The overlay" and the bullets after it: `identify`, its answer type and its codes.
-//! - The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, and the next login on a VT takes the change, which `next-session` tells vtium.
+//! - The UI spec's Fonts and looks, decision 2 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): a Save away from the console installs with no trial, and the next login on a VT takes the change, which `next-session` tells vtium.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
