@@ -122,11 +122,13 @@ A tool goes to `vtium-tools` when it is useful in a terminal that is not vtium. 
 
 ### D5: the usual install is the whole of vtium
 
-The guides tell a person to install everything: the console, its fonts, `vtium-config` and the small tools. On Arch that is the package `vtium-full`, which depends on each part. The Debian and RPM packages of the console recommend the other parts, so their package managers install them unless a person says no.
+> Edited 2026-12-25: the maintainer decided that installing `vtium` brings everything on every distribution, and that nobody needs a migration from alpha 18. On Arch the section named `vtium-full` for that, and `vtium` was the console alone. Its last paragraph said that the release notes name the package to install after the upgrade.
+
+Installing `vtium` brings the console, its fonts, `vtium-config` and the small tools. On Arch, `vtium` holds no files and depends on each part. The console there is the package `vtium-console`, and `vtium-full` adds the rest of the font sets with their fonts. The Debian and RPM packages of the console have the name `vtium` and recommend the other parts, so their package managers install them unless a person says no.
 
 The console's own package still works alone. It never depends on a tool, and a small machine can leave the rest out.
 
-Today's console packages hold `vtium-config` themselves. When it moves to a package of its own, a person who has only the console's package loses it in the upgrade. The release notes say which package to install, and nothing else carries it across.
+The console packages up to alpha 18 hold `vtium-config` themselves. The release notes of the first release after it tell a person to remove vtium and install it again, and nothing else carries the parts across.
 
 ### D6: documentation stays with what it describes
 

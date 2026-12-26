@@ -37,6 +37,8 @@ related: [ADR-1008]
 
 # ADR-1007: vtium-clipboard copies text to the console's clipboard through OSC 52, and its short name is vticlip
 
+> Edited 2026-12-25: `vt copy` of vtium-tools holds this program now, as ADR-1531 decides. The names `vtium-clipboard` and `vticlip` still work, and what this record says of the sequence, the messages and the exit statuses holds there.
+
 ## Summary
 
 - **Decided:** vtium ships an optional program, `vtium-clipboard`, beside `vtium` and `vtium-config`, and the install tree also links it as `vticlip`. `vtium-clipboard copy` reads text from its standard input or from a file and copies the text to the console's clipboard. It does so by writing an OSC 52 sequence to its own terminal, the same sequence that tmux and vim send, which vtium already takes. Copy therefore also works over ssh, and through a multiplexer that passes OSC 52 on. The program refuses text larger than vtium's clipboard bound, and its exit status says whether it wrote the copy and whether a vtium answered. This record decides copy only. `vtium-clipboard paste` is not built: whether any program may read the clipboard is ADR-1008's decision, which the maintainer has left open.

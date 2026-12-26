@@ -58,6 +58,8 @@ related: [ADR-1000, ADR-1007, ADR-1200, ADR-1204, ADR-1205]
 
 # ADR-1010: ANSI art from the BBS days is shown by vtium-ansi, a viewer that converts each file into the text and colors vtium already draws
 
+> Edited 2026-12-25: `vt art` of vtium-tools holds this viewer now, as ADR-1531 decides. That vtium's own engine gets no mode for code page 437 holds here.
+
 ## Summary
 
 - **Decided:** ANSI art, the pictures made of text that bulletin board systems (BBSes) showed on the IBM PC, shows on vtium through a viewer of its own, `vtium-ansi`. The viewer reads a `.ans` file and its SAUCE record, the block of metadata at the file's end. It converts the file's code page 437 (CP437) bytes to Unicode and plays the file's cursor moves into a grid of its own, wrapping at column 80 as DOS did. It then writes that grid to the terminal as UTF-8 text with VGA's 16 colors as 24-bit colors. On a vtium console it switches to a font set made for the art, from the Px437 fonts, and switches back when you leave. vtium's terminal engine gets no new sequence, mode or character set, and ADR-1000 gains no row. The viewer and its font sets ship as a package of their own, `vtium-ansi`, beside vtium-fonts.

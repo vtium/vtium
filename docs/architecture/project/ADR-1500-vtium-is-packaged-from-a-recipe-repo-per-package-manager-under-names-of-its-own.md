@@ -508,6 +508,8 @@ vtium reads its configuration from `/etc/vtium` alone, unless `--configdir` name
 
 ### D8: each package manager publishes a desktop build under vtium's name, and the AUR carries no minspec build
 
+> Edited 2026-12-25: from 0.1.0-alpha.19 on, the desktop build on Arch is the package `vtium-console`. `vtium` there holds no files and brings it with `vtium-config` and `vtium-tools`, as ADR-1531 D5 decides. What this section says of the build holds for `vtium-console`, and the AUR still carries no minspec build.
+
 > Added 2026-11-04: the maintainer set the packaged builds' disposition (`basis`, 2026-11-04).
 
 > Edited 2026-11-06: the maintainer kept the minspec packages off the AUR, because AUR packages that differ from `vtium` only in build options are what they want to avoid, and published `vtium-fonts` there (`considered`, 2026-11-06). The section was titled "each package manager publishes a desktop build under vtium's name, and two minspec builds beside it". The notes after each bullet this edit changed quote what the bullet said. Two observables are new: the one on the packages an AUR helper lists, and the one on `VTIUM_FEATURES` in the `vtium` recipe.
