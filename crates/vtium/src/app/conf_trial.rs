@@ -101,7 +101,7 @@
 //! - ADR-1401 D12, "A preview is a trial that always goes back", and its dated note of 2026-12-16: vtium counts 10 s itself, `k` answers `ok`, and keeps the change as the spec's rules 4 and 5 say.
 //! - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look.
 //! - ADR-1401 D12, "After `k`, the candidate runs until `/etc/vtium` holds it": `installed`, and the close before it.
-//! - The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, vtium counts every countdown, the control socket answers kept, reverted or timed out, and Save installs with no trial when the session already runs every change.
+//! - The UI spec's rules on every screen, rule 5 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): one trial whichever program asks, vtium counts every countdown, the control socket answers kept, reverted or timed out, and Save installs with no trial when the session already runs every change.
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

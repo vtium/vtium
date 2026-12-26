@@ -4,31 +4,33 @@ Every string of more than one word that vtium shows a person lives in a file nam
 
 ## What a words.rs holds
 
-A crate's `src/words.rs` holds the words of the files at the crate's root. A module folder with screens of its own, such as the Flow tab's `src/edit/`, has a `words.rs` of its own. So the folder of a words.rs says which screen or command it serves. The file starts with a module comment that names those screens or commands.
+A crate's `src/words.rs` holds the words of the files at the crate's root. A module folder with texts of its own has a `words.rs` of its own, such as `crates/vtium/src/check/` for `vtium check-config`. So the folder of a words.rs says which screen or command it serves. The file starts with a module comment that names those screens or commands.
 
-Each string in it has three parts: a doc comment that says what it is for and where it shows, its name, and its text. The name says what the message says. A fixed text is a constant. A text that takes values is a small function, and each value is named inside the text, as `{n}` or `{key}`. A text that depends on a count writes each form in full. Two items of the Settings tab's words.rs show both forms:
+Each string in it has three parts: a doc comment that says what it is for and where it shows, its name, and its text. The name says what the message says. A fixed text is a constant. A text that takes values is a small function, and each value is named inside the text, as `{n}` or `{key}`. A text that depends on a count writes each form in full. One item of the console's notices and one of its GPU messages show both forms:
 
 ```rust
-/// Changed settings while no setting differs from the configuration as it
-/// was loaded.
-pub const NO_CHANGE: &str = "No setting has changed since vtium-config loaded the configuration.";
+/// The start found no keyboard on the seat (ADR-1401 D8).
+pub const NO_KEYBOARD: &str = "No keyboard found. Connect a keyboard to type.";
 
-/// How many settings a section holds.
-pub fn settings_count(n: usize) -> String {
+/// How [`ghostty_loaded`] counts `n` lines of a translation report about a
+/// compiler warning.
+fn compiler_warnings(n: usize) -> String {
     match n {
-        1 => "1 setting".to_owned(),
-        n => format!("{n} settings"),
+        1 => "1 compiler warning".to_owned(),
+        n => format!("{n} compiler warnings"),
     }
 }
 ```
 
-Code names each string as `words::NAME`, as in `words::NO_CHANGE`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the snapshots and baselines, which show the screen as a person sees it.
+Code names each string as `words::NAME`, as in `words::NO_KEYBOARD`, so a search for that path finds every place that shows it. A test compares against the same item and never repeats the text. A rewording therefore moves only the baselines, which show the screen as a person sees it.
 
-A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. Three tables keep their text in their rows, because several generated files read each row. ADR-1403's key table, `docs/architecture/platform/ADR-1403-keys.tsv`, holds what each key of vtium-config means and its label. vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description. ADR-1407's command table and options table, `docs/architecture/platform/ADR-1407-commands.tsv` and `docs/architecture/platform/ADR-1407-options.tsv`, hold each command's summary, detail and example and each option's meaning, which the command line's help, the cards and the man page show. To edit a command's help, edit its row in those two files, and not a words.rs.
+A one-word label, such as a menu's title, a tab's name or a key's label, may stay in the code that draws it. One table keeps its text in its rows, because several generated files read each row: vtium-settings' key table, `crates/vtium-settings/src/keys.rs`, holds each configuration key's description.
+
+vtium-config keeps its words by the same rules in its own repository, where [its guide](https://github.com/vtium/vtium-config/blob/main/docs/contributing/find-a-string.md) says how to edit them. The texts of its keys, commands and options are in three tables there. This repository has copies of the three beside ADR-1403 and ADR-1407, which decide what they hold, so edit the tables in vtium-config.
 
 ## How the words read
 
-Every word vtium shows a person follows the writing rules of ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, the text columns of the three tables above, and vtium-settings' key descriptions. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-follow-asd-ste100-s-writing-rules-and-use-vtium-s-dictionary-of-terms-and-plain-words.md) records the decision.
+Every word vtium shows a person follows the writing rules of ASD-STE100 Simplified Technical English (STE), Issue 9. That covers the words.rs items, vtium-settings' key descriptions, and the text columns of vtium-config's three tables. ASD gives the standard away free, from [its site](https://asd-ste100.org/about_STE.html) or [Zenodo](https://doi.org/10.5281/zenodo.23666005). [ADR-1520](../architecture/project/ADR-1520-the-words-vtium-shows-a-person-follow-asd-ste100-s-writing-rules-and-use-vtium-s-dictionary-of-terms-and-plain-words.md) records the decision.
 
 The words come from vtium's own dictionary of terms and from plain words. The dictionary, [`tools/strings/dictionary.tsv`](https://github.com/vtium/vtium/blob/main/tools/strings/dictionary.tsv), lists each term that names a vtium thing, such as look, font set, head or draft. Each row gives the term, its one meaning, and the words not to use for it, so a text says "display" and never "monitor". Use a term only in the meaning its row gives. Every other word is a plain common word, used in one meaning. To add a term or change its meaning, change its row in the same pull request as the text that needs it, and review accepts or refuses the row. Two more columns, `config` and `code`, give the spelling that vtium's configuration and its code use for the thing today. A change to the words never renames a key or an identifier. A rename is a change of its own, and a renamed key brings a migration that lets vtium read the old spelling for one release.
 
@@ -52,17 +54,17 @@ A text that needs anything else is a change to ADR-1520, and not a call made in 
 
 ## Edit the text
 
-1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A command's help is a row of the two ADR-1407 tables instead, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-config-widgets --test contract` writes the compiled tables again after an edit there.
+1. **Find the item,** as [Find a string vtium shows](find-a-string.md) describes. A configuration key's description is a row of the key table instead.
 2. **Edit only the text,** between the quotes. Keep each `{name}` as it is, and write a double quote inside the text as `\"`. Keep the text on one line, because the screen wraps it to its own width. A function that writes each form of a count in full has one text for each form, so edit each one.
 3. **Run `make strings-check`.** It names each rule the edit breaks, as [What the check fails on](#what-the-check-fails-on) lists. A forbidden word, for example, prints the file, the line and what to write instead:
 
     ```text
-    crates/vtium-config-tab-flow/src/words.rs:85: forbidden word: the text of words::ROAMING_ABOUT says "frit". Write "font set" instead (crates/AGENTS.md, "Strings on screen", rule 2).
+    crates/vtium/src/notice/words.rs:20: forbidden word: the text of words::NO_KEYBOARD says "the helper". Write "the font helper" or "the image helper" instead (crates/AGENTS.md, "Strings on screen", rule 3).
     ```
 
     `cargo build` fails on a placeholder that names no value of its function. A constant takes no values, so a `{name}` added to a constant shows on screen as written.
-4. **Look at it.** Build vtium-config and open the screen, as [Run vtium-config against a throwaway configuration](build-and-run.md#run-vtium-config-against-a-throwaway-configuration) describes. For the console's words, run the console on a VT or in tier 3's virtual machine, as the same page describes.
-5. **Check the change and open a pull request,** as [Check a change before it lands](check-a-change.md) describes. That page says which snapshots and generated files to write again, and how.
+4. **Look at it.** Run the console on a VT or in tier 3's virtual machine, as [Build and run vtium locally](build-and-run.md#run-the-console-on-a-vt) describes.
+5. **Check the change and open a pull request,** as [Check a change before it lands](check-a-change.md) describes. That page says which baselines and generated files to write again, and how.
 
 ## Reword many strings at once
 
@@ -75,11 +77,11 @@ To reword many texts in one sitting, edit them in a spreadsheet instead of in ea
     cd ../vtium-strings-<topic>
     ```
 
-2. **Export the texts.** `make strings-export` writes every text to `target/strings/strings-<commit>.csv`, where `<commit>` is the short id of the commit the worktree has checked out, and prints that commit. The commit is also the point where the branch starts. `OUT=FILE` writes the file elsewhere, and then you name the commit with `COMMIT=` when you import. The file has a row for each text of every words item, and for each text in the text columns of the key, command and option tables above. A row has six columns:
+2. **Export the texts.** `make strings-export` writes every text to `target/strings/strings-<commit>.csv`, where `<commit>` is the short id of the commit the worktree has checked out, and prints that commit. The commit is also the point where the branch starts. `OUT=FILE` writes the file elsewhere, and then you name the commit with `COMMIT=` when you import. The file has a row for each text of every words item. It also has one for each text of the copies of vtium-config's tables. Leave those rows as they are, because an edit of a copy reaches no program. A row has six columns:
 
     | Column | What it holds |
     |---|---|
-    | `identifier` | The item's full path, as `vtium_config_tab_looks::forms::words::NAME`. When an item has more than one text, such as a function with a text for each form of a count, `#1`, `#2` and so on follow the path. A table's text is the table's path, the row's id and the column, joined by `#`. |
+    | `identifier` | The item's full path, as `vtium::notice::words::NAME`. When an item has more than one text, such as a function with a text for each form of a count, `#1`, `#2` and so on follow the path. A table's text is the table's path, the row's id and the column, joined by `#`. |
     | `describes` | The item's doc comment, or the table, row and column that hold the text. |
     | `text` | The text as the program sees it. An escape such as `\"` is the character it stands for, and each `{name}` and `{{` stays as the source writes it. |
     | `replacement` | Empty. Write the new text here. |
@@ -95,11 +97,9 @@ To reword many texts in one sitting, edit them in a spreadsheet instead of in ea
 
     The import first reads the commit from the file's name, or from `COMMIT=`. It prints which words.rs files and tables changed between that commit and the worktree, and how many of the file's rows sit in them. When you merge `integration` into the branch before the import, this line shows what the merge changed. Then the import writes each replacement in place of its text. In a words.rs, it writes a string literal of the same kind as the old one, and leaves every other byte of the file as it was. It prints a line for each row it applies. It refuses a row, and prints the reason, when the identifier names no text, when the source no longer says the row's `text`, or when the replacement drops or renames a `{name}`. The other rows still apply. Then the import runs rustfmt on each words.rs it changed, so that `cargo fmt --all --check` passes after a long text. Last, it runs `make strings-check`'s rules and prints what they find. It exits with 1 when it refused a row or a rule fails.
 5. **Fix each refused row and each finding, and import again.** For a text that changed since the export, the refusal quotes what the source says now: copy that into the row's `text`, and check that the replacement still fits it. For a finding, change the row's replacement. Then run step 4 again with the same file. The import passes over the rows it has already applied, and lists them as already in place.
-6. **Write the moved snapshots and baselines again.** The import moves no snapshot and no baseline. Run `make bless`. It writes the baselines of every store again in one pass: the snapshots of each tab, vtium-config's screens and acceptance test cases, and tier 1's missing baselines. It lists each baseline that moved as unapproved. Then it prints, store by store, the files that moved and the rows each unapproved list gained. A store that nothing moved takes one line. The last lines name the files outside any store that the run wrote, such as the key table's compiled tables and the page of keys. After an edit of ADR-1403's or ADR-1407's tables, run `make bless` a second time, because the first run writes the compiled tables that the tests are built from. Two stores fetch fonts the first time, so `make bless` runs them only when `STORES=` names them:
+6. **Write the moved baselines again.** The import moves no baseline. The console's words show mostly in tier 2's pictures, and [Write the pinned files again, on purpose](check-a-change.md#write-the-pinned-files-again-on-purpose) says how to write those and the man pages. Two more sets of baselines can show a new text:
     - Tier 2's test cases: `make tier2` names each baseline that moved. Remove each moved baseline by hand, then run `make bless STORES=testcases-tier2`, which draws each missing baseline again and lists it as unapproved.
-    - The specimens: `make bless STORES=specimens`.
-
-    `make bless` leaves the design notes book alone, and `VTIUM_CONFIG_BLESS=1 cargo test -p vtium-tui-review --test book` writes it. [Write the pinned text again, on purpose](check-a-change.md#write-the-pinned-text-again-on-purpose) lists the rest, such as the man pages.
+    - The specimens: `make bless STORES=specimens` draws them again and lists each one that moved as unapproved.
 7. **Commit.** Commit the words.rs files and tables first, and then the files that step 6 wrote, in a commit of their own. The review in step 8 reads the baselines through git, so it sees only what is committed.
 8. **Review what moved.** The CSV is already the review of the words, so the baselines that only show your new texts need nobody to look at each one. Run:
 
@@ -143,7 +143,7 @@ The check passes over a literal in an attribute, in `include_str!` or `env!`, an
 let style = "Bold Italic"; // not on screen: a style name matched in a font file
 ```
 
-A test is held only to the words it can name. Those are the words of its own crate, of each crate that its crate's `Cargo.toml` names under `[dependencies]` or `[dev-dependencies]`, and of each crate that one of those names under `[dependencies]` in turn. So a test of the Fonts tab may hold the same text as a words constant of the Looks tab, because the Fonts tab does not depend on the Looks tab and its tests cannot name that constant.
+A test is held only to the words it can name. Those are the words of its own crate, of each crate that its crate's `Cargo.toml` names under `[dependencies]` or `[dev-dependencies]`, and of each crate that one of those names under `[dependencies]` in turn. So a test of vtium-devices may hold the same text as a words constant of vtium-gpu, because vtium-devices does not depend on vtium-gpu and its tests cannot name that constant.
 
 A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` folder, a file named `tests.rs` or ending in `_tests.rs`, or anything under `#[cfg(test)]` or `#[test]`. A file whose first lines say it is generated is checked through its source.
 
@@ -153,6 +153,6 @@ A test is a file under a crate's `tests/`, `benches/`, `examples/` or `fuzz/` fo
 
 ## Moving a crate
 
-A change that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. A crate whose words move in more than one change may be listed in part: a line such as `vtium/src/check` names a folder or file of the crate, and the check covers only that part until the crate's words have all moved. A line that starts with `!` names a part the check passes over, such as vtium-settings' key table, which keeps its text in its rows. The change rewords nothing, so no snapshot and no baseline moves. A snapshot that moves means a word changed, so find out why and put the word back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
+A change that moves a crate's words into words.rs files adds the crate to `tools/strings/crates.tsv` in the same change. A crate whose words move in more than one change may be listed in part: a line such as `vtium/src/check` names a folder or file of the crate, and the check covers only that part until the crate's words have all moved. A line that starts with `!` names a part the check passes over, such as vtium-settings' key table, which keeps its text in its rows. The change rewords nothing, so no baseline moves. A baseline that moves means a word changed, so find out why and put the word back. The tool is `tools/strings`, and `cargo test -p vtium-strings` runs its own tests, each of which plants one kind of problem in a small tree and checks that the check names it.
 
 Next: [Check a change before it lands](check-a-change.md). See also [Find a string vtium shows](find-a-string.md).

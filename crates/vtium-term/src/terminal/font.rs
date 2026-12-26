@@ -59,7 +59,7 @@
 //!
 //! References:
 //! - ADR-1200 D5: OSC 50's request and query, and `allow-font-ops`.
-//! - The UI spec's rules on every screen, rules 4 and 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): one trial whichever program asks, `trial:?` reads its outcome, and allow-font-ops stops no trial.
+//! - The UI spec's rules on every screen, rules 4 and 5 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): one trial whichever program asks, `trial:?` reads its outcome, and allow-font-ops stops no trial.
 
 use vtium_parse::StringEnd;
 

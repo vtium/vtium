@@ -43,7 +43,7 @@
 //! vtium starts again ([`App::own_helpers`]).
 //!
 //! References:
-//! - The UI spec's fonts and looks page, decision 1 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws a font that is installed for everyone and trusted but not active yet; the trial lasts only when the person presses k at the machine, and the activation installs with Save. The page lists this decision among the records it overrides, so it replaces ADR-1205 D4's notes of 2026-11-28 to 2026-11-30 on what a trial may draw.
+//! - The UI spec's fonts and looks page, decision 1 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): Use draws a font that is installed for everyone and trusted but not active yet; the trial lasts only when the person presses k at the machine, and the activation installs with Save. The page lists this decision among the records it overrides, so it replaces ADR-1205 D4's notes of 2026-11-28 to 2026-11-30 on what a trial may draw.
 //! - The maintainer's decision of 2026-12-17: the head that tries a look gets a helper of its own, keyed by the font set and the files the trial adds, and other heads keep the shared helper.
 //! - ADR-1205 D4: the trust rule on the file opened, a `-PATH` line turns a file and the folders below it off, and a list root turned off is turned off on purpose.
 //! - ADR-1500 D8: the font helper takes a family's file by its name first.

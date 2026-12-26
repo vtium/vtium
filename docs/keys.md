@@ -1,6 +1,6 @@
 # Keys
 
-These shortcuts control vtium itself. For the configuration tool, see [vtium-config screens and keys](reference/vtium-config-keys.md). Sessions start with `TERM=xterm-vtium`. Before connecting to another host over SSH, check [remote terminfo support](install.md#arch-linux).
+These shortcuts control vtium itself. For the configuration tool, see [vtium-config screens and keys](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md). Sessions start with `TERM=xterm-vtium`. Before connecting to another host over SSH, check [remote terminfo support](install.md#arch-linux).
 
 A **display group** shows one terminal on one or more displays. Each group can have several **consoles**, each with its own login, screen, and scrollback.
 

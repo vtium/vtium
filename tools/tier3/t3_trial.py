@@ -123,9 +123,9 @@ References:
 - ADR-1401 D13: the sessions that survive a restart of vtium.
 - ADR-1406 D2, D7: a reload during a trial answers `trial-running` and changes nothing.
 - ADR-1400 D4: the privilege split with a session process for each console.
-- The UI spec's rules on every screen, rule 5 (docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
+- The UI spec's rules on every screen, rule 5 (https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md): vtium counts the countdown, and apply reads the outcome, kept, reverted or timed out, on the control socket.
 - The UI spec's rules on every screen, rule 4: a confirmed route lasts as long as a confirmed look, through a reload, until the person logs out of that VT.
-- The UI spec's Fonts and looks, decision 2 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, leaves the running sessions, and the next login on a VT takes the change.
+- The UI spec's Fonts and looks, decision 2 (https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): a Save away from the console installs with no trial, leaves the running sessions, and the next login on a VT takes the change.
 """
 
 import base64

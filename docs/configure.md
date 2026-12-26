@@ -36,7 +36,7 @@ The editor opens on **Flow**. Use Tab and Shift+Tab to move between tabs, or jum
 
 Press Ctrl+F to filter the current list. Press Ctrl+F again to search all tabs. F1 explains the highlighted item. If the bottom row ends in **More**, press `.` for the remaining actions. Esc closes a card or menu.
 
-Changes go straight into your draft. Ctrl+Z undoes a change and Ctrl+Y redoes it. **Ctrl+C leaves the draft for later. Pressing `q` twice discards unsaved changes.** See [Saving](#saving) and [Screens and keys](reference/vtium-config-keys.md).
+Changes go straight into your draft. Ctrl+Z undoes a change and Ctrl+Y redoes it. **Ctrl+C leaves the draft for later. Pressing `q` twice discards unsaved changes.** See [Saving](#saving) and [Screens and keys](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md).
 
 ### The Fonts tab
 
@@ -221,7 +221,7 @@ To resume later with your changes and undo history intact, press Ctrl+C from the
 
 #### The keys
 
-Esc closes what is open, such as a card or a list box. Esc on NEW ROUTE clears it, and when you were revising a route, the route leaves the configuration. `d` reads the connected displays and input devices again. [vtium-config's screens and keys](reference/vtium-config-keys.md) lists what each key does on each screen.
+Esc closes what is open, such as a card or a list box. Esc on NEW ROUTE clears it, and when you were revising a route, the route leaves the configuration. `d` reads the connected displays and input devices again. [vtium-config's screens and keys](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md) lists what each key does on each screen.
 
 The mouse selects a box with a click and opens it with a second click.
 
@@ -246,7 +246,7 @@ Enter
 Expect At any.filter
 ```
 
-`Expect At` checks the [screen name](reference/vtium-config-keys.md). If the editor lands on a different screen, playback stops before sending the next key. Use `Type` to enter text, `Click` to select a label, `Sleep` to pause, and `Screenshot` to capture a screen.
+`Expect At` checks the [screen name](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md). If the editor lands on a different screen, playback stops before sending the next key. Use `Type` to enter text, `Click` to select a label, `Sleep` to pause, and `Screenshot` to capture a screen.
 
 Run `vtium config tui --macro FILE` to rehearse on a temporary copy of your draft. Save reports what would change. Press any key to stop playback. Use `--macro -` to read from standard input or `--macro-debug DIR` to record each screen. The command returns 0 on success, 1 for a failed or refused run, and 2 for a syntax error.
 

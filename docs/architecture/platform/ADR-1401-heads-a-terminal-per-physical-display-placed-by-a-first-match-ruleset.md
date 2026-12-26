@@ -1871,7 +1871,7 @@ sequenceDiagram
 
 > Edited 2026-11-09: the maintainer settled how the trial runs (`considered`, 2026-11-09), and the figure follows. vtium-config read "its own head and keyboard" from the run directory, the run directory passed the trial to vtium, the operator confirmed to vtium-config, and the revert branch read "no confirmation" and "reverts to the running configuration". Later that day the maintainer chose "The existing restart" over a restart in place, and the branch read "by a restart in place for a closed candidate under open".
 
-> Note 2026-12-16: the maintainer decided that Use is a trial in the person's own session, run as that user through the terminal, with no sudo. A Use that the person confirms in vtium's banner runs in that session, not installed, until the person logs out of that VT. /etc/vtium decides every new start. The UI spec's [rules on every screen](../../design-notes/vtium-config/ui-spec/every-screen.md), rules 4 and 5, hold the rule and how the trial runs.
+> Note 2026-12-16: the maintainer decided that Use is a trial in the person's own session, run as that user through the terminal, with no sudo. A Use that the person confirms in vtium's banner runs in that session, not installed, until the person logs out of that VT. /etc/vtium decides every new start. The UI spec's [rules on every screen](https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md), rules 4 and 5, hold the rule and how the trial runs.
 
 ### D13: sessions that survive a vtium restart
 

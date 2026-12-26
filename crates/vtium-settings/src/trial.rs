@@ -10,8 +10,8 @@
 //! console read it ([`split`]).
 //!
 //! References:
-//! - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): the console draws the look at once when the person presses u, though the pick made the look's font set in the draft.
-//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): Use asks through the terminal with OSC 50's trial form.
+//! - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): the console draws the look at once when the person presses u, though the pick made the look's font set in the draft.
+//! - The UI spec's rules on every screen, rule 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): Use asks through the terminal with OSC 50's trial form.
 
 /// The heading's word: `[font-set NAME]`.
 const HEADING: &str = "font-set";

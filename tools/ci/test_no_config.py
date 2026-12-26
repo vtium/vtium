@@ -295,7 +295,7 @@ class NoConfig(unittest.TestCase):
                      "cargo test -p vtium-config-terminal", "crates/vtium-config-terminal/src/query.rs",
                      '["cargo", "test", "-p", "vtium-config-terminal"]',
                      "https://github.com/vtium/vtium-config", "https://github.com/vtium/vtium-config/issues/1",
-                     "docs/design-notes/vtium-config/ui-spec/every-screen.md",
+                     "https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/index.md",
                      "/run/vtium-vt/vtium-config", '"$disc"/vtium-config',
                      "make tier3 VARIANTS=trial VTIUM_CONFIG_BIN=PATH",
                      "$(if $(VTIUM_CONFIG_BIN),--vtium-config '$(VTIUM_CONFIG_BIN)')"):

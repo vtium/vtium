@@ -34,7 +34,7 @@ nav = [
       { "Edit and save settings" = "change-the-configuration.md" },
       { "Option reference" = "config.md" },
       { "Keybindings" = "keys.md" },
-      { "vtium-config controls" = "reference/vtium-config-keys.md" },
+      { "vtium-config controls" = "https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md" },
       { "vtium.conf file format" = "head-file.md" },
       { "Fonts" = [
           { "Choose a font" = "fonts.md" },
@@ -150,8 +150,6 @@ not_in_nav = """
 /architecture/*/ADR-*.md
 /acceptance/*.md
 /design-notes/*.md
-/design-notes/vtium-config/*.md
-/design-notes/vtium-config/ui-spec/*.md
 /specimens/*/README.md
 /specimens/simulated/*/README.md
 /assets/logo/README.md

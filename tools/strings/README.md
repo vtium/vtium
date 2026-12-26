@@ -1,6 +1,6 @@
 # tools/strings
 
-The words that vtium-config shows a person live in files named `words.rs`, beside the code that shows them. Each text is a named constant, or a small function whose arguments are named inside its text as `{name}`. `crates.tsv` lists the crates whose words have moved into words.rs files. This crate, `vtium-strings`, reads the source of those crates with a lexer of its own and builds none of them.
+The words that vtium shows a person live in files named `words.rs`, beside the code that shows them. Each text is a named constant, or a small function whose arguments are named inside its text as `{name}`. `crates.tsv` lists the crates whose words have moved into words.rs files. This crate, `vtium-strings`, reads the source of those crates with a lexer of its own and builds none of them.
 
 It does three jobs:
 

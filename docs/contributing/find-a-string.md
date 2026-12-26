@@ -1,71 +1,71 @@
 # Find a string vtium shows
 
-Every string of more than one word that vtium or vtium-config shows lives in a file named `words.rs`, beside the code that shows it. Each string there is a named item: a constant for a fixed text, or a small function for a text that takes values. Finding a string means finding its words.rs and the item in it. [What a words.rs holds](strings.md#what-a-wordsrs-holds) describes the file.
+Every string of more than one word that vtium shows lives in a file named `words.rs`, beside the code that shows it. Each string there is a named item: a constant for a fixed text, or a small function for a text that takes values. Finding a string means finding its words.rs and the item in it. [What a words.rs holds](strings.md#what-a-wordsrs-holds) describes the file.
 
 ## Search for its words
 
-Pick a few words that sit on one line of the screen, and search the words.rs files for them. The Flow tab of vtium-config says "These input devices go to the active terminal." beside its roaming inputs:
+Pick a few words that sit on one line of the screen, and search the words.rs files for them. When vtium starts with no keyboard, a notice says "No keyboard found. Connect a keyboard to type.":
 
 ```sh
-rg -F -n 'These input devices go' -g words.rs crates
+rg -F -n 'No keyboard found' -g words.rs crates
 ```
 
 ```text
-crates/vtium-config-tab-flow/src/words.rs:91:pub const ROAMING_ABOUT: &str = "These input devices go to the active terminal.";
+crates/vtium/src/notice/words.rs:20:pub const NO_KEYBOARD: &str = "No keyboard found. Connect a keyboard to type.";
 ```
 
 `-F` reads the text as it is, so a bracket or a dot matches itself. `-g words.rs` limits the search to the words files. Search for a short run of words, because the screen wraps a long text over several lines, and the search cannot match across a line break.
 
-The path names the crate, and the crate names the screen: `vtium-config-tab-flow` is the Flow tab. A module folder with screens of its own has its own words.rs, such as `crates/vtium-config-tab-flow/src/edit/words.rs` for the Flow tab's editor. The item here is `ROAMING_ABOUT`, and its doc comment, on the line above, says where it shows.
+The path names the crate and the part of it that shows the text. For example, `crates/vtium/src/notice/words.rs` holds the console's notices, and `crates/vtium/src/check/words.rs` what `vtium check-config` prints. The item here is `NO_KEYBOARD`, and its doc comment, on the line above, says when it shows.
+
+A screen of the configuration editor comes from vtium-config, and [its own guide](https://github.com/vtium/vtium-config/blob/main/docs/contributing/find-a-string.md) finds the string there.
 
 ## When the text holds a number or a name
 
-A text that takes values comes from a function, and the words.rs writes each value as a named placeholder in braces. The Fonts tab's filter line shows `3 fonts · 2 active`, which this function writes:
+A text that takes values comes from a function, and the words.rs writes each value as a named placeholder in braces. The notice of the rescue key names the keyboard and the terminal, and this function writes it:
 
 ```rust
-pub fn count(shown: usize, active: usize) -> String {
-    let shown = fonts(shown);
-    format!("{shown} · {active} active")
+pub fn rescue(device: impl Display, to: &str) -> String {
+    format!(
+        "The rescue key sent keyboard {device} to {to}, the active screen, until the next boot. To keep the keyboard on {to}, add a rule for the keyboard in {conf_file}.",
+        conf_file = vtium_settings::CONF_FILE
+    )
 }
 ```
 
 So search for the words that stay the same, and let a pattern stand for each value:
 
 ```sh
-rg -n '\{\w+\} active' -g words.rs crates
+rg -n 'sent keyboard \{\w+\} to' -g words.rs crates
 ```
 
-`\{\w+\}` matches any placeholder, such as `{active}`. A name, a path or a key's name reaches a text the same way, as a value.
+`\{\w+\}` matches any placeholder, such as `{device}`. A name, a path or a key's name reaches a text the same way, as a value.
 
 ## When the search finds nothing
 
-- **A key's label or meaning** in vtium-config's screens is a row of the key table, `docs/architecture/platform/ADR-1403-keys.tsv`. **A configuration key's description** is in `crates/vtium-settings/src/keys.rs`. Search those two files for the text.
-- **A one-word label,** such as a menu's title or a tab's name, may stay in the code that draws it. Search all of `crates/` for it with its quotes, as `rg -F '"File"' crates`, which finds the File menu's title in `crates/vtium-config-widgets/src/frame/top.rs`.
-- **The console's own words** have not all moved into words.rs files yet. `tools/strings/crates.tsv` lists the crates that have. The console's notices are in `crates/vtium/src/notice.rs`, and CONTRIBUTING.md's rule [Shown words live in a words.rs](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#rules-for-the-code) names the other files that still hold words. Search all of `crates/` for those.
+- **A configuration key's description** is in the key table, `crates/vtium-settings/src/keys.rs`. Search that file for the text.
+- **A one-word label** may stay in the code that draws it. Search all of `crates/` for it with its quotes, as `rg -F '"Space"' crates`, which finds the name of the space bar in `crates/vtium-widgets/src/keys/mod.rs`.
+- **A text of another program** is not here. vtium-config and [vtium-tools](https://github.com/vtium/vtium-tools) keep theirs in their own repositories, and a shell's login prompt belongs to the system.
 
-## Find it from a snapshot
+## Find it from a page
 
-Tests keep a text snapshot of each of vtium-config's screens, as a plain text file. When you know the screen but not its exact words, search the snapshots for any words you remember:
-
-```sh
-rg -l -F 'These inputs type' crates/*/tests
-```
-
-Each file's name says the screen and the terminal's size, such as `crates/vtium-config-tab-flow/tests/snapshots/example-paths-roaming-100x30.txt`. Open the file and read the text at the place you saw it. Then search the words.rs files for a few of its words, as above.
+[Troubleshooting](../troubleshooting.md) lists the messages that vtium shows, with the page that explains each one. When you know what happened but not the exact words, find the message there, and then search the words.rs files for a few of its words, as above.
 
 ## Find where the code uses it
 
 Code names each item as `words::NAME`, so a search for that path finds each place that shows it:
 
 ```sh
-rg -n 'words::ROAMING_ABOUT' crates
+rg -n 'words::NO_KEYBOARD' crates tools
 ```
 
 ```text
-crates/vtium-config-tab-flow/src/page/layout.rs:742:    for (i, line) in wrap(words::ROAMING_ABOUT, room, 3).into_iter().enumerate() {
+crates/vtium/src/app/turn.rs:60:            let line = crate::notice::words::NO_KEYBOARD;
+crates/vtium/src/head/tests.rs:586:    head.add_notice(crate::notice::words::NO_KEYBOARD);
+tools/tier2/src/notices.rs:82:    Ok(notice::words::NO_KEYBOARD.to_owned())
 ```
 
-Here the layout wraps the text onto at most three lines, so a longer text is cut short on screen.
+The first line is the console's own use. The last one is tier 2's, which draws the notice and compares the picture with a baseline, so a rewording moves that picture too.
 
 ## Browse every string
 

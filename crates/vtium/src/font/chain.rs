@@ -377,7 +377,7 @@ pub fn chain(
 /// - ADR-1204 D16: where a layer's font file is missing, the next layer or
 ///   the built-in font draws.
 /// - ADR-1204 D1: the built-in font draws without the font helper.
-/// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4 (docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md): Use draws the look at once, though the pick made its font set in the draft.
+/// - The UI spec's fonts and looks page, the task "How do I switch my console to a font I name?", step 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/fonts-and-looks.md>): Use draws the look at once, though the pick made its font set in the draft.
 #[expect(
     clippy::too_many_arguments,
     reason = "each is one input the chain is judged from, and a struct for them would be built at its one call"

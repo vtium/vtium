@@ -51,7 +51,7 @@
 //! gate keeps opening the paths the installed batch lists.
 //!
 //! References:
-//! - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): the Flow tab's live trial of a route is a Use, and a confirmed route lasts as long as a confirmed look: until the person logs out of that VT, through a reload, and not through a restart.
+//! - The UI spec's rules on every screen, rule 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): the Flow tab's live trial of a route is a Use, and a confirmed route lasts as long as a confirmed look: until the person logs out of that VT, through a reload, and not through a restart.
 //! - ADR-1401 D12, its dated note of 2026-12-16: the preview's `k` keeps the change as rules 4 and 5 say.
 
 use vtium_settings::control::{Answer, Session};

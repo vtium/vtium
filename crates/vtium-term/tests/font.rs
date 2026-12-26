@@ -80,7 +80,7 @@ fn the_query_names_the_hosts_set_ended_as_it_was_asked() {
 // off, because allow-font-ops stops no trial.
 //
 // References:
-// - The UI spec's rules on every screen, rule 4 (docs/design-notes/vtium-config/ui-spec/every-screen.md): allow-font-ops does not stop Use.
+// - The UI spec's rules on every screen, rule 4 (<https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/every-screen.md>): allow-font-ops does not stop Use.
 #[test]
 fn trial_query_is_silent_until_the_host_says_how_a_trial_went() {
     let mut t = on();

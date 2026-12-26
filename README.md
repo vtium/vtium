@@ -86,7 +86,7 @@ See [Find out what went wrong](docs/troubleshooting.md) for details.
 | Combine fonts for different languages | [Choose a font](docs/fonts.md) and [Fonts for other scripts](docs/fonts-for-scripts.md) |
 | Assign a keyboard to a screen | [Connect displays and input devices](docs/heads.md) |
 | Fix a problem | [Troubleshooting](docs/troubleshooting.md) or [Recover a readable console](docs/get-a-usable-console-back.md) |
-| Find a shortcut in the editor | [Editor screens and keys](docs/reference/vtium-config-keys.md) |
+| Find a shortcut in the editor | [Editor screens and keys](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md) |
 | Look up a command or setting | [Configuration](docs/configure.md), [Keys](docs/keys.md), [Configuration keys](docs/config.md), and [vtium.conf file format](docs/head-file.md) |
 | Check application compatibility | [Features](docs/features.md), [Modes](docs/modes.md), and [Escape sequences](docs/sequences/index.md) |
 | Understand the design | [VTium in depth](docs/vtium-in-depth.md), [Concepts](docs/concepts/index.md), and [Decision records](docs/architecture/INDEX.md) |
