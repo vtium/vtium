@@ -137,7 +137,7 @@
 <text x="622" y="708" font-size="13" text-anchor="middle" fill="#1f2933">one per font set,</text>
 <text x="622" y="726" font-size="13" text-anchor="middle" fill="#1f2933">and one for a</text>
 <text x="622" y="744" font-size="13" text-anchor="middle" fill="#1f2933">pointer file</text>
-<text x="622" y="768" font-size="12" text-anchor="middle" fill="#2f6fb0">vtium-config,</text>
+<text x="622" y="768" font-size="12" text-anchor="middle" fill="#2f6fb0">vtium-font-helper,</text>
 <text x="622" y="784" font-size="12" text-anchor="middle" fill="#2f6fb0">vtium-font</text>
 <!-- the image helper -->
 <path d="M 702 530 L 862 530 L 862 610" fill="none" stroke="#1f2933" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
