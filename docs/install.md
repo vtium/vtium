@@ -2,44 +2,87 @@
 
 <a id="install-vtium-and-give-it-vts"></a>
 
-A virtual terminal (VT) is a full-screen Linux console you can reach with Ctrl+Alt and a function key. Installing vtium changes which program starts on free VTs. To try it on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
+Installing `vtium` brings the console, its configuration editor `vtium-config`, and `vtium-tools`, a set of small terminal programs. The console runs on a virtual terminal (VT), a full-screen Linux console that you reach with Ctrl+Alt and a function key. It needs an x86-64 machine with Linux 6.12 or later. Check your kernel with `uname -r`.
 
-[Download signed packages](https://packages.vtium.org/#packages) for Arch Linux, Debian 13, Ubuntu 24.04 and 26.04, Fedora 44, or openSUSE Tumbleweed. These x86-64 builds require Linux 6.12 or later. Check your kernel with `uname -r`.
+**The install gives vtium every free VT.** Each one switches to vtium the next time it starts. On a machine without a display manager, that includes VT 1. See [What the install does to your VTs](#what-the-install-does-to-your-vts). To try vtium on just one, follow [Try VTium on one VT](tutorial-try-vtium.md).
 
-Choose your distribution and follow the release instructions to verify and install both packages. Compare the full [signing key fingerprint](https://packages.vtium.org/#signing-keys) before importing the key. Direct downloads do not subscribe you to updates.
+## Install everything
 
-Try the packages in a disposable VM first. Keep a separate login available so you can [restore the console](get-a-usable-console-back.md). On Fedora and openSUSE, read the SELinux and removal notes before installing.
+On **Arch Linux**, use a helper for the Arch User Repository (AUR), such as yay or paru:
 
-You can also [install from the AUR](#arch-linux) on Arch Linux or [build from source](#from-a-checkout). Check the [release notes](releases/index.md) before upgrading.
+```
+$ yay -S vtium
+```
 
-In the commands below, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
+On **Debian, Ubuntu, Fedora, and openSUSE**, download the packages first:
 
-To test updates with a local repository, follow [Test a signed package repository](signed-packages.md).
+1. Choose your distribution under [Linux packages](https://packages.vtium.org/#packages), and download the packages of vtium, vtium-config, and vtium-tools.
+2. Check the files as their release pages describe. Compare the full [signing key fingerprint](https://packages.vtium.org/#signing-keys) before you import the key.
+3. Put all the packages in one folder, and run the command for your distribution in that folder.
+
+| Distribution | Command |
+|---|---|
+| Debian 13, Ubuntu 24.04 and 26.04 | `sudo apt install ./vtium*.deb` |
+| Fedora 44 | `sudo dnf install ./vtium*.rpm` |
+| openSUSE Tumbleweed | `sudo zypper install ./vtium*.rpm` |
+| Arch Linux, without the AUR | `sudo pacman -U ./vtium*.pkg.tar.zst` |
+
+On Debian and Ubuntu, leave out the file `vtium-tools-vt` if you use the package `vt`. Both packages have a command of that name.
+
+Try the packages in a disposable VM first, and keep a separate login available so that you can [restore the console](get-a-usable-console-back.md). On Fedora and openSUSE, read [the SELinux and removal notes](https://github.com/vtium/vtium-rpm/blob/main/selinux/README.md) before installing.
+
+In the commands on this page, `#` marks a command that you run as root, for example with sudo. `$` marks a command that you run as your own user.
+
+### What each package holds
+
+| Package | What it holds |
+|---|---|
+| `vtium-console` on Arch Linux, `vtium` on the others | The console, its helpers, its systemd units, and its default fonts |
+| `vtium-terminfo` | `xterm-vtium`, the terminal description that programs look up. Install it alone on a machine that you reach over SSH from vtium. |
+| `vtium-config` | The [configuration editor](configure.md), which runs as `vtium config`, `vtium-config`, or `vtcfg` |
+| `vtium-tools` | [Small programs for any terminal](https://github.com/vtium/vtium-tools): a markdown reader, an [ANSI art viewer](ansi-art.md), and a command that copies text from a script. The copy command also has the names `vtium-clipboard` and `vticlip`. |
+| `vtium-tools-vt` | `vt`, the short name of `vtium-tools` |
+
+On Arch Linux, `vtium` holds no program and depends on all of these. On the others, `vtium` is the console and recommends `vtium-config` and `vtium-tools`.
+
+These pages write `vt copy` and `vt art`. On a machine without `vtium-tools-vt`, type `vtium-tools copy` and `vtium-tools art`.
+
+### The console alone
+
+vtium runs without the editor and the tools, from an `/etc/vtium/vtium.conf` that you write by hand. [Configuration keys](config.md) lists what the file can hold, and `vtium check-config` checks it.
+
+On Arch Linux, install `vtium-console` in place of `vtium`. On the others, download only `vtium` and `vtium-terminfo`, and tell the package manager to skip recommended packages:
+
+| Distribution | Command |
+|---|---|
+| Arch Linux | `yay -S vtium-console` |
+| Debian and Ubuntu | `sudo apt install --no-install-recommends ./vtium*.deb` |
+| Fedora | `sudo dnf install --setopt=install_weak_deps=False ./vtium*.rpm` |
+| openSUSE | `sudo zypper install --no-recommends ./vtium*.rpm` |
+
+On Debian and Ubuntu, that option also leaves out Mesa, and vtium then renders on the CPU. To keep GPU rendering, add `libegl1 libegl-mesa0 libgbm1` to the command.
 
 ## Arch Linux
 
-**The Arch console package enables vtium on every free VT.** Without a display manager, this includes VT 1. Each VT switches to vtium the next time it starts. You can [try vtium on one VT](tutorial-try-vtium.md) first. See [What the install does to your VTs](#what-the-install-does-to-your-vts).
+The AUR has a recipe called a `PKGBUILD` for each package, and your helper builds them. Besides `vtium`, you can choose:
 
-Arch Linux users can install vtium from the Arch User Repository (AUR). Each package has a build recipe called a `PKGBUILD`. The [packaging repository](https://github.com/vtium/vtium-arch) also includes recipes for smaller systems.
+| You want | Command |
+|---|---|
+| Everything, with all of vtium's font sets and their fonts | `yay -S vtium-full` |
+| Everything, with the console from the latest commit on `main` | `yay -S vtium vtium-git` |
+| The console from `main` alone | `yay -S vtium-git` |
+| More font sets for an existing installation | `yay -S vtium-fonts` |
+| The terminal description alone | `yay -S vtium-terminfo` |
 
-| Package | What it builds | Built from | On the AUR |
-|---|---|---|---|
-| `vtium` | vtium for an ordinary desktop or laptop | a release: the tag the maintainer signs, the latest on [the releases page](https://github.com/vtium/vtium/releases) | yes |
-| `vtium-git` | the same build | the tip of vtium's `main` branch | yes |
-| `vtium-minspec` | vtium's smallest build, without images and without the GPU path | the same release tag | no: build it from the `vtium` recipe ([below](#build-minspec-the-smallest-build)) |
-| `vtium-minspec-git` | the same build | the tip of `main` | no: build it from the `vtium-git` recipe |
-| `vtium-minspec-gpu` | the smallest build with the GPU path | the same release tag | no: build it from the `vtium` recipe |
-| `vtium-minspec-gpu-git` | the same build | the tip of `main` | no: build it from the `vtium-git` recipe |
-| `vtium-terminfo` | `xterm-vtium`, the terminfo entry that sessions in vtium name in `TERM` | the same release tag | yes |
-| `vtium-terminfo-git` | the same entry | the tip of `main` | yes |
-| `vtium-fonts` | the font sets of vtium's catalog that no console package installs, the fonts that Arch does not package, and dependencies on Arch's packages for the rest | the same release tag | yes |
-| `vtium-full` | The console, its terminfo entry, and the additional font sets in `vtium-fonts` | Release packages | yes |
+Name `vtium-git` in the same command as `vtium`, because yay otherwise builds the released console. The console packages conflict with each other, so a machine holds one of them.
+
+If another package on your machine owns `/usr/bin/vt`, pacman refuses `vtium` and names the file. Run `yay -S vtium-console vtium-config vtium-tools` instead, which leaves out the short name `vt`.
 
 Each console package depends on the matching terminfo package. Release builds use `vtium-terminfo` and development builds use `vtium-terminfo-git`.
 
 vtium sets `TERM=xterm-vtium`. SSH forwards that value, so remote applications may display incorrectly if the host lacks this terminfo entry. You can install the entry on a host you manage or have SSH send `xterm-256color`. See [SSH from vtium](https://github.com/vtium/vtium/blob/main/crates/vtium/README.md#ssh-from-vtium).
 
-The standard `vtium` and `vtium-git` recipes enable all nine features below. Run `vtium --version` to check your installed build.
+The `vtium-console` and `vtium-git` recipes enable all nine features below. Run `vtium --version` to check your installed build.
 
 - The `images` feature renders sixel, kitty graphics and iTerm2 inline images.
 - The `logind` feature lets the suspend key ask logind, systemd's login manager, to suspend the machine.
@@ -51,27 +94,29 @@ The standard `vtium` and `vtium-git` recipes enable all nine features below. Run
 - `split` separates device and session management from rendering. A small root process manages the VT and starts sessions. The renderer runs under the `vtium` system account. See [Permissions and security](home/security-and-system.md) for seat mode and exceptions.
 - `session-processes` includes `split` and starts a separate process as `vtium-session` for each console. That process interprets application output and maintains the screen. The shared renderer receives screen updates. This requires Linux 6.12 or later with Landlock ABI 6 and both system accounts. Otherwise vtium runs as one root process and logs the reason.
 
-To customize the build, set `VTIUM_FEATURES` when you run makepkg. For example, to omit effects, use `VTIUM_FEATURES='images logind gpu bidi libseat scroll-pan session-processes' makepkg -si`. For source builds, see [From a checkout](#from-a-checkout).
+To customize the build, set `VTIUM_FEATURES` when you install, and again for each upgrade. For example, to omit effects, use `VTIUM_FEATURES='images logind gpu bidi libseat scroll-pan session-processes' yay -S vtium`. For source builds, see [From a checkout](#from-a-checkout).
 
 The desktop packages enable hardware acceleration and use three display buffers. If GPU initialization fails, vtium renders the affected display group on the CPU. To disable acceleration, add `no-hwaccel` to `/etc/vtium/vtium.conf`. The packages depend on `libglvnd`, `mesa`, and `seatd` for their shared libraries. Installing `seatd` does not enable its daemon.
 
 The default look uses Cullet Mono when the display has room for it. Smaller screens and minspec builds use bitmap Terminus first. All builds install both fonts and GNU Unifont. The `FONT` setting in `/etc/vconsole.conf` does not select vtium's font. Run `vtium config fonts` to check which fonts your sets still need. See [Choose a font](fonts.md).
 
-For a manual install, build `vtium-terminfo` first. Review the `PKGBUILD` in each directory before running `makepkg`. Each release recipe checks the tag's SSH signature against the public key in `allowed_signers`.
+### Build with makepkg
+
+Without a helper, build the packages in this order. Review the `PKGBUILD` in each directory before running `makepkg`.
 
 ```
-$ git clone https://aur.archlinux.org/vtium-terminfo.git
-$ cd vtium-terminfo
-$ makepkg -si
-$ cd ..
-$ git clone https://aur.archlinux.org/vtium.git
-$ cd vtium
-$ makepkg -si
+$ for p in vtium-terminfo vtium-console vtium-config vtium-tools vtium; do
+>     git clone https://aur.archlinux.org/$p.git && (cd $p && makepkg -si) || break
+> done
 ```
+
+Each recipe that builds a release checks the tag's SSH signature against the public key in `allowed_signers`. The recipe `vtium-tools` also builds `vtium-tools-vt`.
 
 The `-git` recipes build from the latest commit on `main`. See the [Arch packaging notes](https://github.com/vtium/vtium-arch#readme) for details about release verification.
 
-The packages install these files:
+### The files
+
+A console package and its terminfo package install these files:
 
 | File | What it is |
 |---|---|
@@ -88,25 +133,22 @@ The packages install these files:
 | `/etc/vtium/fonts/` | The font sets `terminus`, `cullet-mono`, `jetbrains-mono`, `unifont-icons`, and `unscii-icons`. The `layers/` directory holds the layers they share. |
 | `/usr/share/doc/vtium/examples/` | an example udev rule and hwdb fragment. They are documentation, and they are never active. |
 | `/usr/share/terminfo/x/xterm-vtium`, `/usr/share/terminfo/v/vtium` | the terminfo entry, under its name and its alias `vtium`, from the terminfo package |
-| `/usr/share/licenses/<package>/LICENSE` | the license, in each package |
-| `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in. Every package carries it. |
-| `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. Each of the six packages that hold vtium carries them. |
-| `/usr/share/licenses/<package>/crate-notices.txt` | the copyright and license notices of the crates, the Rust libraries by other authors, that vtium's programs link. Each of the six packages that hold vtium carries the notices of its own build. |
+| `/usr/share/licenses/<package>/LICENSE` | the license |
+| `/usr/share/licenses/<package>/COPYING` | vtium's authors, and the notices for the third-party code and data that vtium builds in |
+| `/usr/share/licenses/<package>/OFL-1.1.txt`, `rgb-license.txt`, `tiny-skia-LICENSE` | the license texts that `COPYING` points to: the SIL Open Font License of Unifont and Terminus, the license of X.Org's color names, and tiny-skia's license. |
+| `/usr/share/licenses/<package>/crate-notices.txt` | the copyright and license notices of the crates, the Rust libraries by other authors, that vtium's programs link |
 
-The configuration editor is a program of its own, [vtium-config](https://github.com/vtium/vtium-config), which you install separately. `vtcfg` is its short name. vtium runs without it, from a `vtium.conf` that you write by hand. You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor. Use `vtium console` to manage VT assignments and `vtium check-config` to validate a file before installing it.
-
-[vtium-tools](https://github.com/vtium/vtium-tools) holds small programs for the terminal that you install separately. `vt copy` copies text from a script to vtium's clipboard, and `vt art` [shows ANSI art](ansi-art.md).
+`vtium-config` installs its program, the short name `vtcfg`, a man page, and [completion for three shells](change-the-configuration.md). You can run any `vtium-config` command through `vtium config`. For example, `vtium config tui` and `vtium-config tui` open the same editor.
 
 ### Build minspec, the smallest build
 
-minspec is vtium's smallest build. It suits a small machine, such as a single-board computer, a server's screen, or a kiosk. The AUR carries no minspec package. You build minspec from the `vtium` recipe instead, or from the `vtium-git` recipe for the tip of `main`. To build vtium with no features, set `VTIUM_FEATURES` and leave it empty. That build has no images, no logind, no GPU path, and no seat mode:
+minspec is vtium's smallest build. It suits a small machine, such as a single-board computer, a server's screen, or a kiosk. The AUR carries no minspec package. You build minspec from the `vtium-console` recipe instead, or from the `vtium-git` recipe for the tip of `main`. Set `VTIUM_FEATURES` and leave it empty. That build has no images, no logind, no GPU path, and no seat mode:
 
 ```
-$ cd vtium
-$ VTIUM_FEATURES= makepkg -si
+$ VTIUM_FEATURES= yay -S vtium-console
 ```
 
-minspec renders in the bitmap font set `terminus` when no font is named, because bitmap fonts render fastest. `VTIUM_FEATURES=gpu makepkg -si` builds minspec with the GPU path alone. That build has a feature, so it renders in `cullet-mono` when no font is named, unless its recipe names `DEFAULT_FONT=terminus`. `vtium --version` names the features that vtium was built with, such as `features none` or `features gpu`.
+minspec renders in the bitmap font set `terminus` when no font is named, because bitmap fonts render fastest. `VTIUM_FEATURES=gpu yay -S vtium-console` builds minspec with the GPU path alone. That build has a feature, so it renders in `cullet-mono` when no font is named, unless its recipe names `DEFAULT_FONT=terminus`. `vtium --version` names the features that vtium was built with, such as `features none` or `features gpu`.
 
 `VTIUM_FEATURES` changes only the features. The package you build keeps everything else that the recipe sets: its dependencies on `libglvnd`, `mesa` and `seatd`, its font sets, and its defaults for `hwaccel` and `display-buffers`. A line in `/etc/vtium/vtium.conf` changes either default. For example, `display-buffers=2` gives each display two buffers. See [config.md](config.md) for the keys.
 
@@ -136,7 +178,7 @@ $ VTIUM_GIT_URL=file:///home/me/src/vtium VTIUM_GIT_BRANCH=my-branch makepkg -si
 
 See [Where to find vtium](projects.md) for packages and projects that use vtium. [The issue for Fedora, RHEL, Debian and Ubuntu](https://github.com/vtium/vtium/issues/378) and [the issue for Alpine, Void and Artix](https://github.com/vtium/vtium/issues/377) track other distributions. On another distribution, a package build can call two make targets:
 
-- `make install DESTDIR=DIR PREFIX=/usr` stages under DIR exactly the files that the `vtium` package ships.
+- `make install DESTDIR=DIR PREFIX=/usr` stages under DIR the files of the console package.
 - `make install-terminfo DESTDIR=DIR PREFIX=/usr` stages the terminfo entry.
 
 Both targets require a staging directory. They reject an empty `DESTDIR` and any path that resolves to `/`, so they cannot install directly onto the host. See the [Arch packaging recipes](https://github.com/vtium/vtium-arch) for examples.
@@ -208,7 +250,7 @@ On a machine where `kmscon` holds the template link, read [Moving from another K
 vtium can run on a VT in two ways. The install turns on the first:
 
 - In direct mode, vtium opens the screen and the keyboards itself, as root. Where seatd runs, a vtium built with `libseat` gets them from seatd instead. Each login at vtium's prompt gets an active logind session on seat0, just as a login at a getty does. So sound, removable disks, and the actions that polkit allows the active session all work as usual. The unit is `vtium@.service`.
-- In seat mode, vtium gets the screen, the keyboards and VT switching from logind, through libseat. logind is the service that manages logins and seats. Each login gets a logind session with no seat. polkit then asks for an administrator's password for more actions, such as powering off. udev gives that session no devices, such as sound cards. The unit is `vtium-seat@.service`, or `vtium-seat-split@.service` where vtium can split into two processes. Only a build with both `libseat` and `logind` ships these units. The `vtium` and `vtium-git` packages are built that way by default. The minspec packages are not, so they do not ship it. When you build from the `vtium` recipe with your own `VTIUM_FEATURES`, the package ships this unit only if `VTIUM_FEATURES` names both `libseat` and `logind`.
+- In seat mode, vtium gets the screen, the keyboards and VT switching from logind, through libseat. logind is the service that manages logins and seats. Each login gets a logind session with no seat. polkit then asks for an administrator's password for more actions, such as powering off. udev gives that session no devices, such as sound cards. The unit is `vtium-seat@.service`, or `vtium-seat-split@.service` where vtium can split into two processes. Only a build with both `libseat` and `logind` ships these units. The console packages are built that way by default. The minspec packages are not, so they do not ship it. When you build from the `vtium-console` recipe with your own `VTIUM_FEATURES`, the package ships this unit only if `VTIUM_FEATURES` names both `libseat` and `logind`.
 
 You can tell which mode a VT runs in from `vtium console status`, and from `loginctl`. See [What you see in each mode](concepts/seats-and-sessions.md#what-you-see-in-each-mode) for examples of both, and for what you see in seat mode.
 
@@ -385,6 +427,10 @@ Administrators can override a package's list in `/etc/vtium/batch.d/` or deactiv
 
 ## Upgrading and removing
 
+**From 0.1.0-alpha.18 or earlier, remove vtium and install it again.** The packages have changed, and `/etc/vtium/vtium.conf` stays where it is.
+
+On Arch Linux, your AUR helper upgrades vtium with your other packages. Direct downloads bring no updates, so on the others, download the new packages and run the install command again.
+
 Upgrading leaves running sessions on the previous version until vtium restarts on their VT. To use the new build on VT 3 in direct mode, run the command below from another VT or over SSH. A normal restart preserves the session processes, but you may lose scrollback. See [Keeping sessions through a restart](concepts/how-vtium-works.md#keeping-sessions-through-a-restart).
 
 ```
@@ -393,15 +439,25 @@ Upgrading leaves running sessions on the previous version until vtium restarts o
 
 When `/etc/vtium/batch.conf` exists, the upgrade also activates the resources the new version ships, such as a new shader, and keeps the earlier file as `batch.conf.bak`. A resource you deactivated stays inactive. See [After an upgrade](concepts/resources.md#after-an-upgrade) for details.
 
-Before removing the package, save your work and log out of each vtium session. **Stopping the service ends any remaining sessions.** From your desktop, another VT, or SSH, list the active units and stop each one before uninstalling. The example uses VT 3 in direct mode.
+Before removing vtium, save your work and log out of each vtium session. **Stopping the service ends any remaining sessions.** From your desktop, another VT, or SSH, list the active units and stop each one. The example uses VT 3 in direct mode.
 
 ```
 $ systemctl list-units 'vtium@*'
 # systemctl stop vtium@tty3.service
-# pacman -R vtium
 ```
 
-The removal script runs `vtium console disable --all`. It restores previous VT assignments and removes the saved records, but leaves running services alone. You can remove the empty `/var/lib/vtium/console/` directory. If you replace `vtium` with `vtium-minspec`, the new package enables itself on the free VTs. If you already removed the package, see [Removing vtium](https://github.com/vtium/vtium-arch#removing-vtium).
+Then remove everything that the install brought:
+
+| Distribution | Command |
+|---|---|
+| Arch Linux | `sudo pacman -Rs vtium` |
+| Debian and Ubuntu | `sudo apt remove 'vtium*'` |
+| Fedora | `sudo dnf remove 'vtium*'` |
+| openSUSE | `sudo zypper remove 'vtium*'` |
+
+On Arch Linux, `-s` removes the packages that `vtium` brought. Without it, pacman removes the empty package `vtium` and the console stays. pacman also keeps each package that you installed by name, with makepkg, or from a file. List what is left with `pacman -Qq | grep vtium`, and remove those by name.
+
+The removal script runs `vtium console disable --all`. It restores previous VT assignments and removes the saved records, but leaves running services alone. You can remove the empty `/var/lib/vtium/console/` directory. If you replace one console package with another on Arch Linux, the new one enables itself on the free VTs. If you already removed the package, see [Removing vtium](https://github.com/vtium/vtium-arch#removing-vtium).
 
 ## Sharing VTs with kmscon
 

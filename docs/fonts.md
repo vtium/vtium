@@ -110,7 +110,7 @@ Several files can give the same family. The font helper then chooses one in this
 
 Here, "first" means the file in the font directory that is listed first, and within that directory, the first by path.
 
-[crates/vtium-config/README.md](https://github.com/vtium/vtium/blob/main/crates/vtium-config/README.md#frits) lists every source form and frit key.
+[The README of vtium-config](https://github.com/vtium/vtium-config/blob/main/crates/vtium-config/README.md#frits) lists every source form and frit key.
 
 vtium ships ready-made frits for Arabic, Hebrew, the Indic scripts, Thai, Lao and Vietnamese, whose marks need room above and below the letters. It also ships four frits for Chinese, Japanese and Korean, one for each region's forms of Han characters. See [Fonts for other scripts](fonts-for-scripts.md) for details.
 
@@ -272,7 +272,7 @@ url=https://github.com/ryanoasis/nerd-fonts/releases/tag/v3.4.0
 
 A font without the `check=` character counts as missing. An older version or a different file checksum produces a diagnostic but still allows the font to render.
 
-[crates/vtium-config/README.md](https://github.com/vtium/vtium/blob/main/crates/vtium-config/README.md#what-a-source-needs) describes each of the four lines in full.
+[The README of vtium-config](https://github.com/vtium/vtium-config/blob/main/crates/vtium-config/README.md#what-a-source-needs) describes each of the four lines in full.
 
 ## Size
 

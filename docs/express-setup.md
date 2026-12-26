@@ -18,25 +18,15 @@ The backup covers the system files. Your personal draft is separate. Run `vtium 
 
 ## Install vtium and its fonts
 
-With an Arch User Repository (AUR) helper such as paru or yay, install the following packages.
+With an Arch User Repository (AUR) helper such as yay or paru, install the following packages.
 
 ```
-$ paru -S vtium vtium-fonts ttf-nerd-fonts-symbols-mono
+$ yay -S vtium-full ttf-nerd-fonts-symbols-mono
 ```
 
-If you prefer makepkg, build the terminfo package first so that programs recognize vtium. The release recipes verify the [SSH signature on the release tag](releases/0.1.0-alpha.15.1.md).
+`vtium-full` brings everything that `vtium` does: the console, the configuration editor, and the small terminal programs. It adds `vtium-fonts`, which holds more font sets and installs fonts such as JetBrains Mono. The console already includes Cullet Mono, the default font. The symbols package supplies icons for shell prompts.
 
-```
-$ git clone https://aur.archlinux.org/vtium-terminfo.git
-$ (cd vtium-terminfo && makepkg -si)
-$ git clone https://aur.archlinux.org/vtium.git
-$ (cd vtium && makepkg -si)
-$ git clone https://aur.archlinux.org/vtium-fonts.git
-$ (cd vtium-fonts && makepkg -si)
-$ sudo pacman -S ttf-nerd-fonts-symbols-mono
-```
-
-The `vtium` package includes Cullet Mono, the default font. The optional `vtium-fonts` package adds more font sets and installs fonts such as JetBrains Mono. The symbols package supplies icons for shell prompts.
+If you prefer makepkg, [build the packages of `vtium`](install.md#build-with-makepkg) first, then `vtium-fonts` and `vtium-full` in the same way.
 
 A **font set** combines fonts for different roles, such as regular text, bold text, symbols, and emoji. The `vtium-fonts` package activates the fonts it lists in `/usr/share/vtium/batch.d/vtium-fonts.conf` once their files are installed. See [Choose a font](fonts.md) for details.
 
@@ -93,14 +83,14 @@ To change the default font set for displays that inherit it, run `vtium config s
 
 To keep the packages but restore your previous VT assignments, run `sudo vtium console disable --all` from your desktop. The change takes effect the next time each VT starts.
 
-To uninstall, save your work and log out of every vtium session first. **Stopping vtium ends any remaining sessions.** Run the following commands from your desktop. Remove only the packages you installed for this setup.
+To uninstall, save your work and log out of every vtium session first. **Stopping vtium ends any remaining sessions.** Run the following commands from your desktop.
 
 ```
 $ sudo systemctl stop 'vtium@*'
-$ sudo pacman -Rs vtium vtium-fonts vtium-terminfo
+$ sudo pacman -Rs vtium-full
 ```
 
-Removing vtium restores the previous VT assignments. Review pacman's removal list before you confirm. The `-s` option also removes unused dependencies. You can keep the shell icons for other terminals or remove `ttf-nerd-fonts-symbols-mono` separately.
+Removing vtium restores the previous VT assignments. Review pacman's removal list before you confirm. The `-s` option removes the console and the other packages that `vtium-full` brought. If you used makepkg, [name each package](install.md#upgrading-and-removing) instead. You can keep the shell icons for other terminals or remove `ttf-nerd-fonts-symbols-mono` separately.
 
 Uninstalling leaves your personal draft and any configuration files you created. If you made a backup, compare it with `/etc/vtium` before restoring any files. Your desktop and SDDM need no changes.
 

@@ -27,6 +27,8 @@ related: []
 
 # ADR-1011: The ANSI viewer selects installed font sets by name and keeps file controls inside the viewer
 
+> Edited 2026-12-25: the viewer is `vt art` of vtium-tools now, as ADR-1531 decides. Its font sets and their activation list are in that repository.
+
 ## Summary
 
 - **Decided:** The viewer asks for a font set by its name. Its package installs four sets in the existing `classic` category. The file can select among those four names only. Escape sequences in the file never go to the terminal.

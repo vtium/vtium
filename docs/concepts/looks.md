@@ -84,7 +84,7 @@ vtium combines the color filters into a lookup table with 33 steps each for red,
 
 After rotating the frame to match the display, the CPU looks up each color as it writes pixels to the display buffer. It reuses the last result for consecutive pixels of the same color. The GPU reads the same table as a 3D texture.
 
-Run `vtium --version` and check for `filters` on the `features` line. The `vtium` and `vtium-git` packages include filters. The minspec build accepts the `vtlook` key but always uses **No filter**. See [An effect that does not apply](../troubleshooting.md#an-effect-that-does-not-apply).
+Run `vtium --version` and check for `filters` on the `features` line. The packaged console includes filters. The minspec build accepts the `vtlook` key but always uses **No filter**. See [An effect that does not apply](../troubleshooting.md#an-effect-that-does-not-apply).
 
 ## When a change takes effect
 

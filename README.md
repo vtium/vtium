@@ -41,18 +41,15 @@ For application support, see [Escape sequences and protocols](https://vtium.org/
 
 [See how TetronOS uses vtium](docs/projects.md) and find packages for your own machine.
 
-On Arch Linux, the Arch User Repository (AUR) offers `vtium` for the [latest release](https://github.com/vtium/vtium/releases) and `vtium-git` for the latest commit on `main`. Both enable GPU rendering by default. Each package needs a matching terminfo entry so programs can recognize the terminal.
-
-With an AUR helper such as paru, run `paru -S vtium`. If you use makepkg directly, build the terminfo package first. The release recipes verify the [SSH signature on the release tag](docs/releases/0.1.0-alpha.15.1.md).
+On Arch Linux, use a helper for the Arch User Repository (AUR), such as yay or paru:
 
 ```
-$ git clone https://aur.archlinux.org/vtium-terminfo.git
-$ (cd vtium-terminfo && makepkg -si)
-$ git clone https://aur.archlinux.org/vtium.git
-$ (cd vtium && makepkg -si)
+$ yay -S vtium
 ```
 
-For other distributions and source builds, see [Install vtium on a virtual terminal](docs/install.md).
+This installs the console, its configuration editor `vtium-config`, and the small terminal programs of [vtium-tools](https://github.com/vtium/vtium-tools). The release recipes verify the [SSH signature on the release tag](docs/releases/0.1.0-alpha.15.1.md).
+
+On Debian, Ubuntu, Fedora, and openSUSE, download the [signed packages](https://packages.vtium.org/#packages) and install them with one command. See [Install vtium on a virtual terminal](docs/install.md) for that command on each distribution, for the console alone, and for source builds.
 
 ## Configure your console
 
@@ -75,9 +72,9 @@ Run `vtium status` to see how vtium assigned your devices. To match names to phy
 - **Get a login prompt.** If vtium fails, systemd normally starts getty on that VT. A closed policy or a conflict with another service can prevent this. See [Security and the system](https://vtium.org/home/security-and-system/#with-systemd-and-logind-and-without-them).
 - **Restore the previous VT assignments.** From another VT or over SSH, run `sudo vtium console disable --all`. The change takes effect the next time each VT starts. For a single VT, see [Giving vtium a VT](docs/install.md#giving-vtium-a-vt).
 - **Boot once without vtium.** Add `vtium.enable=0` to the kernel command line in your boot loader.
-- **Uninstall on Arch.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -R vtium`. If you installed `vtium-git`, use that package name instead.
+- **Uninstall.** Log out of all vtium sessions first. From your desktop or over SSH, run `sudo systemctl stop 'vtium@*'`, then `sudo pacman -Rs vtium` on Arch Linux. [Upgrading and removing](docs/install.md#upgrading-and-removing) has the command for other distributions.
 
-See [Find out what went wrong](docs/troubleshooting.md) and [Upgrading and removing](docs/install.md#upgrading-and-removing) for details.
+See [Find out what went wrong](docs/troubleshooting.md) for details.
 
 ## Guides and reference
 

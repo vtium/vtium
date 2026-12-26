@@ -109,7 +109,7 @@ If a font crashes or stalls the helper, vtium excludes that font until restart a
 
 ## Images
 
-The Arch packages include the `images` feature by default. The minspec build omits it. See [Arch Linux](install.md#arch-linux) for build options. You can display PNG thumbnails with `vtium-gallery` or use an application that supports any of these protocols.
+The packaged console includes the `images` feature. The minspec build omits it. See [Arch Linux](install.md#arch-linux) for build options. You can display PNG thumbnails with `vtium-gallery` or use an application that supports any of these protocols.
 
 - **Sixel** encodes graphics in terminal output.
 - **Kitty graphics** accepts pixels, files, temporary files, and shared memory. An image can appear at several positions, called placements. Placements can be relative to one another (`P`, `Q`, `H`, and `V`) or use Unicode placeholders (`U=1`). Animations compose frames on demand and suspend their timers while hidden.

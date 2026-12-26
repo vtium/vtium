@@ -2,31 +2,21 @@
 
 Try vtium on a spare virtual terminal (VT) while your desktop keeps running. You'll log in on that VT, try the terminal, switch back to your desktop, and remove vtium.
 
-Allow about fifteen minutes. You'll need Arch Linux with systemd, Git, `base-devel`, and access to sudo. Run the commands from your desktop terminal as your regular user.
+Allow about fifteen minutes. You'll need a Linux machine with systemd and access to sudo. The steps use Arch Linux and an Arch User Repository (AUR) helper such as yay or paru. Run the commands from your desktop terminal as your regular user.
 
 **Before you reboot**, finish step 3. The package initially assigns every free VT to vtium at its next start. Step 3 limits vtium to the one you choose.
 
-On another distribution, follow [Without a package](#without-a-package) to run vtium from a checkout. To try it without changing any VTs, [use the browser demo or download the VM](try-in-browser.md).
+To try vtium without changing any VTs, [use the browser demo or download the VM](try-in-browser.md).
 
 ## 1. Install the package
 
-The Arch User Repository (AUR) has two packages you need. `vtium-terminfo` tells programs what the terminal supports. `vtium` provides the console.
-
-If you use an AUR helper, run `paru -S vtium` or `yay -S vtium`, then go to step 2.
-
-For a manual install, build `vtium-terminfo` first. `makepkg` can install dependencies from Arch's repositories, but you need to build AUR dependencies yourself. Each release recipe includes the SSH public key it uses to verify the release tag.
+On Arch Linux, run the following command. It installs the console, its configuration editor, and a few small terminal programs. If you have no AUR helper, [build the packages with makepkg](install.md#build-with-makepkg).
 
 ```
-$ git clone https://aur.archlinux.org/vtium-terminfo.git
-$ cd vtium-terminfo
-$ makepkg -sri
-$ cd ..
-$ git clone https://aur.archlinux.org/vtium.git
-$ cd vtium
-$ makepkg -sri
+$ yay -S vtium
 ```
 
-Review each recipe before building. `makepkg -sri` installs missing dependencies, builds and installs the package, then removes dependencies needed only for the build. Pacman asks before making changes.
+On Debian, Ubuntu, Fedora, or openSUSE, [install the signed packages](install.md#install-everything). On any other distribution, follow [Without a package](#without-a-package) to run vtium from a checkout.
 
 Installation leaves running sessions alone. Check the list of VTs in the install message. Finish steps 2 and 3 before rebooting or switching to another VT.
 
@@ -67,7 +57,7 @@ The service replaces the text login prompt on VT 3. Your desktop keeps running.
 
 ## 5. Switch to VT 3 and log in
 
-Press Ctrl+Alt+F3 and log in at the `login:` prompt with your usual username and password. A fresh Arch installation normally uses Cullet Mono. On smaller displays, vtium can use Terminus or the built-in font instead. See [The built-in looks](fonts.md#the-built-in-looks).
+Press Ctrl+Alt+F3 and log in at the `login:` prompt with your usual username and password. A fresh installation normally uses Cullet Mono. On smaller displays, vtium can use Terminus or the built-in font instead. See [The built-in looks](fonts.md#the-built-in-looks).
 
 In your shell, try these commands.
 
@@ -103,13 +93,13 @@ $ sudo systemctl stop vtium@tty3.service
 
 The first command restores VT 3's previous assignment for the next time it starts. The second stops vtium there now.
 
-If you installed these packages just for the tutorial, remove them from your desktop. Removal also runs `vtium console disable --all`, so leave the packages installed if you use vtium on other VTs.
+If you installed vtium just for the tutorial, remove it from your desktop. Removal also runs `vtium console disable --all`, so leave the packages installed if you use vtium on other VTs.
 
 ```
-$ sudo pacman -R vtium vtium-terminfo
+$ sudo pacman -Rs vtium
 ```
 
-After removal, the `vtium` and `vtium-terminfo` source folders, Cargo's download cache, and the empty `/var/lib/vtium/console/` directory may remain.
+On other distributions, or if you used makepkg, see [Upgrading and removing](install.md#upgrading-and-removing). After removal, your helper's build folders, Cargo's download cache, and the empty `/var/lib/vtium/console/` directory may remain.
 
 ## What next
 

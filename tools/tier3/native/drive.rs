@@ -48,6 +48,14 @@ fn copy(src: &Path, dst: &Path, sha: &str) -> Result<(), String> {
 
 fn stage(os: &str, version: &str, src: &Path, sums: &Path, dst: &Path) -> Result<Pair, String> {
     let p = Pair::read(os, version, &read(sums)?)?;
+    let kind = if os == "arch" { ".pkg.tar.zst" } else { ".deb" };
+    for entry in fs::read_dir(src).map_err(io)? {
+        let file = entry.map_err(io)?.file_name();
+        let file = file.to_string_lossy();
+        if file.ends_with(kind) && !p.sums.iter().any(|s| s.ends_with(&format!("  {file}"))) {
+            return Err(format!("{file} is not in {}", sums.display()));
+        }
+    }
     fs::create_dir(dst).map_err(io)?;
     for line in &p.sums {
         let (hash, name) = line.split_once("  ").unwrap();
@@ -113,6 +121,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
         new_sums.as_ref(),
         &dir.join("new"),
     )?;
+    new.follows(os, &old)?;
     let pins = read(&adapter.join("image.sha256"))?;
     let hash = digest(&image)?;
     if pins.lines().next() != Some(hash.as_str()) {
@@ -202,7 +211,7 @@ pub(super) fn run(args: &[String]) -> Result<(), String> {
 mod trials {
     use super::*;
     #[test]
-    fn stages_only_the_approved_pair() {
+    fn stages_only_the_approved_packages() {
         use std::os::unix::fs::symlink;
         let root = env::temp_dir().join(format!("native-test-{}", id().unwrap()));
         fs::create_dir(&root).unwrap();
@@ -220,6 +229,10 @@ mod trials {
         assert!(trial("link").is_err());
         fs::remove_file(root.join(a)).unwrap();
         fs::write(root.join(a), "").unwrap();
+        let extra = root.join("vtium-config-1-1-x86_64.pkg.tar.zst");
+        fs::write(&extra, "").unwrap();
+        assert!(trial("extra").is_err());
+        fs::remove_file(extra).unwrap();
         trial("good").unwrap();
         assert!(trial("good").is_err());
         assert!(root.join("good").join(b).is_file());

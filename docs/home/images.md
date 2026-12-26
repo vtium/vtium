@@ -6,4 +6,4 @@ A file manager can preview a photograph next to its filename. A plotting tool ca
 
 The application must send the image using a protocol vtium supports. You can use sixel, the kitty graphics protocol, or iTerm2 inline images. Images scroll with their lines of text. Kitty graphics also supports animation and Unicode placeholders. See [Image examples](../showcase/pictures.md).
 
-The `vtium` and `vtium-git` packages include image support. The smallest build, minspec, omits it. A [sandboxed helper](security-and-system.md#helpers-in-a-sandbox) decodes images separately from the terminal. See [Image protocols](../features.md#images) for details.
+The packaged console includes image support. The smallest build, minspec, omits it. A [sandboxed helper](security-and-system.md#helpers-in-a-sandbox) decodes images separately from the terminal. See [Image protocols](../features.md#images) for details.

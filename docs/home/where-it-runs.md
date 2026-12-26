@@ -14,7 +14,7 @@ vtium uses [KMS/DRM](https://en.wikipedia.org/wiki/Direct_Rendering_Manager) to 
 
 Hardware acceleration requires OpenGL ES 3.0 and a driver that works with [Mesa](https://www.mesa3d.org/)'s EGL and GBM libraries. The test suite runs on AMD hardware, on a virtual GPU through virgl, and on Mesa's software renderer, llvmpipe. It does not cover NVIDIA's proprietary driver.
 
-The `vtium` and `vtium-git` packages enable acceleration by default. If initialization fails for a display group, vtium logs the reason and renders that group on the CPU. Monochrome displays with one bit per pixel always use the CPU. To disable acceleration, add `no-hwaccel` to `vtium.conf`.
+The packaged console enables acceleration by default. If initialization fails for a display group, vtium logs the reason and renders that group on the CPU. Monochrome displays with one bit per pixel always use the CPU. To disable acceleration, add `no-hwaccel` to `vtium.conf`.
 
 To check which renderer each display uses on VT 2, run the following command as root.
 
