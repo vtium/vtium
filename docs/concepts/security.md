@@ -47,7 +47,7 @@ The code that reads your programs' output is written to survive output that was 
 
 Read more:
 
-- [Fonts, generated at run time](fonts.md) explains the part the font helper plays in drawing. The READMEs of [vtium-config](https://github.com/vtium/vtium/blob/main/crates/vtium-config/README.md) and [vtium-image-helper](https://github.com/vtium/vtium/blob/main/crates/vtium-image-helper/README.md) describe each helper's sandbox in detail.
+- [Fonts, generated at run time](fonts.md) explains the part the font helper plays in drawing. The READMEs of [vtium-config](https://github.com/vtium/vtium-config/blob/main/crates/vtium-config/README.md) and [vtium-image-helper](https://github.com/vtium/vtium/blob/main/crates/vtium-image-helper/README.md) describe each helper's sandbox in detail.
 
 ## What a program in your session can make vtium do
 

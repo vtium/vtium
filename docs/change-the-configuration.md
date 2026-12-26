@@ -364,7 +364,7 @@ To use a font file, vtium checks both its activation and its location. Root must
 
 Press Tab after `vtium-config look set ` to list looks from your draft. The same completion works with `vtcfg`, the short name for `vtium-config`. The two-word command `vtium config` doesn't support completion yet.
 
-The packages include scripts for three shells.
+The package `vtium-config` includes scripts for three shells.
 
 | Shell | Script | When it takes effect |
 |---|---|---|

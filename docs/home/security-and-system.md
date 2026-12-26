@@ -31,7 +31,7 @@ Some sequences ask the terminal a question, such as where the cursor is. vtium b
 
 The clipboard works one way too. A program can copy text into it with OSC 52, but a request to read the clipboard gets no reply. Text you copied leaves the clipboard only when you paste it yourself.
 
-[Security](../concepts/security.md) explains the whole design and where its protection ends. The READMEs of the [font helper](https://github.com/vtium/vtium/blob/main/crates/vtium-config/README.md#the-helper) and the [image helper](https://github.com/vtium/vtium/blob/main/crates/vtium-image-helper/README.md) describe each sandbox step by step.
+[Security](../concepts/security.md) explains the whole design and where its protection ends. The READMEs of the [font helper](https://github.com/vtium/vtium-config/blob/main/crates/vtium-config/README.md#the-helper) and the [image helper](https://github.com/vtium/vtium/blob/main/crates/vtium-image-helper/README.md) describe each sandbox step by step.
 
 ## With systemd and logind, and without them
 

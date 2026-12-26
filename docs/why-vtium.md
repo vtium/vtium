@@ -6,7 +6,7 @@ A laptop with a desktop, a kiosk with two keyboards, and a small board with a 32
 
 Switch to a Linux virtual terminal (VT) with Ctrl+Alt and a function key. On a VT managed by vtium, you log in as usual. Your programs can display 24-bit color, styled text, and color emoji. When the screen width changes, vtium rewraps the scrollback so you can still read earlier output.
 
-The [Arch packages](install.md) support images through sixel, the kitty graphics protocol, and iTerm2 inline images. For example, a file manager can show image previews next to filenames. See [Features](features.md) and the [release notes](https://github.com/vtium/vtium/releases).
+The [packaged console](install.md) supports images through sixel, the kitty graphics protocol, and iTerm2 inline images. For example, a file manager can show image previews next to filenames. See [Features](features.md) and the [release notes](https://github.com/vtium/vtium/releases).
 
 ![A shell session on a Linux console in a smooth monospaced font: a colored prompt, a directory listing, a git log with a branch graph, a row of six images with their file names, greetings in several languages and scripts with emoji, and a line of underline and text styles.](showcase/hero.png)
 
