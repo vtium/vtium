@@ -140,7 +140,7 @@ The review's output is a list of detours for each task, sorted by family. Each d
 
 ### D5: where the spec lives
 
-The spec lives in [`docs/design-notes/vtium-config/ui-spec/`](../../design-notes/vtium-config/ui-spec/index.md), beside the book of vtium-config's screens and apart from it. Its pages are:
+The spec lives in [`docs/design-notes/vtium-config/ui-spec/`](https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/ui-spec/index.md), beside the book of vtium-config's screens and apart from it. Its pages are:
 
 - `index.md`, which says how the spec is read and written and lists the families of tasks;
 - one page for each family of tasks, named as the folder of its cases under `crates/vtium-config/tests/acceptance/`: `looks.md`, `fonts.md`, `effects.md`, `heads-and-rules.md` and `install-and-restore.md`;

@@ -11,7 +11,7 @@ Run `vtium config tui` as yourself. vtium-config keeps changes in your draft unt
 | A setting that someone else edited | [Review changes on disk](#a-hand-edit-while-a-draft-is-open) |
 | A configuration you saved earlier | [Restore a snapshot](#restore-a-snapshot) |
 
-For the command line and configuration file, see [Configure vtium](configure.md). For keyboard shortcuts, see [Screens and keys](reference/vtium-config-keys.md).
+For the command line and configuration file, see [Configure vtium](configure.md). For keyboard shortcuts, see [Screens and keys](https://github.com/vtium/vtium-config/blob/main/docs/reference/vtium-config-keys.md).
 
 ## Navigate the editor and save your changes {#how-vtium-config-changes-them}
 

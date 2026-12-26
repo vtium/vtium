@@ -2637,7 +2637,7 @@ The fifth figure shows the Effects tab. At the left are the filter line, Show: A
 
 The maintainer accepted the mock-up catalog of every screen with the adjustments of the notes on it ("ok. I'm accepting those mockups if it's possible to edit them with the adjustments I shared"). The catalog is the target the alpha.13 rebuild builds to. The rebuild builds every screen of the catalog, and an effect that vtium does not build yet shows on its screen as planned, as the maintainer set for alpha.13. Where a screen of the catalog and this record differ, the record holds, and the difference goes to the maintainer.
 
-The catalog becomes a book of how vtium-config is used, committed as [the vtium-config book](../../design-notes/vtium-config/index.md), so every worktree reads the same reference. The maintainer: "they have a reference - not goldens, but a coherent narrative … I kind of like to think about it as chapters in a book. structured, but the content itself also has to have continuity".
+The catalog becomes a book of how vtium-config is used, committed as [the vtium-config book](https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/index.md), so every worktree reads the same reference. The maintainer: "they have a reference - not goldens, but a coherent narrative … I kind of like to think about it as chapters in a book. structured, but the content itself also has to have continuity".
 
 > Edited 2026-11-28: the book exists now, so its folder became a link. The sentence read: "The catalog becomes a book of how vtium-config is used, committed under `docs/design-notes/vtium-config/`, so every worktree reads the same reference."
 
@@ -2646,7 +2646,7 @@ The catalog becomes a book of how vtium-config is used, committed as [the vtium-
 - **Its form.** Each chapter is prose in the docs' writing rules, with its screens as text blocks of 100×30. Later each chapter also carries the macro that plays it, so the real screens can be set beside the book's for review.
 - **A reference, not a golden.** A golden is a saved result that a test compares the output with. Nothing fails when the TUI differs from the book. A difference is reviewed, and either the book or the code changes.
 
-The book is a design note, a page for contributors: [the book of vtium-config's use](../../design-notes/vtium-config/index.md). Its own change writes it, beside these records, and until it lands the catalog stays the target. The HTML catalog stays a local view drawn from the same screens and is not committed.
+The book is a design note, a page for contributors: [the book of vtium-config's use](https://github.com/vtium/vtium-config/blob/main/docs/design-notes/vtium-config/index.md). Its own change writes it, beside these records, and until it lands the catalog stays the target. The HTML catalog stays a local view drawn from the same screens and is not committed.
 
 #### The keys and nodes these add
 
