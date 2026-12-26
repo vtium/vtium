@@ -44,6 +44,14 @@ pub fn run(
     exec: impl FnOnce(&mut Command) -> io::Error,
     err: &mut dyn Write,
 ) -> i32 {
+    // vtium-config is a package of its own, so it can be absent on a machine
+    // where nothing is wrong.
+    if program.is_absolute()
+        && std::fs::metadata(program).is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
+    {
+        let _ = writeln!(err, "{}", text::not_installed(program.display()));
+        return 1;
+    }
     let me = rustix::process::geteuid().as_raw();
     let file = match helper::open_trusted(program, me, words::CONFIGURATION_TOOL) {
         Ok(file) => file,
@@ -173,7 +181,7 @@ mod tests {
         let dir = scratch("missing");
         fs::create_dir_all(dir.join("dir")).unwrap();
         for (program, why) in [
-            (dir.join("absent"), "cannot open the configuration tool"),
+            (dir.join("absent"), "Install the package vtium-config."),
             (dir.join("dir"), crate::helper::words::REGULAR_FILE),
             (PathBuf::from("bin/vtium-config"), "is not absolute"),
         ] {

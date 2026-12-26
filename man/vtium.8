@@ -83,7 +83,7 @@ vtium keeps the previous file as /etc/vtium/batch.conf.bak. vtium records what t
 .SS "vtium config"
 \fBvtium\fR \fBconfig\fR [\fICOMMAND\fR] [\fIARG\fR]...
 .PP
-vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that the font-helper setting names, or else at the path that vtium was built with.
+vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that vtium was built with. vtium-config is a package of its own.
 .PP
 vtium runs vtium-config only from a regular file. vtium refuses a file that is setuid or setgid. vtium also refuses a file that an account other than root or the user owns, or that its group or others can write.
 .SS "vtium blank"

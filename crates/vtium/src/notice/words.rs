@@ -423,6 +423,13 @@ pub mod blank {
 pub mod config_tool {
     use std::fmt::Display;
 
+    /// No file is at `program`, the path vtium was built with.
+    pub fn not_installed(program: impl Display) -> String {
+        format!(
+            "vtium config: vtium-config is not installed at {program}. Install the package vtium-config. vtium runs without vtium-config, from a vtium.conf that you write by hand."
+        )
+    }
+
     /// vtium refused the tool at the path it was built with for `why`,
     /// which names the path.
     pub fn refused(why: &str) -> String {
@@ -464,7 +471,7 @@ pub mod usage {
 
     /// `vtium config`'s help.
     const CONFIG_HELP_LINES: &[&str] = &[
-        "vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that the font-helper setting names, or else at the path that vtium was built with.",
+        "vtium config runs vtium-config, the font and settings tool, with the words that follow. vtium-config runs as the user who runs vtium config. vtium finds vtium-config at the path that vtium was built with. vtium-config is a package of its own.",
         "",
         "vtium runs vtium-config only from a regular file. vtium refuses a file that is setuid or setgid. vtium also refuses a file that an account other than root or the user owns, or that its group or others can write.",
         "",
