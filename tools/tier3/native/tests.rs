@@ -405,7 +405,7 @@ fn refuses_a_checksum_list_that_is_not_one_build_of_vtium() {
         without("vtium-terminfo"),
         good.replace("  vtium-0.3.0-2", "  vtium-0.3.0-1"),
         good.replace("vtium-terminfo-0.3.0", "vtium-terminfo-0.2.0"),
-        good.replace("  vtium-config", "  ../vtium-config"),
+        good.replace("  vtium-config", "  vtium-../config"),
         good.replace("  vtium-config", "  kmscon"),
         good.replace("  vtium-config", " *vtium-config"),
         good.replace("vtium-tools-vt-", "vtium-tools-"),
