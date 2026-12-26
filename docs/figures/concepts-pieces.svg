@@ -49,8 +49,9 @@
 <line x1="436" y1="402" x2="436" y2="332" stroke="#2f6fb0" stroke-width="1.5"/>
 <rect x="40" y="390" width="200" height="40" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="140" y="415" font-size="14" text-anchor="middle" fill="#1f2933">vtium config look use</text>
-<rect x="40" y="450" width="200" height="40" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
-<text x="140" y="475" font-size="14" text-anchor="middle" fill="#1f2933">vtium-clipboard</text>
+<rect x="40" y="448" width="200" height="44" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
+<text x="140" y="467" font-size="14" text-anchor="middle" fill="#1f2933">vtium-tools</text>
+<text x="140" y="485" font-size="13" text-anchor="middle" fill="#1f2933">vt copy, vt art</text>
 <rect x="336" y="402" width="200" height="40" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>
 <text x="436" y="427" font-size="14" text-anchor="middle" fill="#1f2933">shell and programs</text>
 <rect x="336" y="456" width="200" height="84" fill="#ffffff" stroke="#9aa5b1" stroke-width="1"/>

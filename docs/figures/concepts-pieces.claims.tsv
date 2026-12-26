@@ -1,0 +1,21 @@
+# Claims of concepts-pieces.svg in docs/concepts/suite.md. The boxes of vtium-config and vtium-tools show programs of the repositories vtium-config and vtium-tools, so only their contact with vtium has rows here.
+element	file	symbol
+vtium, the console	crates/vtium/src/main.rs	main
+vtium runs as root, under its unit	crates/vtium/install/vtium@.service	ExecStart=/usr/bin/vtium --vt=%I --no-switchvt
+the VT	crates/vtium-platform/src/vt/kernel.rs	KernelVt::acquire_signal
+the display	crates/vtium-platform/src/display/token.rs	Token
+keyboards, pointers	crates/vtium-platform/src/input/evdev.rs	EVENTS_PER_READ
+vtium.conf, in /etc/vtium	crates/vtium-settings/src/file.rs	CONF_FILE
+the frits, in /etc/vtium	crates/vtium-settings/src/keys.rs	FRITS
+arrow read: vtium reads the frits that vtium.conf names	crates/vtium/src/font/frits.rs	frit_text
+the pty, and the bytes both ways	crates/vtium-platform/src/pty.rs	Pty::spawn
+vtium-font-helper, the font helper	crates/vtium-font-helper/src/serve/args.rs	run
+the font helper runs as nobody	crates/vtium/src/helper/launcher.rs	nobody
+arrow starts it, two pipes: requests, and glyph sets back	crates/vtium-font-helper/src/serve.rs	HELPER_IDLE_MS
+vtium config hands over to vtium-config, a program of its own repository	crates/vtium/src/config_tool.rs	run
+vtium config look use: a request on the session's terminal	crates/vtium/src/app/look_trial.rs	App::look_trial_asked
+vtium-tools, vt copy: OSC 52 on the session's terminal	crates/vtium-term/src/terminal/clipboard.rs	set_clipboard
+vtium-tools, vt art: a font set asked for with OSC 50 on the session's terminal	crates/vtium-term/src/terminal.rs	set_font_ops
+vtium-image, the image helper, one per console	crates/vtium-platform/src/image_helper.rs	ImageHost
+the image helper runs as the user, or before login as vtium-image or nobody	crates/vtium-platform/src/image_helper/identity.rs	PRELOGIN_ACCOUNTS
+arrow starts it, socket pair	crates/vtium-image/src/decode/wire.rs	KIND_REQUEST
