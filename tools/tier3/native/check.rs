@@ -9,10 +9,111 @@ mod drive;
 #[cfg(test)]
 mod tests;
 
+/// One package file of a build, read from a line of its SHA256SUMS.
+struct Package {
+    name: String,
+    version: String,
+    any: bool,
+    sum: String,
+}
+
+/// The packages of one build. The packaging repositories' own tests use this name.
 struct Pair {
     native: String,
     upstream: String,
     sums: Vec<String>,
+    packages: Vec<Package>,
+}
+
+/// Split NAME-VERSION-REVISION-ARCHITECTURE.pkg.tar.zst into its name, full
+/// version and architecture.
+fn arch_file(file: &str) -> Option<[&str; 3]> {
+    let (stem, arch) = file.strip_suffix(".pkg.tar.zst")?.rsplit_once('-')?;
+    let (source, _) = stem.rsplit_once('-')?;
+    let (name, _) = source.rsplit_once('-')?;
+    Some([name, &stem[name.len() + 1..], arch])
+}
+
+/// Split NAME_VERSION_ARCHITECTURE.deb into its three parts.
+fn debian_file(file: &str) -> Option<[&str; 3]> {
+    let mut parts = file.strip_suffix(".deb")?.split('_');
+    let found = [parts.next()?, parts.next()?, parts.next()?];
+    parts.next().is_none().then_some(found)
+}
+
+impl Package {
+    fn read(line: &str, split: fn(&str) -> Option<[&str; 3]>) -> Option<Self> {
+        let (hash, file) = line.split_once("  ")?;
+        let [name, version, arch] = split(file)?;
+        // The guest lists the digests of vtium*, so each name begins with vtium.
+        let good = is_digest(hash)
+            && (name == "vtium" || name.starts_with("vtium-"))
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            && version.starts_with(|c: char| c.is_ascii_digit())
+            && version
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b".~+-".contains(&c))
+            && ["any", "x86_64", "all", "amd64"].contains(&arch);
+        good.then(|| Self {
+            name: name.into(),
+            version: version.into(),
+            any: matches!(arch, "any" | "all"),
+            sum: line.into(),
+        })
+    }
+
+    /// What the package manager prints when it is done with this package.
+    fn result(&self, os: &str, phase: &str, old: &Pair) -> String {
+        let before = old
+            .packages
+            .iter()
+            .find(|p| phase == "live" && p.name == self.name);
+        let same = before.is_some_and(|p| p.version == self.version);
+        let Self { name, version, .. } = self;
+        match (os, phase) {
+            ("arch", "remove") => format!("removing {name}"),
+            ("arch", _) if same => format!("reinstalling {name}"),
+            ("arch", _) if before.is_some() => format!("upgrading {name}"),
+            ("arch", _) => format!("installing {name}"),
+            (_, "remove") => format!("Removing {name} ({version}) ..."),
+            // apt leaves an installed package alone when its version stays.
+            _ if same => format!("{name} is already the newest version ({version})."),
+            _ => format!("Setting up {name} ({version}) ..."),
+        }
+    }
+}
+
+fn is_digest(hash: &str) -> bool {
+    hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Read a finished step of pacman or apt, in the form that `Package::result` gives.
+fn finished(os: &str, line: &str) -> Option<String> {
+    if os != "arch" {
+        let done = (line.starts_with("Setting up ") || line.starts_with("Removing "))
+            && line.ends_with(") ...")
+            || line.contains(" is already the newest version (");
+        return done.then(|| line.into());
+    }
+    let fields: Vec<_> = line.split_whitespace().collect();
+    let [count, verb, name, .., "100%"] = fields.as_slice() else {
+        return None;
+    };
+    let (n, of) = count
+        .strip_prefix('(')?
+        .strip_suffix(')')?
+        .split_once('/')?;
+    let (n, of) = (n.parse::<u32>().ok()?, of.parse::<u32>().ok()?);
+    let verbs = [
+        "installing",
+        "upgrading",
+        "reinstalling",
+        "downgrading",
+        "removing",
+    ];
+    ((1..=of).contains(&n) && verbs.contains(verb)).then(|| format!("{verb} {name}"))
 }
 
 impl Pair {
@@ -26,90 +127,106 @@ impl Pair {
         {
             return Err("invalid package version".into());
         }
-        let (upstream, files) = match os {
+        let (upstream, packages) = match os {
             "arch" => (
                 source.replace("alpha.", "-alpha."),
-                [
-                    format!("vtium-{native}-x86_64.pkg.tar.zst"),
-                    format!("vtium-terminfo-{native}-any.pkg.tar.zst"),
-                ],
+                Self::packages(manifest, arch_file)?,
             ),
             "debian" => (
                 source.replace('~', "-"),
-                [
-                    format!("vtium_{native}_amd64.deb"),
-                    format!("vtium-terminfo_{native}_all.deb"),
-                ],
+                Self::packages(manifest, debian_file)?,
             ),
             _ => return Err("expected arch or debian".into()),
         };
+        let find = |name| packages.iter().find(|p| p.name == name);
+        if find("vtium").is_none_or(|p| p.version != native) {
+            return Err(format!("SHA256SUMS has no vtium at {native}"));
+        }
+        // vtium-terminfo comes from vtium's own source. On Arch its recipe
+        // has a package revision of its own.
+        if find("vtium-terminfo")
+            .is_none_or(|p| !p.any || p.version.rsplit_once('-').is_none_or(|(v, _)| v != source))
+        {
+            return Err(format!("SHA256SUMS has no vtium-terminfo of {source}"));
+        }
         let mut sums: Vec<_> = manifest.lines().map(str::to_owned).collect();
         sums.sort();
-        if sums.len() != 2
-            || !files.iter().all(|file| {
-                sums.iter().any(|s| {
-                    s.split_once("  ").is_some_and(|(hash, name)| {
-                        name == file
-                            && hash.len() == 64
-                            && hash.bytes().all(|b| b.is_ascii_hexdigit())
-                    })
-                })
-            })
-        {
-            return Err(format!(
-                "expected SHA256SUMS for both {os} packages at {native}"
-            ));
-        }
         Ok(Self {
             native: native.into(),
             upstream: format!("vtium {upstream}"),
             sums,
+            packages,
         })
     }
 
-    fn transaction(&self, os: &str, phase: &str, lines: &[&str]) -> Result<(), String> {
+    fn packages(
+        manifest: &str,
+        split: fn(&str) -> Option<[&str; 3]>,
+    ) -> Result<Vec<Package>, String> {
+        let mut packages: Vec<Package> = Vec::new();
+        for line in manifest.lines() {
+            let package = Package::read(line, split)
+                .ok_or_else(|| format!("not a vtium package in SHA256SUMS: {line}"))?;
+            if packages.iter().any(|p| p.name == package.name) {
+                return Err(format!("SHA256SUMS names {} twice", package.name));
+            }
+            packages.push(package);
+        }
+        Ok(packages)
+    }
+
+    /// apt compares versions alone. It would keep the installed package and
+    /// never try a new file of the same version.
+    fn follows(&self, os: &str, old: &Self) -> Result<(), String> {
+        if self.native == old.native {
+            return Err("the upgrade needs two different package versions".into());
+        }
+        let changed = self.packages.iter().find(|new| {
+            let same = |p: &&Package| p.name == new.name && p.version == new.version;
+            old.packages
+                .iter()
+                .find(same)
+                .is_some_and(|p| p.sum != new.sum)
+        });
+        match changed {
+            Some(p) if os != "arch" => Err(format!(
+                "{} {} differs from the earlier build of the same version",
+                p.name, p.version
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    fn transaction(&self, os: &str, phase: &str, old: &Self, lines: &[&str]) -> Result<(), String> {
         let mut hashes = Vec::new();
-        let mut completed = Vec::new();
-        let action = match phase {
-            "live" => "upgrading",
-            "remove" => "removing",
-            _ => "installing",
-        };
+        let mut done = Vec::new();
         for &line in lines {
-            if let Some((hash, _)) = line.split_once("  ") {
-                if hash.len() == 64 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    if !completed.is_empty() {
-                        return Err("package digest follows transaction".into());
-                    }
-                    hashes.push(line);
+            if line
+                .split_once("  ")
+                .is_some_and(|(hash, _)| is_digest(hash))
+            {
+                if !done.is_empty() {
+                    return Err("package digest follows transaction".into());
                 }
+                hashes.push(line);
             }
-            for name in ["vtium", "vtium-terminfo"] {
-                let done = if os == "arch" {
-                    let fields: Vec<_> = line.split_whitespace().collect();
-                    matches!(fields.as_slice(),
-                        ["(1/2)" | "(2/2)", verb, pkg, .., "100%"]
-                            if *verb == action && *pkg == name)
-                } else {
-                    let verb = if phase == "remove" {
-                        "Removing"
-                    } else {
-                        "Setting up"
-                    };
-                    line == format!("{verb} {name} ({}) ...", self.native)
-                };
-                if done {
-                    completed.push(name);
-                }
-            }
+            done.extend(finished(os, line));
         }
         hashes.sort();
         if phase != "remove" && hashes != self.sums {
             return Err("guest packages differ from SHA256SUMS".into());
         }
-        completed.sort();
-        if completed != ["vtium", "vtium-terminfo"] {
-            return Err(format!("missing or repeated {action} result"));
+        let mut expected: Vec<_> = self
+            .packages
+            .iter()
+            .map(|p| p.result(os, phase, old))
+            .collect();
+        expected.sort();
+        done.sort();
+        if done != expected {
+            return Err(format!(
+                "the {phase} transaction differs from SHA256SUMS: expected {expected:?}, found {done:?}"
+            ));
         }
         Ok(())
     }
@@ -257,7 +374,7 @@ fn verify(
             if versions != [&pair.upstream] || at(&pair.upstream)? >= at("enabled")? {
                 return Err("wrong installed version or disabled unit".into());
             }
-            pair.transaction(os, phase, &lines[..at(&pair.upstream)?])
+            pair.transaction(os, phase, old, &lines[..at(&pair.upstream)?])
         }
         "remove" => {
             let end = at("A18-REMOVED")?;
@@ -265,7 +382,7 @@ fn verify(
                 return Err("missing final unit check".into());
             }
             let boot = &lines[id + 1..end];
-            pair.transaction(os, phase, &boot[saved_look(boot)?..])
+            pair.transaction(os, phase, old, &boot[saved_look(boot)?..])
         }
         "live" | "login" | "getty" => {
             let ready = at("A18-READY")?;
@@ -339,7 +456,7 @@ fn verify(
             // A revision-only upgrade reports the same upstream version twice.
             let transaction = &lines[before + 1..keep];
             let end = position(transaction, "new version", |s| s == new.upstream)?;
-            new.transaction(os, phase, &transaction[..end])
+            new.transaction(os, phase, old, &transaction[..end])
         }
         _ => Err("unknown phase".into()),
     }
@@ -374,9 +491,7 @@ fn run() -> Result<(), String> {
     }
     let old = Pair::read(os, prev, &read(Path::new(prev_sums))?)?;
     let new = Pair::read(os, next, &read(Path::new(next_sums))?)?;
-    if prev == next {
-        return Err("the upgrade needs two different package versions".into());
-    }
+    new.follows(os, &old)?;
     for ((name, phases), dir) in PHASES.into_iter().zip([clean, upgrade]) {
         for &phase in phases {
             let path = Path::new(dir).join(phase).join("events.log");

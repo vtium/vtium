@@ -160,6 +160,7 @@ A18-PASS
     assert!(run(&install.replace("enabled", "disabled")).is_err());
     let sums = packages("debian", version);
     for bad in [
+        String::new(),
         sums.replace("aaaa", "zzzz"),
         sums.replace("_all", "_amd64"),
         sums.repeat(2),
@@ -266,4 +267,181 @@ A18-PASS
             }
         }
     }
+}
+
+// The packages of a download for Arch from alpha 19 on. The configuration
+// tool and the tools have versions of their own.
+fn suite(v: &str, config: &str) -> String {
+    let tools = "0.1.0alpha.19-1";
+    [
+        ("vtium", v, "any"),
+        ("vtium-config", config, "x86_64"),
+        ("vtium-console", v, "x86_64"),
+        ("vtium-terminfo", v, "any"),
+        ("vtium-tools", tools, "x86_64"),
+        ("vtium-tools-vt", tools, "any"),
+    ]
+    .iter()
+    .zip('a'..)
+    .map(|((name, version, arch), digit)| {
+        let hash = digit.to_string().repeat(64);
+        format!("{hash}  {name}-{version}-{arch}.pkg.tar.zst\n")
+    })
+    .collect()
+}
+
+#[test]
+fn takes_the_packages_from_the_checksum_list() {
+    let sums = [
+        suite("0.2.0-1", "0.1.0alpha.19-1"),
+        suite("0.3.0-2", "0.1.0alpha.19-2"),
+    ];
+    let old = Pair::read("arch", "0.2.0-1", &sums[0]).unwrap();
+    let new = Pair::read("arch", "0.3.0-2", &sums[1]).unwrap();
+    new.follows("arch", &old).unwrap();
+    let install = format!(
+        "A18-SETUP
+A18-RUN job-42 install
+ID=arch
+{}(6/6) checking keys in keyring [#] 100%
+(1/6) installing vtium-terminfo [#] 100%
+(2/6) installing vtium-console [#] 100%
+(3/6) installing vtium-config [#] 100%
+(4/6) installing vtium-tools [#] 100%
+(5/6) installing vtium-tools-vt [#] 100%
+(6/6) installing vtium [#] 100%
+(1/3) Reloading system manager configuration...
+vtium 0.3.0
+enabled
+A18-PASS
+",
+        sums[1]
+    );
+    let pair = format!(
+        "{}(1/2) upgrading vtium-terminfo      [#] 100%\r
+(2/2) upgrading vtium [#] 100%\r
+",
+        packages("arch", "0.3.0-2")
+    );
+    assert!(live().contains(&pair));
+    let live = live().replace(
+        &pair,
+        &format!(
+            "{}(1/6) upgrading vtium-terminfo [#] 100%
+(2/6) upgrading vtium-console [#] 100%
+(3/6) upgrading vtium-config [#] 100%
+(4/6) reinstalling vtium-tools [#] 100%
+(5/6) reinstalling vtium-tools-vt [#] 100%
+(6/6) upgrading vtium [#] 100%
+",
+            sums[1]
+        ),
+    );
+    let remove = format!(
+        "A18-SETUP
+A18-RUN job-42 remove
+ID=arch
+{LOOK}(1/6) removing vtium [#] 100%
+(2/6) removing vtium-config [#] 100%
+(3/6) removing vtium-console [#] 100%
+(4/6) removing vtium-terminfo [#] 100%
+(5/6) removing vtium-tools-vt [#] 100%
+(6/6) removing vtium-tools [#] 100%
+A18-REMOVED
+A18-PASS
+"
+    );
+    for (phase, text, verb) in [
+        ("install", install, "installing"),
+        ("live", live, "upgrading"),
+        ("remove", remove, "removing"),
+    ] {
+        let run = |text: &str| verify("arch", phase, "job-42", &old, &new, text);
+        run(&text).unwrap();
+        let line = format!("(3/6) {verb} vtium-config [#] 100%\n");
+        let line = if phase == "remove" {
+            line.replace("(3/6)", "(2/6)")
+        } else {
+            line
+        };
+        assert!(text.contains(&line));
+        for bad in [
+            String::new(),
+            line.repeat(2),
+            format!("{line}(7/7) {verb} vtium-fonts [#] 100%\n"),
+            format!("{line}(7/7) removing kmscon [#] 100%\n"),
+            format!("{line}(7/7) downgrading kmscon [#] 100%\n"),
+            line.replace("/6)", "/1)"),
+            line.replace("/6)", ")"),
+            line.replace(verb, "downgrading"),
+            line.replace("100%", "99%"),
+        ] {
+            assert!(run(&text.replace(&line, &bad)).is_err(), "{phase}: {bad}");
+        }
+        if phase != "remove" {
+            // The list of the download decides, so the guest's list has to match it.
+            let digest = sums[1].lines().nth(1).unwrap();
+            assert!(run(&text.replace(&format!("{digest}\n"), "")).is_err());
+            let extra = digest.replace("vtium-config", "vtium-fonts");
+            assert!(run(&text.replace(digest, &format!("{digest}\n{extra}"))).is_err());
+        }
+    }
+}
+
+#[test]
+fn refuses_a_checksum_list_that_is_not_one_build_of_vtium() {
+    let good = suite("0.3.0-2", "0.1.0alpha.19-2");
+    let read = |sums: &str| Pair::read("arch", "0.3.0-2", sums);
+    read(&good).unwrap();
+    // A package can have a revision of its own.
+    read(&good.replace("vtium-terminfo-0.3.0-2", "vtium-terminfo-0.3.0-1")).unwrap();
+    let without = |name: &str| -> String {
+        let mark = format!("  {name}-0");
+        let rest = good.lines().filter(|l| !l.contains(&mark));
+        rest.map(|l| format!("{l}\n")).collect()
+    };
+    for bad in [
+        without("vtium"),
+        without("vtium-terminfo"),
+        good.replace("  vtium-0.3.0-2", "  vtium-0.3.0-1"),
+        good.replace("vtium-terminfo-0.3.0", "vtium-terminfo-0.2.0"),
+        good.replace("  vtium-config", "  ../vtium-config"),
+        good.replace("  vtium-config", "  kmscon"),
+        good.replace("  vtium-config", " *vtium-config"),
+        good.replace("vtium-tools-vt-", "vtium-tools-"),
+        good.replace("bbbb", "zzzz"),
+        good.replace("alpha.19-2-x86_64", "alpha.19-2-aarch64"),
+        good.replace(".pkg.tar.zst", ".pkg.tar.zst.sig"),
+        format!("{good}\n"),
+    ] {
+        assert_ne!(bad, good);
+        assert!(read(&bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn apt_leaves_a_package_of_the_same_version_alone() {
+    let tools = format!("{}  vtium-tools_0.1.0-1_amd64.deb\n", "c".repeat(64));
+    let read =
+        |v: &str, tools: &str| Pair::read("debian", v, &(packages("debian", v) + tools)).unwrap();
+    let old = read("0.3.0-1", &tools);
+    let new = read("0.3.0-2", &tools);
+    new.follows("debian", &old).unwrap();
+    assert!(old.follows("debian", &old).is_err());
+    let rebuilt = read("0.3.0-2", &tools.replace('c', "d"));
+    assert!(rebuilt.follows("debian", &old).is_err());
+
+    let sums = packages("debian", "0.3.0-2") + &tools;
+    let kept = "vtium-tools is already the newest version (0.1.0-1).\n";
+    let done = "Setting up vtium-terminfo (0.3.0-2) ...\nSetting up vtium (0.3.0-2) ...\n";
+    let run = |phase: &str, text: &str| {
+        let lines: Vec<_> = text.lines().collect();
+        new.transaction("debian", phase, &old, &lines)
+    };
+    run("live", &format!("{sums}{kept}{done}")).unwrap();
+    assert!(run("live", &format!("{sums}{done}")).is_err());
+    let again = "Setting up vtium-tools (0.1.0-1) ...\n";
+    assert!(run("live", &format!("{sums}{done}{again}")).is_err());
+    run("install", &format!("{sums}{done}{again}")).unwrap();
+    assert!(run("install", &format!("{sums}{kept}{done}")).is_err());
 }
