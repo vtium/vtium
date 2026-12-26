@@ -10,31 +10,7 @@ Building needs Rust and clang. The checkout's `rust-toolchain.toml` names the Ru
 cargo build --workspace
 ```
 
-The debug binaries land in `target/debug/`, or in `$CARGO_TARGET_DIR/debug/` when you set that variable. `vtium` is the console, and `vtium-config` is the tool that sets up its fonts and settings. CONTRIBUTING.md lists the other [commands you'll use](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#commands-youll-use).
-
-## Run vtium-config against a throwaway configuration
-
-vtium-config reads `/etc/vtium/vtium.conf`, and it keeps your drafts under `~/.config/vtium/` and `~/.local/state/vtium/`. To try a change without touching either, point it at a scratch directory. The option `--configdir` takes the place of `/etc/vtium`, and the XDG variables move the drafts:
-
-```sh
-scratch=$(mktemp -d)
-mkdir "$scratch/etc"
-export XDG_CONFIG_HOME=$scratch/config XDG_STATE_HOME=$scratch/state XDG_DATA_HOME=$scratch/data XDG_CACHE_HOME=$scratch/cache
-cargo run -q -p vtium-config -- --configdir "$scratch/etc" tui
-```
-
-The last command opens the full-screen tool, the TUI, in your terminal. Leave `HOME` as it is, because rustup finds its toolchains under `HOME`. With a new `HOME`, the first `cargo run` downloads the whole toolchain again.
-
-The commands of the command line take the same option. For example, this writes a draft in the scratch directory and reads the setting back:
-
-```sh
-cargo run -q -p vtium-config -- --configdir "$scratch/etc" set font-size 20
-cargo run -q -p vtium-config -- --configdir "$scratch/etc" get font-size
-```
-
-`cargo run -q -p vtium-config -- --help` lists every command. Save in the TUI and the command `install` both run `sudo vtium-config apply` to write the configuration as root, so leave them out of a throwaway run. A draft is enough to see every screen. Remove the scratch directory with `rm -rf "$scratch"` when you are done.
-
-`make tui-demo` is a quicker way to look at every screen with sample data. It opens the TUI on the machine the screen tests use, in a throwaway home directory that it removes when the TUI quits. `FIXTURE=large` opens a machine with many displays and fonts, and `FIXTURE=book` the laptop of the design notes. See [tools/tui-review/README.md](https://github.com/vtium/vtium/blob/main/tools/tui-review/README.md) for details.
+The debug binaries land in `target/debug/`, or in `$CARGO_TARGET_DIR/debug/` when you set that variable. `vtium` is the console, and `vtium-font-helper` is the program it starts to read fonts and draw their characters. The configuration editor, vtium-config, [builds from its own repository](https://github.com/vtium/vtium-config/blob/main/docs/contributing/build-and-run.md). CONTRIBUTING.md lists the other [commands you'll use](https://github.com/vtium/vtium/blob/main/CONTRIBUTING.md#commands-youll-use).
 
 ## Run the console on a VT
 
@@ -62,8 +38,6 @@ make tier3 VARIANTS="2d-1280x800"
 ```
 
 `make tier3-minimal` runs the smallest machine, with 1 vCPU and 512 MB, and takes a few minutes. `make tier3` runs the five default variants, and `VARIANTS` names others. The first run fetches and prepares the guest image. The report lands in `target/tier3/report.json`, and each variant's captures in `target/tier3/run/<variant>/`. See [tools/tier3/README.md](https://github.com/vtium/vtium/blob/main/tools/tier3/README.md) for every variant.
-
-To test vtium-config on VT 5 in the guest, use `make tier3 CASE=looks/` for all Looks cases or `make tier3 CASE=looks/try-a-size-of-a-look-on-the-console` for the size trial. The name matches the start of a path under [the acceptance cases](https://github.com/vtium/vtium/tree/main/crates/vtium-config/tests/acceptance), without the `.case` suffix.
 
 ## Install a branch on a test machine
 
