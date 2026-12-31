@@ -4,7 +4,8 @@
 //! with that file's SHA-256 beside it in `src/cover.rs.sha256` and each
 //! mapping file's URL, version line and SHA-256 in `provenance.tsv` beside
 //! this crate. The files are fetched once, by `cover-tables generate`, into a
-//! cache outside the tree; nothing fetches them at build or run time.
+//! cache outside the tree; nothing fetches them at build or run time. A file
+//! that Unicode no longer serves is kept beside this crate, and never fetched.
 
 use std::fmt::Write as _;
 
@@ -14,43 +15,52 @@ pub struct Source {
     pub name: &'static str,
     /// The constant `src/cover.rs` holds it in.
     pub constant: &'static str,
+    /// Where Unicode publishes the file, or did.
     pub url: &'static str,
+    /// The name of the copy kept beside this crate, for a file Unicode no
+    /// longer serves.
+    pub kept: Option<&'static str>,
     /// The column of a data line holding the Unicode codepoint, from 0.
     pub column: usize,
 }
 
 /// The sets, in the order `src/cover.rs` holds them.
 pub const SOURCES: [Source; 5] = [
-    // unicode.org no longer serves GB2312.TXT: this is the Wayback
-    // Machine's latest capture of its original URL, byte for byte
+    // unicode.org no longer serves GB2312.TXT, so the file is kept here,
+    // byte for byte. Its notice lets anyone copy it with the notice attached.
     Source {
         name: "gb2312",
         constant: "GB2312",
-        url: "https://web.archive.org/web/20040618175143id_/http://www.unicode.org:80/Public/MAPPINGS/OBSOLETE/EASTASIA/GB/GB2312.TXT",
+        url: "http://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/GB/GB2312.TXT",
+        kept: Some("GB2312.TXT"),
         column: 1,
     },
     Source {
         name: "gbk",
         constant: "GBK",
         url: "https://www.unicode.org/Public/MAPPINGS/VENDORS/MICSFT/WINDOWS/CP936.TXT",
+        kept: None,
         column: 1,
     },
     Source {
         name: "big5",
         constant: "BIG5",
         url: "https://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/OTHER/BIG5.TXT",
+        kept: None,
         column: 1,
     },
     Source {
         name: "jis-x-0208",
         constant: "JIS_X_0208",
         url: "https://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/JIS/JIS0208.TXT",
+        kept: None,
         column: 2,
     },
     Source {
         name: "ks-x-1001",
         constant: "KS_X_1001",
         url: "https://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/KSC/KSX1001.TXT",
+        kept: None,
         column: 1,
     },
 ];
@@ -172,7 +182,8 @@ pub fn module(sets: &[Generated<'_>]) -> String {
 /// codepoints.
 pub fn provenance(sets: &[Generated<'_>]) -> String {
     let mut out = String::from(
-        "# Each named cover= set's source, fetched once by tools/cover-tables:\n\
+        "# Each named cover= set's source, fetched once by tools/cover-tables, or\n\
+         # kept beside this file where Unicode no longer serves it:\n\
          # NAME URL VERSION SHA256 CODEPOINTS. Unicode's terms of use cover the files.\n",
     );
     for set in sets {
@@ -248,6 +259,30 @@ mod tests {
             "2.0, 2011 October 14 (header updated: 2015 December 02)"
         );
         assert!(version("#\tDate: 2011\n0x1 0x2\n").is_err());
+    }
+
+    #[test]
+    fn a_kept_file_is_the_one_provenance_pins() {
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pins = std::fs::read_to_string(crate_dir.join("provenance.tsv")).unwrap();
+        let kept: Vec<_> = SOURCES
+            .iter()
+            .filter_map(|s| s.kept.map(|k| (s, k)))
+            .collect();
+        assert_eq!(kept.len(), 1);
+        for (source, name) in kept {
+            let bytes = std::fs::read(crate_dir.join(name)).unwrap();
+            let sha256 = vtium_font::sha256_hex(&vtium_font::Sha256::digest(&bytes));
+            assert_eq!(pinned(&pins, source.name), Some(sha256.as_str()), "{name}");
+        }
+    }
+
+    #[test]
+    fn every_source_is_named_by_unicode_s_own_address() {
+        for source in &SOURCES {
+            let host = source.url.split('/').nth(2);
+            assert_eq!(host, Some("www.unicode.org"), "{}", source.url);
+        }
     }
 
     #[test]
