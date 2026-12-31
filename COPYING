@@ -204,6 +204,13 @@ terms of its own. The files for GB2312 and KS X 1001 state Unicode's earlier
 notice, which grants the right to use the information in them to make
 products that support the Unicode Standard.
 
+Unicode's mapping file for GB2312, tools/cover-tables/GB2312.TXT, copied byte
+for byte: Copyright (c) 1991-1999 Unicode, Inc. All Rights reserved. Unicode
+no longer serves the file, so tools/cover-tables reads this copy. The file's
+own notice, at its top, grants the right to copy it in any form for internal
+or external distribution as long as the notice remains attached. vtium
+installs none of it.
+
 vtium's terminfo tables (crates/vtium/src/termcap/table.rs), built into
 vtium: the capabilities of crates/vtium/install/xterm-vtium.ti, vtium's own
 entry, and of crates/vtium/install/kmscon.ti, the entry for the released
