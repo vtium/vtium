@@ -1,11 +1,12 @@
 //! `cover-tables generate`: fetches each of Unicode's mapping files the
 //! named `cover=` sets come from, once, with curl, into
-//! `$XDG_CACHE_HOME/vtium/cover-tables`, checks each against the SHA-256
+//! `$XDG_CACHE_HOME/vtium/cover-tables`, or reads the copy kept beside this
+//! crate of a file Unicode no longer serves, checks each against the SHA-256
 //! `provenance.tsv` pins for it, and writes vtium-font-helper's `src/cover.rs`,
 //! its SHA-256 in `src/cover.rs.sha256`, which a vtium-font-helper test holds
 //! it to, and `provenance.tsv`. `--repin` takes a file whose bytes moved and pins
 //! its new SHA-256. `cover-tables check` writes nothing and fails when the
-//! checked-in files differ from what the cached files generate.
+//! checked-in files differ from what the cached and kept files generate.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
@@ -56,18 +57,25 @@ fn run(write: bool, repin: bool) -> Result<bool, String> {
     let pins = std::fs::read_to_string(&provenance_path).unwrap_or_default();
     let mut sets = Vec::new();
     for source in &SOURCES {
-        let bytes = fetch(source.url)?;
+        // `from` is where the bytes were read, for the errors below.
+        let (from, bytes) = match source.kept {
+            Some(name) => {
+                let from = format!("tools/cover-tables/{name}");
+                let bytes = std::fs::read(root.join(&from)).map_err(|e| format!("{from}: {e}"))?;
+                (from, bytes)
+            }
+            None => (source.url.to_owned(), fetch(source.url)?),
+        };
         let sha256 = sha256_hex(&Sha256::digest(&bytes));
         if let Some(pin) = pinned(&pins, source.name).filter(|&p| p != sha256)
             && !repin
         {
             return Err(format!(
-                "{}: SHA-256 {sha256}, not the pinned {pin}; --repin takes it",
-                source.url
+                "{from}: SHA-256 {sha256}, not the pinned {pin}; --repin takes it"
             ));
         }
         let text = String::from_utf8_lossy(&bytes);
-        let at = |e: String| format!("{}: {e}", source.url);
+        let at = |e: String| format!("{from}: {e}");
         sets.push(Generated {
             source,
             version: version(&text).map_err(at)?,

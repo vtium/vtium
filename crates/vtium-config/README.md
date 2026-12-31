@@ -452,7 +452,7 @@ The frit's own cell comes from its own first source, its text font (ADR-1200 D17
 
 A source's `cover=` lines are one union, sorted and merged. `ascii` is U+0020 to U+007E, and `latin-1` adds U+00A0 to U+00FF. Each named set is the codepoints that a Unicode mapping file maps to. `gb2312`, `big5`, `jis-x-0208` and `ks-x-1001` come from the standards' own tables, with no vendor's extension. `gbk` comes from Microsoft's code page 936, whose table also maps U+0000 to U+007F and, at 0x80, U+20AC.
 
-The files lie under unicode.org's `Public/MAPPINGS/`:
+Unicode publishes the files, or did, under unicode.org's `Public/MAPPINGS/`:
 
 - `gb2312` from `OBSOLETE/EASTASIA/GB/GB2312.TXT` (7,445 codepoints);
 - `gbk` from `VENDORS/MICSFT/WINDOWS/CP936.TXT` (21,920);
@@ -460,9 +460,9 @@ The files lie under unicode.org's `Public/MAPPINGS/`:
 - `jis-x-0208` from `OBSOLETE/EASTASIA/JIS/JIS0208.TXT` (6,879);
 - `ks-x-1001` from `OBSOLETE/EASTASIA/KSC/KSX1001.TXT` (8,224).
 
-unicode.org no longer serves `GB2312.TXT`. So it is taken from the Wayback Machine's latest capture of its original URL, of 2004-06-18, and pinned by its SHA-256 as the others are. `KSC5601.TXT` beside `KSX1001.TXT` is Unified Hangul, Microsoft's extension, and is not used.
+unicode.org no longer serves `GB2312.TXT`. So vtium keeps a copy, `tools/cover-tables/GB2312.TXT`, pinned by its SHA-256 as the others are. The file's own notice allows copying it with the notice attached. `KSC5601.TXT` beside `KSX1001.TXT` is Unified Hangul, Microsoft's extension, and is not used.
 
-`tools/cover-tables` fetches each file once with curl into `$XDG_CACHE_HOME/vtium/cover-tables`. It writes `vtium-font-helper/src/cover.rs`, its SHA-256 in `vtium-font-helper/src/cover.rs.sha256`, and `tools/cover-tables/provenance.tsv`. The provenance file pins each file by its URL, its own table version and date, its SHA-256, and its count of codepoints. `cargo run -p vtium-cover-tables -- generate` writes them. It refuses a file whose SHA-256 moved, unless it is given `--repin`. `-- check` fails when the checked-in files differ from what the cached files generate. Nothing fetches at build or run time, and the helper reads only the checked-in tables. A test pins each set's count. Another test holds `vtium-font-helper/src/cover.rs` to `vtium-font-helper/src/cover.rs.sha256`, so a hand edit that keeps every count still fails.
+`tools/cover-tables` reads its copy of `GB2312.TXT` and fetches each other file once with curl into `$XDG_CACHE_HOME/vtium/cover-tables`. It writes `vtium-font-helper/src/cover.rs`, its SHA-256 in `vtium-font-helper/src/cover.rs.sha256`, and `tools/cover-tables/provenance.tsv`. The provenance file pins each file by its URL, its own table version and date, its SHA-256, and its count of codepoints. `cargo run -p vtium-cover-tables -- generate` writes them. It refuses a file whose SHA-256 moved, unless it is given `--repin`. `-- check` fails when the checked-in files differ from what the cached and kept files generate. Nothing fetches at build or run time, and the helper reads only the checked-in tables. A test pins each set's count. Another test holds `vtium-font-helper/src/cover.rs` to `vtium-font-helper/src/cover.rs.sha256`, so a hand edit that keeps every count still fails.
 
 A frit is meant to travel, so a source names a font that each machine finds for itself. A source names it in the `font:` form below.
 

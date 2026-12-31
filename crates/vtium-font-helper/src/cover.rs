@@ -4,7 +4,7 @@
 //! (`tools/cover-tables`); do not edit. Each file's URL, version and
 //! SHA-256 are in `tools/cover-tables/provenance.tsv`.
 
-/// `gb2312`: 7445 codepoints in 3630 ranges, from <https://web.archive.org/web/20040618175143id_/http://www.unicode.org:80/Public/MAPPINGS/OBSOLETE/EASTASIA/GB/GB2312.TXT>.
+/// `gb2312`: 7445 codepoints in 3630 ranges, from <http://www.unicode.org/Public/MAPPINGS/OBSOLETE/EASTASIA/GB/GB2312.TXT>.
 #[rustfmt::skip]
 pub const GB2312: &[(u32, u32)] = &[
     (0x000a4, 0x000a4), (0x000a7, 0x000a8), (0x000b0, 0x000b1), (0x000d7, 0x000d7),
