@@ -1,6 +1,7 @@
 //! `cover-tables generate`: fetches each of Unicode's mapping files the
 //! named `cover=` sets come from, once, with curl, into
-//! `$XDG_CACHE_HOME/vtium/cover-tables`, checks each against the SHA-256
+//! `$XDG_CACHE_HOME/vtium/cover-tables`, or reads the copy kept beside this
+//! crate of a file Unicode no longer serves, checks each against the SHA-256
 //! `provenance.tsv` pins for it, and writes vtium-font-helper's `src/cover.rs`,
 //! its SHA-256 in `src/cover.rs.sha256`, which a vtium-font-helper test holds
 //! it to, and `provenance.tsv`. `--repin` takes a file whose bytes moved and pins
@@ -56,7 +57,13 @@ fn run(write: bool, repin: bool) -> Result<bool, String> {
     let pins = std::fs::read_to_string(&provenance_path).unwrap_or_default();
     let mut sets = Vec::new();
     for source in &SOURCES {
-        let bytes = fetch(source.url)?;
+        let bytes = match source.kept {
+            Some(name) => {
+                let path = root.join("tools/cover-tables").join(name);
+                std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            None => fetch(source.url)?,
+        };
         let sha256 = sha256_hex(&Sha256::digest(&bytes));
         if let Some(pin) = pinned(&pins, source.name).filter(|&p| p != sha256)
             && !repin
